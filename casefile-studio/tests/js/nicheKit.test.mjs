@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nicheFirst, packSounds, timelineLength, stingerStart, thumbDesign, thumbUrl, thumbPictures } from "../../web/src/nicheKit.js";
+import { nicheFirst, packSounds, timelineLength, stingerStart, thumbDesign, thumbUrl, thumbPictures, nicheCaptions } from "../../web/src/nicheKit.js";
+import presets from "../../web/src/captionPresets.json" with { type: "json" };
 
 // v0.4.84 Step 2, items for every niche
 test("the niche's own item comes first, nothing is dropped", () => {
@@ -50,4 +51,23 @@ test("the thumbnail URL carries only the template, your picture and your words",
 test("only the project's own photos and clips can be a thumbnail picture", () => {
   const assets = [{ id: "1", kind: "image" }, { id: "2", kind: "audio" }, { id: "3", kind: "video" }, null];
   assert.deepEqual(thumbPictures(assets).map((a) => a.id), ["1", "3"]);
+});
+
+// v0.4.85 more items per niche: every caption preset of the niche first, its default leading
+test("the niche's caption presets come first, then the general ones, then other niches'", () => {
+  const list = [{ id: "documentary" }, { id: "clean" }, { id: "matchday", niche: "football" }, { id: "archive", niche: "history" },
+    { id: "pitchside", niche: "football" }, { id: "commentary", niche: "football" }];
+  const football = { key: "football", caption: "matchday", captions: ["matchday", "pitchside", "commentary"] };
+  assert.deepEqual(nicheCaptions(list, football).map((p) => p.id), ["matchday", "pitchside", "commentary", "documentary", "clean", "archive"]);
+  const crime = { key: "truecrime", caption: "documentary" };  // an older catalog without the list still works
+  assert.deepEqual(nicheCaptions(list, crime).map((p) => p.id)[0], "documentary");
+  assert.equal(nicheCaptions(list, null).length, list.length);
+  assert.equal(nicheCaptions(list, football).length, list.length);  // nothing dropped
+});
+
+test("every niche has three caption presets of its own in the shipped presets", () => {
+  const counts = {};
+  for (const p of presets.presets) if (p.niche) counts[p.niche] = (counts[p.niche] || 0) + 1;
+  for (const k of ["football", "boxing", "wrestling", "entertainment", "history", "business", "psychology", "faith"]) assert.equal(counts[k], 3, k);
+  for (const k of ["truecrime", "general"]) assert.equal(counts[k], 2, k);  // plus the shared Documentary default
 });

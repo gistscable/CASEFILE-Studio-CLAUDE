@@ -1764,3 +1764,17 @@ and a fix for the Episode setup page ("not full").
 - **Pure frontend logic:** `web/src/nicheKit.js`, tested in `tests/js/nicheKit.test.mjs`.
 - **Version:** 0.4.84, in all the usual places.
 - **Status:** approved by the user and merged (PR #38, merge commit `33669b1`). Full suite at merge: 1010 passed, 1 skipped; JS tests 91 pass.
+
+## v0.4.85 — Script-writing guide for the engine, and more items for every niche
+- **`casefile-studio/SCRIPT-WRITING-GUIDE.md`:** how to write narration that triggers the engine's graphics, cards, sound and sports layer.
+  - It covers the pipeline, sentence craft, the shared features (niche kit, chapter cards, captions, name cards, subscribe, sound, audio breaks, editing guide, looks/transitions, thumbnails) and every category of the five collections with its trigger and an example.
+  - Also: the sports semantic families and styles, playbooks for the 10 app niches, extended niches (education, science, space, tech, finance, marketing, news, politics, military, biography, storytelling, health, lifestyle, motivation, music, film, gaming, mysteries, fraud, MMA, other sports…), AI prompt blocks, an honest "does not fire" list and the detector word lists.
+  - **Every example marked `<!-- fires: collection/category -->` is checked against the real detectors** by `tests/test_script_guide_v085.py`, which also checks the documented limits really don't fire. If a detector changes, update the guide's example with it. Example names are fictional; real scripts must use sourced facts only.
+- **Detector fix found while writing the guide:** `documentary.figure_stats` and `entertainment.impact_stats` treated "2,000 students" as the year 2000. A number written with a comma is now always a count; bare 1901–2099 values are still years.
+- **More items per niche:** `niches.py` adds `captions`, `chapters` and `thumbnails` lists, each with the niche's default first (the singular fields are unchanged, and a new project still starts on the default caption preset). `niches.MORE` holds the additions; the catalog sends the lists.
+  - Captions: 20 new presets (2 per niche) in `captionPresets.json`, using existing caption fonts only. Captions → Styles orders them: the niche's own presets (marked "For <Niche>"), then the general presets, then other niches' (`nicheKit.nicheCaptions`).
+  - Chapter cards: 10 more (`tt-chapter-redacted|pitch|corners|ropes|premiere|stamp|chart|ripple|dawn|focus`), in `texttemplates.CHAPTERS_MORE` plus `effectsSpec.json` after `tt-chapter-light`. Both of the niche's cards get the "Your niche" badge. The business "chart" is an emblem with no values.
+  - Thumbnails: 20 more templates (`thumbnails.MORE`, 3 per niche in total), with the same rules: your photo, your two lines, no blur. The Thumbnail maker lists the niche's three first.
+- **Tests:** `tests/test_niche_items_v085.py`, `tests/test_script_guide_v085.py` (114 guide examples), `tests/js/nicheKit.test.mjs`; `test_stickers_v072.TEXT` lists the new cards. Full suite: 1210 passed, 1 skipped (after the TEXT list update); JS 93 pass.
+- **Version:** 0.4.85 in all the usual places.
+- **Status:** on branch `arena/01712b99-casefile-studio-claude`, PR open, **not merged: waiting for the user's approval.**

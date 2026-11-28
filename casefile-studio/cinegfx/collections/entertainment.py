@@ -200,7 +200,7 @@ def impact_stats(text):
             if any(s <= m.start() < e for s, e in taken):
                 continue
             sn = K.stat_number(m.group(1), m.group(2))
-            if not sn or (1900 < sn["num"] < 2100 and not m.group(2)):
+            if not sn or (1900 < sn["num"] < 2100 and not m.group(2) and "," not in m.group(1)):  # "2,000 fans" is a count, not a year
                 continue
             qual = (m.group(3) or "").strip()
             noun = m.group(4)

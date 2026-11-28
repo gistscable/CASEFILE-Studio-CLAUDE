@@ -142,7 +142,10 @@ def test_js_twin_agrees():
 TEXT = ["tt-message", "tt-subscribe", "tt-lower", "tt-breaking", "tt-quote", "tt-place", "tt-chapter",
         # v0.4.84 the niches' chapter cards
         "tt-chapter-file", "tt-chapter-match", "tt-chapter-round", "tt-chapter-arena", "tt-chapter-marquee", "tt-chapter-archive",
-        "tt-chapter-ledger", "tt-chapter-mind", "tt-chapter-light"]
+        "tt-chapter-ledger", "tt-chapter-mind", "tt-chapter-light",
+        # v0.4.85 the niches' second chapter cards
+        "tt-chapter-redacted", "tt-chapter-pitch", "tt-chapter-corners", "tt-chapter-ropes", "tt-chapter-premiere",
+        "tt-chapter-stamp", "tt-chapter-chart", "tt-chapter-ripple", "tt-chapter-dawn", "tt-chapter-focus"]
 
 
 def test_text_templates_in_the_spec():

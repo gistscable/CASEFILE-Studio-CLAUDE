@@ -1,7 +1,8 @@
 """v0.4.73 Text templates (CapCut's Text → Templates): a notification card, subscribe + bell, a lower
 third, a breaking-news bar, a quote, a place & date stamp and a chapter card; v0.4.84 a chapter card in the
 style of each documentary niche (niches.py `chapter`: case file, matchday, round, arena, marquee, archive,
-ledger, mind and light).
+ledger, mind and light); v0.4.85 a second one for every niche (niches.py `chapters`: redacted, pitch,
+corners, ropes, premiere, stamp, chart, ripple, dawn and focus).
 
 They are stickers (stickers.py): placed on the Overlays track, sized, moved, keyframed and followed
 like any other. What makes them text templates is `lines` — up to four paragraphs you type
@@ -177,6 +178,9 @@ def draw(kind, t, width_px, lines, aspect):
     c = Canvas(width_px, aspect)
     k, H = c.k, c.H
     L = list(lines) + [""] * 4
+    if kind in CHAPTERS_MORE:  # v0.4.85 the niches' second chapter cards
+        CHAPTERS_MORE[kind](c, t, L)
+        return c.done()
     if kind == "tt-message":
         # an iPhone-style notification: it drops in from above
         p = _p(t, 0, 0.45)
@@ -483,3 +487,241 @@ def draw(kind, t, width_px, lines, aspect):
         c.text(d, 500, H * 0.67, L[1], "serif", 116, (255, 248, 235), max_w=940, anchor="mm")
         c.put(lay, alpha=q2, dy=(1 - q2) * 16)
     return c.done()
+
+
+# ====================================================================== v0.4.85 the niches' second chapter cards
+# Same two lines (your kicker, your title), the intro plays once and holds. Pillow only, no blur.
+
+def _ch_redacted(c, t, L):
+    # true crime: black redaction bars cover the title, then slide away one after another
+    H = c.H
+    p = _p(t, 0, 0.3)
+    lay, d = c.layer()
+    tw = c.text(d, 60, H * 0.27, L[0].upper(), "mono", 50, (235, 235, 235), max_w=880)
+    d.rectangle(c.q(60, H * 0.37, 60 + min(880, tw), H * 0.37 + 4), fill=(*RED, 255))
+    c.put(lay, alpha=p)
+    lay, d = c.layer()
+    w = min(900, c.text(d, 60, H * 0.66, L[1].upper(), "oswald", 112, WHITE, max_w=900))
+    c.put(lay, alpha=float(t >= 0.27))  # only once the bars cover it
+    lay, d = c.layer()
+    for i in range(3):  # three bars wipe in over the title, then each shrinks away to the right
+        g = _p(t, 0.04 * i, 0.18 + 0.04 * i)
+        q = _p(t, 0.3 + 0.12 * i, 0.6 + 0.12 * i)
+        x0 = 50 + (w + 20) * i / 3
+        x1 = x0 + (w + 20) / 3 * g
+        x0 = x0 + (x1 - x0) * q
+        if x1 - x0 > 0.5:
+            d.rectangle(c.q(x0, H * 0.5, x1, H * 0.84), fill=(8, 8, 8, 255))
+    c.put(lay)
+
+
+def _ch_pitch(c, t, L):
+    # football: the halfway line and the centre circle draw themselves, the title lands on the line
+    H = c.H
+    p = _p(t, 0, 0.6)
+    lay, d = c.layer()
+    r = H * 0.36
+    d.arc(c.q(500 - r, H / 2 - r, 500 + r, H / 2 + r), start=-90, end=-90 + 360 * p, fill=(255, 255, 255, 150), width=max(1, round(4 * c.k)))
+    w = 480 * _p(t, 0.1, 0.5)
+    d.rectangle(c.q(500 - w, H / 2 - 2, 500 + w, H / 2 + 2), fill=(124, 255, 79, 220))
+    c.put(lay)
+    q = _p(t, 0.3, 0.7)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.27, L[0].upper(), "barlow", 54, (124, 255, 79), max_w=700, anchor="mm")
+    c.put(lay, alpha=q, dy=-(1 - q) * 20)
+    q2 = _p(t, 0.4, 0.85)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.72, L[1].upper(), "bebas", 124, WHITE, max_w=920, anchor="mm")
+    c.put(lay, alpha=q2, dy=(1 - q2) * 24)
+
+
+def _ch_corners(c, t, L):
+    # boxing: a red and a blue corner panel slam in from the sides, the title between them
+    H = c.H
+    p = _p(t, 0, 0.3)
+    lay, d = c.layer()
+    d.polygon([tuple(v * c.k for v in xy) for xy in [(0, H * 0.12), (140, H * 0.12), (100, H * 0.88), (0, H * 0.88)]], fill=(214, 24, 24, 255))
+    c.put(lay, dx=-(1 - p) * 160)
+    lay, d = c.layer()
+    d.polygon([tuple(v * c.k for v in xy) for xy in [(900, H * 0.12), (1000, H * 0.12), (1000, H * 0.88), (860, H * 0.88)]], fill=(30, 90, 220, 255))
+    c.put(lay, dx=(1 - p) * 160)
+    q = _p(t, 0.2, 0.55)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.3, L[0].upper(), "anton", 64, WHITE, max_w=660, anchor="mm")
+    c.put(lay, alpha=q)
+    q2 = _p(t, 0.35, 0.75)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.66, L[1].upper(), "anton", 120, WHITE, max_w=700, anchor="mm")
+    c.put(lay, alpha=min(1.0, q2 * 2), scale=1.25 - 0.25 * q2, origin=(500, H * 0.66))
+
+
+def _ch_ropes(c, t, L):
+    # wrestling: three ropes stretch across, the title springs in over them
+    H = c.H
+    for i, col in enumerate([(230, 33, 23), (255, 255, 255), (40, 90, 220)]):
+        q = _p(t, 0.05 * i, 0.4 + 0.05 * i)
+        lay, d = c.layer()
+        y = H * (0.38 + 0.14 * i)
+        d.rectangle(c.q(500 - 480 * q, y - 4, 500 + 480 * q, y + 4), fill=(*col, 255))
+        c.put(lay)
+    q = _p(t, 0.3, 0.6)
+    lay, d = c.layer()
+    f = c.fit(L[1].upper(), "anton", 132, 900)
+    d.text((500 * c.k, H * 0.52 * c.k), L[1].upper(), font=f, anchor="mm", fill=(255, 214, 90, 255),
+           stroke_width=max(1, round(6 * c.k)), stroke_fill=(27, 10, 46, 255))
+    bounce = 1 + 0.12 * math.sin(min(1.0, q) * math.pi) if q < 1 else 1.0
+    c.put(lay, alpha=min(1.0, q * 2), scale=bounce * (0.7 + 0.3 * q), origin=(500, H * 0.52))
+    q2 = _p(t, 0.15, 0.5)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.15, L[0].upper(), "oswald-m", 50, WHITE, max_w=760, anchor="mm")
+    c.put(lay, alpha=q2)
+
+
+def _ch_premiere(c, t, L):
+    # entertainment: two spotlight beams sweep up from the bottom corners, the title in the light
+    H = c.H
+    p = _p(t, 0, 0.5)
+    lay, d = c.layer()
+    for side in (-1, 1):
+        bx = 500 + side * 520
+        tx = 500 + side * (420 - 300 * p)
+        d.polygon([tuple(v * c.k for v in xy) for xy in [(bx, H), (bx + side * -60, H), (tx - 110, 0), (tx + 110, 0)]], fill=(255, 236, 190, 40))
+    c.put(lay, alpha=p)
+    q = _p(t, 0.25, 0.65)
+    lay, d = c.layer()
+    _spaced(c, d, 500, H * 0.28, L[0].upper(), "poppins", 42, (226, 190, 110), 8, max_w=760)
+    c.put(lay, alpha=q)
+    q2 = _p(t, 0.4, 0.9)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.64, L[1], "poppins", 108, WHITE, max_w=860, anchor="mm")
+    c.put(lay, alpha=q2, scale=0.92 + 0.08 * q2, origin=(500, H * 0.64))
+
+
+def _ch_stamp(c, t, L):
+    # history: the kicker is stamped in a double-ruled box (it thumps down), the serif title fades in
+    H = c.H
+    p = _p(t, 0, 0.25)
+    ink = (196, 60, 40)
+    lay, d = c.layer()
+    f = c.fit(L[0].upper(), "oswald", 56, 600)
+    tw = f.getlength(L[0].upper()) / c.k
+    x0, x1 = 500 - tw / 2 - 30, 500 + tw / 2 + 30
+    d.rectangle(c.q(x0, H * 0.12, x1, H * 0.42), outline=(*ink, 255), width=max(1, round(4 * c.k)))
+    d.rectangle(c.q(x0 + 9, H * 0.12 + 9, x1 - 9, H * 0.42 - 9), outline=(*ink, 255), width=max(1, round(2 * c.k)))
+    d.text((500 * c.k, H * 0.27 * c.k), L[0].upper(), font=f, anchor="mm", fill=(*ink, 255))
+    c.put(lay, alpha=min(1.0, p * 3), scale=1.5 - 0.5 * p, origin=(500, H * 0.27))
+    q = _p(t, 0.3, 0.85)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.7, L[1], "serif", 112, (243, 230, 200), max_w=940, anchor="mm")
+    c.put(lay, alpha=q, dy=(1 - q) * 12)
+
+
+def _ch_chart(c, t, L):
+    # business: a rising line draws itself on the left (an emblem, no values), kicker and title beside it
+    H = c.H
+    teal = (79, 209, 139)
+    pts = [(50, H * 0.8), (110, H * 0.62), (160, H * 0.68), (220, H * 0.4), (270, H * 0.46), (330, H * 0.2)]
+    p = _p(t, 0, 0.6)
+    lay, d = c.layer()
+    d.rectangle(c.q(50, H * 0.84, 340, H * 0.84 + 3), fill=(255, 255, 255, 120))
+    n = (len(pts) - 1) * p
+    shown = pts[:int(n) + 1]
+    if int(n) < len(pts) - 1:
+        a, b = pts[int(n)], pts[int(n) + 1]
+        f = n - int(n)
+        shown = shown + [(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)]
+    if len(shown) > 1:
+        d.line([(x * c.k, y * c.k) for x, y in shown], fill=(*teal, 255), width=max(1, round(6 * c.k)), joint="curve")
+    x, y = shown[-1]
+    d.ellipse(c.q(x - 9, y - 9, x + 9, y + 9), fill=(*teal, 255))
+    c.put(lay)
+    q = _p(t, 0.2, 0.6)
+    lay, d = c.layer()
+    c.text(d, 400, H * 0.3, L[0].upper(), "inter", 44, teal, max_w=580)
+    c.put(lay, alpha=q, dx=-(1 - q) * 24)
+    q2 = _p(t, 0.35, 0.8)
+    lay, d = c.layer()
+    c.text(d, 398, H * 0.62, L[1], "inter", 92, WHITE, max_w=580)
+    c.put(lay, alpha=q2, dx=-(1 - q2) * 24)
+
+
+def _ch_ripple(c, t, L):
+    # psychology: rings spread out from the centre and fade, the title settles in the middle
+    H = c.H
+    blue = (140, 190, 255)
+    lay, d = c.layer()
+    for i in range(3):
+        q = _p(t, 0.1 * i, 0.8 + 0.1 * i)
+        r = H * (0.12 + 0.5 * q)
+        a = int(200 * (1 - q) + 30)
+        d.ellipse(c.q(500 - r * 1.6, H / 2 - r, 500 + r * 1.6, H / 2 + r), outline=(*blue, a), width=max(1, round(3 * c.k)))
+    c.put(lay)
+    q = _p(t, 0.3, 0.8)
+    lay, d = c.layer()
+    _spaced(c, d, 500, H * 0.3, L[0].upper(), "oswald-r", 40, blue, 6, max_w=700)
+    c.put(lay, alpha=q)
+    q2 = _p(t, 0.45, 1.0)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.62, L[1], "inter", 96, (236, 242, 250), max_w=880, anchor="mm")
+    c.put(lay, alpha=q2)
+
+
+def _ch_dawn(c, t, L):
+    # faith: a half-sun rises over a horizon line, rays open, the serif title below
+    H = c.H
+    gold = (238, 200, 120)
+    p = _p(t, 0, 0.7)
+    lay, d = c.layer()
+    w = 300 * _p(t, 0, 0.4)
+    hy = H * 0.4
+    d.rectangle(c.q(500 - w, hy - 1.5, 500 + w, hy + 1.5), fill=(*gold, 255))
+    r = 62
+    cy = hy + r * (1 - p)  # the sun rises out of the line
+    lay2, d2 = c.layer()
+    d2.ellipse(c.q(500 - r, cy - r, 500 + r, cy + r), outline=(*gold, 255), width=max(1, round(4 * c.k)))
+    for kk in range(7):
+        ang = math.radians(180 + 30 * kk)
+        rr = r + 14 + 26 * _p(t, 0.4, 0.8)
+        d2.line([((500 + math.cos(ang) * (r + 12)) * c.k, (cy + math.sin(ang) * (r + 12)) * c.k),
+                 ((500 + math.cos(ang) * rr) * c.k, (cy + math.sin(ang) * rr) * c.k)], fill=(*gold, 255), width=max(1, round(3 * c.k)))
+    m = Image.new("L", c.size, 0)  # only what is above the horizon shows
+    ImageDraw.Draw(m).rectangle((0, 0, c.size[0], round(hy * c.k)), fill=255)
+    lay2.putalpha(Image.fromarray(np.minimum(np.asarray(lay2.getchannel("A")), np.asarray(m))))
+    c.put(lay2)
+    c.put(lay)
+    q = _p(t, 0.3, 0.75)
+    lay, d = c.layer()
+    _spaced(c, d, 500, H * 0.53, L[0].upper(), "serif", 38, gold, 7, max_w=820)
+    c.put(lay, alpha=q)
+    q2 = _p(t, 0.45, 0.95)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.77, L[1], "serif", 104, (255, 248, 235), max_w=940, anchor="mm")
+    c.put(lay, alpha=q2, dy=(1 - q2) * 14)
+
+
+def _ch_focus(c, t, L):
+    # general: viewfinder corner brackets close in on the title
+    H = c.H
+    p = _p(t, 0, 0.45)
+    gap = 60 * (1 - p)
+    lay, d = c.layer()
+    x0, y0, x1, y1 = 70 - gap, H * 0.12 - gap * 0.4, 930 + gap, H * 0.88 + gap * 0.4
+    lw, arm = 5, 60
+    for (x, y, sx, sy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+        d.rectangle(c.q(min(x, x + sx * arm), min(y, y + sy * lw), max(x, x + sx * arm), max(y, y + sy * lw)), fill=(255, 255, 255, 230))
+        d.rectangle(c.q(min(x, x + sx * lw), min(y, y + sy * arm), max(x, x + sx * lw), max(y, y + sy * arm)), fill=(255, 255, 255, 230))
+    c.put(lay, alpha=p)
+    q = _p(t, 0.25, 0.65)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.3, L[0].upper(), "oswald-m", 50, YELLOW, max_w=760, anchor="mm")
+    c.put(lay, alpha=q)
+    q2 = _p(t, 0.35, 0.8)
+    lay, d = c.layer()
+    c.text(d, 500, H * 0.64, L[1], "poppins", 104, WHITE, max_w=820, anchor="mm")
+    c.put(lay, alpha=q2, dy=(1 - q2) * 20)
+
+
+CHAPTERS_MORE = {"tt-chapter-redacted": _ch_redacted, "tt-chapter-pitch": _ch_pitch, "tt-chapter-corners": _ch_corners,
+                 "tt-chapter-ropes": _ch_ropes, "tt-chapter-premiere": _ch_premiere, "tt-chapter-stamp": _ch_stamp,
+                 "tt-chapter-chart": _ch_chart, "tt-chapter-ripple": _ch_ripple, "tt-chapter-dawn": _ch_dawn,
+                 "tt-chapter-focus": _ch_focus}

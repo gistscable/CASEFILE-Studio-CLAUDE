@@ -891,6 +891,226 @@
         "niche": "faith"
       },
       {
+        "id": "tt-chapter-redacted",
+        "label": "Chapter · Redacted",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.95,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Redaction bars slide off the title",
+        "niche": "truecrime"
+      },
+      {
+        "id": "tt-chapter-pitch",
+        "label": "Chapter · Pitch",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.85,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "The centre circle draws, the title lands on the halfway line",
+        "niche": "football"
+      },
+      {
+        "id": "tt-chapter-corners",
+        "label": "Chapter · Corners",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.75,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Red and blue corners slam in around the title",
+        "niche": "boxing"
+      },
+      {
+        "id": "tt-chapter-ropes",
+        "label": "Chapter · Ropes",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.65,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Three ropes stretch out, a gold title springs in",
+        "niche": "wrestling"
+      },
+      {
+        "id": "tt-chapter-premiere",
+        "label": "Chapter · Premiere",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.9,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Spotlight beams sweep in onto the title",
+        "niche": "entertainment"
+      },
+      {
+        "id": "tt-chapter-stamp",
+        "label": "Chapter · Stamp",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.85,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "The kicker is stamped, a serif title fades in",
+        "niche": "history"
+      },
+      {
+        "id": "tt-chapter-chart",
+        "label": "Chapter · Chart",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.8,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A rising line draws beside the title (an emblem, no values)",
+        "niche": "business"
+      },
+      {
+        "id": "tt-chapter-ripple",
+        "label": "Chapter · Ripple",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 1.0,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Rings spread out and the title settles in the middle",
+        "niche": "psychology"
+      },
+      {
+        "id": "tt-chapter-dawn",
+        "label": "Chapter · Dawn",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.95,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A half-sun rises over a line above a serif title",
+        "niche": "faith"
+      },
+      {
+        "id": "tt-chapter-focus",
+        "label": "Chapter · Focus",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.8,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Viewfinder corners close in on the title",
+        "niche": "general"
+      },
+      {
         "id": "subscribe-click",
         "label": "Subscribe click",
         "tab": "subscribe",

@@ -40,7 +40,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.84", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.85", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -440,7 +440,7 @@ def niche_starter(key: str, download: bool = False):
 
 @app.get("/api/thumbnails")
 def thumbnail_catalog():
-    """v0.4.84 The thumbnail templates (one per niche)."""
+    """v0.4.84 The thumbnail templates (three per niche: the default first)."""
     return thumbnails.catalog()
 
 
