@@ -1654,3 +1654,16 @@ and a fix for the Episode setup page ("not full").
 - **Story fix:** "January 2023" is no longer read as January 20 (`story._dates`: the day may not run into more digits).
 - Tests: `tests/test_musiclib_v080.py` (network mocked), `tests/test_truecrime_more_v080.py` (sample script `niche_scripts.TRUECRIME_MORE`), `tests/test_cinematic.py` catalog now SIX | MORE.
 - Not done yet (next batches): the per-niche additions (football, boxing/MMA, wrestling, entertainment, history, business, psychology, faith, and the cross-niche packs/templates).
+
+## v0.4.81 — Title card fix and the niche additions (branch for approval; in progress, batch by batch)
+- **Title card over graphics (v0.4.79 leftover):** a scene's title card is hidden while any on-screen motion graphic is showing, sports or cinematic, in both the Edit preview and the export. Preview: `web/src/motion.js titleHidden(motion, time, selectedId)` (true when `graphicsAt` has something; suggested and disabled items don't count, the draft being edited does), used by the `.film-title` condition in `main.jsx`. Export: `renderer.overlay_image(..., part="title"|"rest")` draws the title to its own `title{i}.png`, overlaid as `[ttb{i}]` with `enable='not(between(t,a,b)+...)'` for every motion layer overlapping the scene by at least 1 frame. Tests: `tests/js/titleCard.test.mjs`, `tests/test_titlecard_v081.py`.
+- **Football: six more graphics** (`cinegfx/collections/football_more.py`, added to the `football` collection; `football.py` imports it on its last line, and it adds itself once):
+  - `score` Match score card: one reported match ("X beat Y 4-1"), its date, ground and competition, and each goal the narration times ("in the 21st minute"), placed on a 0–90' line (to 120' if needed). Rejected: two-leg ties, penalties, aggregate scores, runs of results (including in the neighbouring sentences), and more timed goals than the score can hold. Red cards and other non-goal minutes are left out. Scorers are not assigned to a team.
+  - `compare` Two players: two sentences, each opening with a different player, sharing at least 2 numbers, with bars from the centre.
+  - `transfer` Transfers: at least 2 dated moves by the subject, at least 1 with a fee (the fee counts up); "a club-record fee" style phrases become a tag.
+  - `trophies` Honours: at least 2 kinds of trophy for one subject, as cabinet shelves (up to 12 icons; star for Ballon d'Or and Golden Boot, disc for medals).
+  - `lineup` Line-up: a formation plus every player named, by role ("in goal / at the back / in midfield / up front") or as a colon list of 10 or 11 names, on a vertical pitch.
+  - `road` Club career: at least 3 dated club stops and no fees, as a road split by club; a return to an earlier club reuses its colour and gets a star.
+  - The formation board needs the names (the tactics board doesn't); the club road needs no fall (rise/fall does). The approved FOOTBALL script still places exactly stats, bracket, tactics and risefall. `cinematic.ENGINE` is not bumped.
+- Tests: `tests/test_football_more_v081.py` (sample script `niche_scripts.FOOTBALL_MORE`, fictional players and clubs).
+- Not done yet (next batches): boxing/MMA, wrestling, entertainment, history, business, psychology, faith, and the cross-niche packs and templates.

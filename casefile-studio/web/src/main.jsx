@@ -18,7 +18,7 @@ import { sortMedia } from "./mediaSort.js";
 import StickerPanel, { SavedStickers } from "./StickerPanel.jsx";
 import MotionPanel from "./MotionPanel.jsx";
 import MotionLayer from "./MotionLayer.jsx";
-import { graphicAt, graphicsAt, normaliseMotion } from "./motion.js";
+import { graphicAt, graphicsAt, normaliseMotion, titleHidden } from "./motion.js";
 import SoundPanel from "./SoundPanel.jsx";
 import { SfxPreview, SFX, schedule as sfxSchedule, normaliseSound, editItem as editSfx, decodeDuck } from "./sound.js";
 import { MusicPreview, musicLayout, normaliseMusic, timelineTotal, approxDuck, MUSIC_DUCK_RATIO } from "./music.js";
@@ -4178,7 +4178,7 @@ function App() {
                     );
                   })()}
                   <div className="film-shade" />
-                  {activeScene?.show_title && (
+                  {activeScene?.show_title && !titleHidden(project.motion, time, motionEditing ? motionId : null) && (
                     <div
                       className="film-title"
                       style={{

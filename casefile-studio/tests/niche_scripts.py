@@ -115,3 +115,38 @@ In January 2023, Daniel Marsh took out a $750,000 life insurance policy on his w
 None of it proved anything on its own. But together, it gave investigators a reason to keep looking. The file grew thicker every month.
 The family waited. They still wait for an answer today.
 """
+
+
+# v0.4.81 Six more football graphics (cinegfx/collections/football_more.py). Fictional players and clubs, written the
+# way a narrator writes: the match, two strikers, the transfers, the honours, the clubs, the line-up.
+FOOTBALL_MORE = """# The Number Nine — Dario Velez
+## Chapter 1 — The night at Harbour Park
+On April 6, 2010, Kingsport United beat Ashford City 4-1 at Harbour Park in the Champions League. Dario Velez scored in the 21st minute, again in the 37th minute and completed his hat-trick in the 42nd minute. Tomas Brandt added a fourth in the 88th minute.
+The stadium shook for an hour after the final whistle. Nobody who was there has forgotten it. It was the night a city fell in love.
+The newspapers ran out of words the next morning. Old supporters said they had never seen anything like it.
+
+## Chapter 2 — Two strikers
+Dario Velez scored 412 goals in 520 games and won 6 league titles. Marco Reyes scored 389 goals in 498 games and won 4 league titles.
+For a decade the argument never stopped. Every bar in the country had an opinion. Neither man ever said a bad word about the other.
+They met on the pitch more than twenty times. The rivalry made both of them better.
+
+## Chapter 3 — The moves
+In 2014, Dario Velez joined Valemont FC from Kingsport United for £85 million, a club-record fee. In 2019, he moved to Sporting Lagoa for £20 million.
+The fans in Kingsport felt betrayed. Some of them burned their shirts outside the ground. Others simply wished him well.
+Money had changed the game. Nobody could pretend otherwise any more.
+
+## Chapter 4 — The cabinet
+Over his career, Velez won 6 league titles, 3 Champions League trophies, 4 domestic cups and 2 Ballons d'Or.
+Few players of his generation came close. Fewer still did it with such style. The trophies told only part of the story.
+His old coach said the medals mattered less than the way he played.
+
+## Chapter 5 — The road
+Velez began his career at Sporting Lagoa in 2006. He joined Kingsport United in 2008, moved to Valemont FC in 2014 and returned to Sporting Lagoa in 2019.
+He came home to the club that had believed in him first. The crowd sang his name before he touched the ball. It felt like the end of a long journey.
+He retired two seasons later in front of his own people.
+
+## Chapter 6 — The team
+For the 2012 final, Kingsport United lined up in a 4-3-3 with Okafor in goal, Lindqvist, Duarte, Mensah and Petrov at the back, Brandt, Haller and Sousa in midfield, and Velez, Moreau and Adeyemi up front.
+It was the best side the club ever had. Every one of them became a legend in the city.
+People still recite the names in the pubs around the ground.
+"""
