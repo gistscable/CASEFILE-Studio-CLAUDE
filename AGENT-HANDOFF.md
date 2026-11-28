@@ -1763,4 +1763,4 @@ and a fix for the Episode setup page ("not full").
   - It never writes into the script, because everything in `project.script` is spoken narration. The outline contains only questions and structure, never facts.
 - **Pure frontend logic:** `web/src/nicheKit.js`, tested in `tests/js/nicheKit.test.mjs`.
 - **Version:** 0.4.84, in all the usual places.
-- **Status:** on branch `arena/672bdf78-casefile-studio-claude`, PR open, **not merged**: waiting for the user's approval.
+- **Status:** approved by the user and merged (PR #38, merge commit `33669b1`). Full suite at merge: 1010 passed, 1 skipped; JS tests 91 pass.
