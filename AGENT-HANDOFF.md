@@ -1777,4 +1777,4 @@ and a fix for the Episode setup page ("not full").
   - Thumbnails: 20 more templates (`thumbnails.MORE`, 3 per niche in total), with the same rules: your photo, your two lines, no blur. The Thumbnail maker lists the niche's three first.
 - **Tests:** `tests/test_niche_items_v085.py`, `tests/test_script_guide_v085.py` (114 guide examples), `tests/js/nicheKit.test.mjs`; `test_stickers_v072.TEXT` lists the new cards. Full suite: 1210 passed, 1 skipped (after the TEXT list update); JS 93 pass.
 - **Version:** 0.4.85 in all the usual places.
-- **Status:** on branch `arena/01712b99-casefile-studio-claude`, PR open, **not merged: waiting for the user's approval.**
+- **Status:** approved by the user and merged (PR #39).
