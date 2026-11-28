@@ -1797,4 +1797,4 @@ The user's 18:25 export (231 scenes, 3 at a time) was at 18% after 6 minutes. Pr
   - Grain makes x264 itself work harder (random noise every frame); that is most of what remains on a grainy scene.
 - **Tests:** `tests/test_render_speed_v086.py`.
 - **Version:** 0.4.86.
-- **Status:** PR open, waiting for the user's approval.
+- **Status:** PR #40 open, waiting for the user's approval.
