@@ -515,3 +515,44 @@ def portrait(c, th, assets, key, t, alpha, x=1618, y=86, d=182):
     img = circle_photo(D.photo(assets.path(key), d - 12, d - 12, focus=(0.5, 0.3), sat=0.9))
     D.blit(c, D.disc(d, th.c("accent")), x, y, e * alpha)
     D.blit(c, img, x + 6, y + 6, e * alpha)
+
+
+# ---------------------------------------------------------------- v0.4.82 words that appear as they are read
+
+def read_window(g, text, floor=0.5):
+    """(t0, t1): when the narration starts and finishes saying `text` (a quote, a definition), a steady pace if not found."""
+    words = text.split()
+    t0 = g.at(" ".join(words[:4]), default=0.8)
+    t1 = g.at(" ".join(words[-3:]), default=t0 + 0.33 * len(words), end=True)
+    return max(floor, t0 - 0.05), max(t0 + 0.5, t1)
+
+
+def reveal(c, lines, key, size, color, x, y, lh, t, t0, t1, alpha, anchor="l"):
+    """Draw wrapped `lines`, word by word between t0 and t1 (every word is the narration's)."""
+    total = sum(len(ln.split()) for ln in lines)
+    k = total if t >= t1 else (int(total * A.prog(t, t0, max(0.01, t1 - t0)) + 0.999) if t >= t0 else 0)
+    done = 0
+    for line in lines:
+        lw = line.split()
+        take = max(0, min(len(lw), k - done))
+        if take:
+            part = " ".join(lw[:take])
+            if anchor == "c":  # centred lines keep their place as they fill
+                full_w = D.measure(line, key, size)[0]
+                D.text(c, part, key, size, color, x - full_w / 2, y, alpha)
+            else:
+                D.text(c, part, key, size, color, x, y, alpha)
+        done += len(lw)
+        y += lh
+
+
+def add_once(collection_key, first_key, add_to, order=()):
+    """Add a module's categories to a collection once, whichever module is imported first; `order` (category keys) keeps
+    the listing the same whatever the import order (keys not in it stay after, in the order added)."""
+    from ..core import REGISTRY
+    coll = REGISTRY.get(collection_key)
+    if coll is not None and first_key not in coll.categories:
+        add_to(coll)
+        if order:
+            rank = {k: i for i, k in enumerate(order)}
+            coll.categories = dict(sorted(coll.categories.items(), key=lambda kv: rank.get(kv[0], len(rank))))

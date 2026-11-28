@@ -223,3 +223,63 @@ Her concert film, Velvet Hour Live, cost $18 million to make. It opened to $42 m
 Studios had passed on it twice. Nobody passed on her again.
 The tour that followed sold out in minutes. She was everywhere that year.
 """
+
+
+# v0.4.82 History, business, psychology and faith additions (fictional people, places, companies and figures; the one
+# scripture quotation is the King James text of John 3:16). One graphic per paragraph opening.
+HISTORY_MORE = """# The Last Crossing — Elias Varga
+## Chapter 1 — The order
+On 14 March 1848, the city of Brennholt woke to gunfire.
+The garrison had expected nothing. By noon the square was full.
+The telegram from the capital read: "Hold the bridge at all costs. No reinforcements are coming."
+Nobody in the garrison slept that night. The bridge held until dawn.
+
+## Chapter 2 — The march
+Elias Varga led his regiment from Brennholt to Kassow, then to Telin, and on to the port of Marrow. It took them forty-one days.
+Half the men never reached the sea. Those who did never spoke of it.
+The officers kept no records of the dead. The families kept their own.
+
+## Chapter 3 — The family
+Elias Varga married Anna Roth in 1852. Their children were Karl, Mina and Josef.
+The house in Marrow still stands. Their descendants live there today.
+"""
+
+BUSINESS_MORE = """# Cloud Harvest — Orbit Foods
+## Chapter 1 — The money
+Orbit Foods raised $2 million in a seed round in 2012, $15 million in a Series A in 2014 and $120 million in a Series C in 2017.
+Investors queued at the door. The founders barely slept.
+Revenue grew from $40 million in 2016 to $310 million in 2019 and $1.2 billion in 2022.
+Few grocery start-ups had ever grown so fast. Then the market turned.
+
+## Chapter 2 — The crash
+On 9 May 2023, Orbit Foods shares fell 38 per cent in a single day, from $64 to $39.70.
+Analysts called it a reckoning. Customers kept shopping.
+In 2024, Orbit Foods was acquired by Halvorsen Group for $2.3 billion.
+The founders left within the year. The brand lives on.
+"""
+
+PSYCHOLOGY_MORE = """# The Obedient Mind — Mara Quill
+## Chapter 1 — The idea
+Cognitive dissonance is the discomfort we feel when our actions contradict our beliefs.
+We rarely notice it. We simply change the story we tell ourselves.
+In a 1974 study at Halden University, Mara Quill followed 240 volunteers for six months and found that most of them rewrote their memories to match their choices.
+The paper was cited thousands of times. Critics called it unsettling.
+
+## Chapter 2 — The brain
+The amygdala, the brain's alarm system, reacted before the volunteers were even aware of the choice.
+Fear arrived first. Reasons came later.
+By the end, 68 per cent of the volunteers defended a decision they had once called wrong.
+Quill never forgot that number. Neither did her students.
+"""
+
+FAITH_MORE = """# The Road to the Mountain — Tomas Hale
+## Chapter 1 — The word
+The verse he carried everywhere was John 3:16: "For God so loved the world, that he gave his only begotten Son."
+He wrote it inside every book he owned. He read it every morning.
+The Monastery of Saint Aurel, built in 1126 on a cliff above the Varna valley, became his home.
+Pilgrims still climb the stairs to its gate. The bells ring at dawn.
+
+## Chapter 2 — The ages
+The first chapel there was raised around 400 AD, the monastery walls in the 12th century, and the great library in 1650.
+Each generation added something. Nothing was ever torn down.
+"""
