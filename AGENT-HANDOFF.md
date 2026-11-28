@@ -1731,4 +1731,36 @@ and a fix for the Episode setup page ("not full").
 - Version 0.4.83 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
 - Screenshots in the sandbox: `npm i @sparticuz/chromium@131 puppeteer-core@23` in a scratch folder outside the repo, then run with `AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x AWS_LAMBDA_FUNCTION_NAME=x`, which unpacks the libraries Chromium needs. The app's landing button is "Create project".
 - **Status:** approved by the user and merged (PR #37).
-- **Still to do (approved, next):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
+- **Still to do (approved, next):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche. Done in v0.4.84.
+
+## v0.4.84 — A kit for every niche (sounds, stingers, captions, chapter cards, thumbnails, script starter)
+- **Where the kit lives:** `niches.py`. Every niche carries `stingers`, `sound.pack`, `caption`, `chapter`, `thumbnail` and a `starter` outline. `niches.catalog()` sends the kit to the app (`/api/niches`). `caption_preset(key)` and `starter_markdown(key)` are the helpers.
+
+| niche | caption preset | chapter card | thumbnail |
+|---|---|---|---|
+| truecrime | documentary | tt-chapter-file | case |
+| football | matchday | tt-chapter-match | matchday |
+| boxing | fight-night | tt-chapter-round | fightnight |
+| wrestling | arena | tt-chapter-arena | arena |
+| entertainment | red-carpet | tt-chapter-marquee | spotlight |
+| history | archive | tt-chapter-archive | archive |
+| business | boardroom | tt-chapter-ledger | ticker |
+| psychology | inner | tt-chapter-mind | mind |
+| faith | scripture | tt-chapter-light | light |
+| general | documentary | tt-chapter | clean |
+
+- **Stingers:** 20 original sound logos (`stinger-<niche>-in` / `-out`, 2.7–5.1 s), made by recipes in `sfxlib.py` (category `stinger`). They are not copies of any brand's sound. The room tail is capped at the total length + 1 s.
+  - The automatic sound plan never places a stinger: `sound.py` never names the category, and `tests/test_niche_items_v084.py` checks this. They are added only by hand.
+  - In Edit → Audio → Sound effects → library, "<Niche> stingers" offers play buttons plus "Intro at 0:00" and "Outro at the end".
+  - The category list has a "<Niche> sound pack" option: the stingers plus the niche's chosen library sounds (`nicheKit.packSounds`).
+- **Captions:** 8 new presets in `web/src/captionPresets.json`. A new project with a niche starts on its preset (`storage.new_project`); existing projects are untouched. Captions → Styles shows the niche's preset first, labelled "For <Niche>".
+- **Chapter cards:** 9 animated text templates (`texttemplates.py` and `effectsSpec.json`, `niche` field). They're drawn in the niche's look. In Stickers → Text templates (panel and dialog), the project's card comes first with a "Your niche" badge. The text is whatever the user types.
+- **Thumbnails:** `thumbnails.py` has 10 templates at 1280×720.
+  - `render(template, photo, lines, width)`: the photo comes only from the project's own image/video assets (a still at a chosen time for videos), and the words come only from the user (headline + optional kicker). Headlines shrink to fit both width and height. `_block` returns the real ink bottom, so rules never touch descenders.
+  - Endpoints: `GET /api/thumbnails` and `GET /api/projects/{id}/thumbnail.png?template=&asset=&t=&l=&l=&w=`. The design saves as `project.thumbnail_design` via PATCH.
+  - UI: the `web/src/ThumbnailMaker.jsx` card on Review & export, with a live preview, Download PNG and Reset.
+- **Script starter:** `web/src/ScriptStarter.jsx` sits beside the script. It shows the niche's outline (HOOK + `CHAPTER N — …` headings, which `episode.parse_script` accepts) and offers Copy outline / `.md` download (`/api/niches/{key}/starter.md`).
+  - It never writes into the script, because everything in `project.script` is spoken narration. The outline contains only questions and structure, never facts.
+- **Pure frontend logic:** `web/src/nicheKit.js`, tested in `tests/js/nicheKit.test.mjs`.
+- **Version:** 0.4.84, in all the usual places.
+- **Status:** on branch `arena/672bdf78-casefile-studio-claude`, PR open, **not merged**: waiting for the user's approval.

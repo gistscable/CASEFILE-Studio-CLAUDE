@@ -1,6 +1,7 @@
 import React from "react";
 import { Play, Square, Sparkles, Trash2, RotateCcw, Shuffle, Volume2, VolumeX, Headphones, Plus, Upload, Undo2, Search } from "lucide-react";
 import { NicheBrief, nicheHasFlavour, nicheOf, useNiches } from "./NichePicker.jsx";
+import { packSounds, stingerStart } from "./nicheKit.js";
 import { SFX, PRESETS, KIND_LABEL, normaliseSound, withPreset, editItem, editItems, scopeItems, graphicOf, soundUrl, peaks } from "./sound.js";
 import { Step, clock } from "./Effects.jsx";
 import LiveRange from "./LiveRange.jsx";
@@ -86,11 +87,12 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
   const library = React.useMemo(() => {
     if (!catalog) return [];
     const own = mine.map((a) => ({ id: `a:${a.id}`, label: a.name, category: "Your sounds", intensity: 0, mine: true }));
-    const all = [...own, ...catalog.sounds];
+    // v0.4.84 the niche's sound pack: its stingers first, then the library sounds that suit it
+    const all = category === "pack" ? packSounds(catalog.sounds, nicheOf(project, niches)) : [...own, ...catalog.sounds];
     const q = query.trim().toLowerCase();
-    return all.filter((x) => (category === "all" || (category === "mine" ? x.mine : x.category === category)) &&
+    return all.filter((x) => (category === "all" || category === "pack" || (category === "mine" ? x.mine : x.category === category)) &&
       (!q || `${x.label} ${x.id} ${x.category} ${x.tags || ""}`.toLowerCase().includes(q)));
-  }, [catalog, category, query, project.assets]);
+  }, [catalog, category, query, project.assets, project.niche, niches]);
   const libKey = library.slice(0, 60).map((x) => x.id).join(",");
   React.useEffect(() => { if (browse && libKey) learn(libKey.split(",")); }, [browse, libKey]);
   const variationsOf = (it) => {
@@ -129,6 +131,21 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
     onSelect(id);
     onPin(null);
   };
+  // v0.4.84 the niche's stingers: the intro at 0:00, the outro ending with the video (its length is read from the sound)
+  const stingers = nicheOf(project, niches)?.sound?.stingers;
+  const addStinger = (which) =>
+    run("stinger-" + which, async () => {
+      const sid = stingers?.[which];
+      if (!sid) return;
+      let seconds = info[sid]?.seconds;
+      if (!seconds) seconds = (await preview.load(soundUrl(project.id, sid)))?.duration || 0;
+      const t = stingerStart(which, project.scenes, SFX.fps, seconds);
+      const id = `m${Date.now().toString(36)}`;
+      const on = s.enabled ? {} : { enabled: true, mode: "manual" };
+      onChange({ ...s, ...on, items: [...s.items, { id, anchor: anchorAt(t), kind: "manual", sound: sid, gain: 0, status: "approved", source: "manual",
+        label: catalog?.byId[sid]?.label || `${which} stinger`, reason: `the ${nicheOf(project, niches).label} ${which} stinger, added by you` }] });
+      onSelect(id);
+    });
   const variation = (it) => {
     const cat = catalog?.byId[it.sound]?.category;
     const pool = (catalog?.sounds || []).filter((x) => x.category === cat && !/shutter|-seq/.test(x.id)).map((x) => x.id);
@@ -395,6 +412,25 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run("upload", () => onUploadSound(f)); }} />
           </div>
           {busy === "upload" && <p className="micro-note">Importing…</p>}
+          {stingers && (
+            <div className="sfx-stingers">
+              <span className="micro-note">{nicheOf(project, niches).label} stingers, original sound logos made here:</span>
+              <div>
+                {["intro", "outro"].map((w) => (
+                  <div className="sfx-stinger-row" key={w}>
+                    <button className="icon-btn" aria-label={`${auditioning === "st:" + w ? "Stop" : "Play"} the ${w} stinger`} onClick={() => audition("st:" + w, stingers[w], 1)}>
+                      {auditioning === "st:" + w ? <Square size={11} /> : <Play size={11} />}
+                    </button>
+                    <button className="btn" disabled={disabled || !!busy || (w === "outro" && !(project.scenes || []).length)}
+                      title={w === "intro" ? "Add it at 0:00 (this changes the project)" : "Add it so that it ends with the video (this changes the project)"}
+                      onClick={() => addStinger(w)}>
+                      <Plus size={11} /> {w === "intro" ? "Intro at 0:00" : "Outro at the end"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {browse && catalog && (
             <div className="sfx-lib">
               <div className="sfx-lib-tools">
@@ -404,6 +440,7 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
                 </label>
                 <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
                   <option value="all">All categories</option>
+                  {nicheOf(project, niches)?.sound?.pack?.length > 0 && <option value="pack">{nicheOf(project, niches).label} sound pack</option>}
                   {mine.length > 0 && <option value="mine">Your sounds</option>}
                   {catalog.categories.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>

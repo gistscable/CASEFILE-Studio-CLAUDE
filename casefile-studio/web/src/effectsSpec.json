@@ -693,6 +693,204 @@
         "hint": "A chapter card for a new part"
       },
       {
+        "id": "tt-chapter-file",
+        "label": "Chapter · Case file",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.75,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A case-file card: the kicker types out",
+        "niche": "truecrime"
+      },
+      {
+        "id": "tt-chapter-match",
+        "label": "Chapter · Matchday",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.7,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A matchday bar slides out of a green tab",
+        "niche": "football"
+      },
+      {
+        "id": "tt-chapter-round",
+        "label": "Chapter · Round",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.8,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "ROUND ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "The kicker punches in, bars shoot out",
+        "niche": "boxing"
+      },
+      {
+        "id": "tt-chapter-arena",
+        "label": "Chapter · Arena",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.8,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A gold title flashes in between gold rules",
+        "niche": "wrestling"
+      },
+      {
+        "id": "tt-chapter-marquee",
+        "label": "Chapter · Marquee",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.85,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Marquee bulbs light up around the title",
+        "niche": "entertainment"
+      },
+      {
+        "id": "tt-chapter-archive",
+        "label": "Chapter · Archive",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.9,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A serif card over a double rule",
+        "niche": "history"
+      },
+      {
+        "id": "tt-chapter-ledger",
+        "label": "Chapter · Ledger",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.95,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "Clean and left-aligned: the title wipes in",
+        "niche": "business"
+      },
+      {
+        "id": "tt-chapter-mind",
+        "label": "Chapter · Mind",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.95,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A thin circle draws itself beside the title",
+        "niche": "psychology"
+      },
+      {
+        "id": "tt-chapter-light",
+        "label": "Chapter · Light",
+        "tab": "text",
+        "animated": true,
+        "once": true,
+        "aspect": 2.6,
+        "cycle": 0.95,
+        "size": 0.5,
+        "x": 0.5,
+        "y": 0.5,
+        "lines": [
+          "CHAPTER ONE",
+          "Your chapter title"
+        ],
+        "fields": [
+          "Kicker",
+          "Title"
+        ],
+        "hint": "A soft glow opens behind a serif title",
+        "niche": "faith"
+      },
+      {
         "id": "subscribe-click",
         "label": "Subscribe click",
         "tab": "subscribe",

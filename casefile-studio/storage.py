@@ -171,6 +171,10 @@ def new_project(title, mode="topic", minutes=25, project_id=None, niche=None):
         import niches
         project["niche"] = niches.normalise(niche)
         project["look"] = niches.get(niche)["look"]
+        # v0.4.84 and the niche's caption preset (the documentary style needs nothing stored: it is the default)
+        if niches.caption_preset(niche) != "documentary":
+            import captionstyle
+            project["caption_style"] = captionstyle.normalise({"preset": niches.caption_preset(niche)})
     return save_project(project)
 
 

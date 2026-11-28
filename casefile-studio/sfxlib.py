@@ -783,6 +783,135 @@ def ticker(rng, count=10, gap=0.045, up=True):
     return _room(y, rng, rt=0.4, wet=0.1)
 
 
+# ---------------------------------------------------------------- v0.4.84 niche stingers
+# An original intro and outro stinger for each documentary niche (niches.py `stingers`): a two-to-four second
+# sound logo built from this library's own layers (no samples, no melodies or sound logos copied from anyone).
+# They line up with the picture at their very start (SYNC_AT_START): the intro at 0:00, the outro so that it
+# ends with the video. The automatic plan never places them; you add them from the Sound panel.
+
+def _hz(midi):
+    return 440.0 * 2 ** ((midi - 69) / 12)
+
+
+def _layer(total, parts):
+    """[(at seconds, mono or stereo layer, gain)] summed into one stereo buffer, `total` seconds and a short
+    tail: the rooms' long, quiet ends fade out over the last second (a stinger stays a stinger)."""
+    parts = [(at, _stereo(x), g) for at, x, g in parts]
+    n = min(_n(total + 1.0), max([_n(total)] + [_n(at) + x.shape[1] for at, x, g in parts]))
+    out = np.zeros((2, n))
+    for at, x, g in parts:
+        s = _n(at)
+        k = max(0, min(x.shape[1], n - s))
+        out[:, s:s + k] += g * x[:, :k]
+    return out * _tail(n, 1.1)
+
+
+def _stab(rng, notes, length=1.2, bright=2400, brass=True, attack=0.012):
+    """A chord hit: detuned band-limited saws (brass) or a softer triangle-like tone, whose filter closes as it
+    decays (bright on the hit, darker in the tail), with a short swell of air in the room."""
+    n = _n(length)
+    t = _t(n)
+    y = np.zeros(n)
+    for m in notes:
+        f = _hz(m)
+        for det in (-0.004, 0.0, 0.005):
+            v = _saw(f * (1 + det), t, rng.uniform(0, 6.28), min(9000, f * 16))
+            y += v if brass else _band(v, hi=f * 3)
+    y /= 3 * max(1, len(notes))
+    e = _env(n, attack, length * 0.32) * _tail(n, length * 0.35)
+    y = _band(y, hi=bright) * e + _band(y, hi=bright * 0.3) * (e ** 0.5) * 0.4
+    return _room(_warm(y, 1.3, 0.12) if brass else y, rng, rt=1.4, wet=0.3)
+
+
+def _power(rng, root, length=1.6):
+    """A distorted power chord (root, fifth, octave), the attack of a pick and a long, slowly darkening ring."""
+    n = _n(length)
+    t = _t(n)
+    f = _hz(root)
+    y = sum(_saw(f * r * (1 + d), t, rng.uniform(0, 6.28), 6000) for r in (1, 1.498, 2) for d in (-0.003, 0.004))
+    y = _sat(_band(y / 6, lo=70, hi=3800) * 3.5, 2.4)
+    pick = _band(rng.standard_normal(n), lo=2000, hi=7000) * _env(n, 0.0003, 0.006) * 0.4
+    e = _shape(n, [(0, 0), (0.01, 1), (0.25, 0.75), (1, 0)]) * _tail(n, length * 0.3)
+    return _room(_band(y * e, hi=5200) + pick, rng, rt=1.2, wet=0.22)
+
+
+def _motif(rng, steps, start=0.0, gap=0.3, decay=0.9, wood=False, hard=0.7, total=None):
+    """Struck notes (MIDI numbers) one after another, every `gap` seconds, each ringing out."""
+    notes = [(start + gap * k, _hz(m), decay, 0.92 ** k) for k, m in enumerate(steps)]
+    total = total or start + gap * len(steps) + decay * 2.5
+    return _room(_band(_notes(notes, rng, total, wood=wood, hard=hard), hi=9000), rng, rt=1.3, wet=0.28)
+
+
+def stinger(rng, niche, outro=False):
+    """The niche's intro (or outro) stinger."""
+    k = (niche, outro)
+    if k == ("truecrime", False):   # a low minor drone rises under three glassy notes, then one deep hit
+        return _layer(3.6, [(0, swell(rng, 3.0, 55.0, True, 900), 0.7), (0, pulse(rng, 52, 0.6), 0.5),
+                            (0.35, _motif(rng, [69, 72, 68], gap=0.42, decay=1.1, hard=0.5), 0.5),
+                            (2.3, thump(rng, 100, 42, 0.42, 0.12, 1.4), 0.9)])
+    if k == ("truecrime", True):    # a typed key, a low bell, the drone falling away
+        return _layer(3.2, [(0, key(rng, typewriter=True, k=3), 0.6), (0.12, bell(rng, 523, 1.3), 0.45),
+                            (0, swell(rng, 2.6, 55.0, True, 800)[:, ::-1].copy(), 0.4), (0.12, pulse(rng, 50, 0.8), 0.45)])
+    if k == ("football", False):    # the crowd builds, a whistle, a major brass hit
+        return _layer(3.4, [(0, crowd(rng, 2.6, 0.92), 0.7), (0.25, whistle(rng, 0.4), 0.35),
+                            (1.95, _stab(rng, [48, 52, 55, 60, 64], 1.4, 2800), 0.85), (1.95, impact(rng, 1.0), 0.6)])
+    if k == ("football", True):     # brass hit on a cheer, the final whistle
+        return _layer(3.4, [(0, crowd(rng, 3.0, 0.15, cheer=True), 0.6), (0, _stab(rng, [53, 57, 60, 65], 1.6, 2600), 0.8),
+                            (0, thump(rng, 95, 44, 0.35), 0.5), (1.0, whistle(rng, 0.32, blasts=3), 0.3)])
+    if k == ("boxing", False):      # the bell three times, two punches, a dark low brass hit
+        return _layer(3.4, [(0, ring_bell(rng, 3), 0.55), (0.85, punch(rng, 0.9), 0.7), (1.25, punch(rng, 1.6), 0.85),
+                            (1.25, _stab(rng, [38, 41, 45, 50], 1.5, 1600), 0.8), (1.25, thump(rng, 90, 40, 0.45), 0.6)])
+    if k == ("boxing", True):       # a heavy punch, one bell, the low end ringing out
+        return _layer(3.0, [(0, punch(rng, 1.6), 0.85), (0.3, ring_bell(rng, 1), 0.5),
+                            (0, swell(rng, 2.4, 49.0, True, 700)[:, ::-1].copy(), 0.35)])
+    if k == ("wrestling", False):   # a riser into the pyro boom, a power chord and the crowd
+        return _layer(3.6, [(0, riser(rng, 1.6, 160, 1500), 0.6), (1.6, arena(rng, boom=True), 0.8),
+                            (1.6, _power(rng, 40, 1.8), 0.55), (1.0, crowd(rng, 2.6, 0.4), 0.35)])
+    if k == ("wrestling", True):    # the power chord on an arena hit, a cheer under it
+        return _layer(3.2, [(0, _power(rng, 43, 2.0), 0.55), (0, arena(rng), 0.7), (0.15, crowd(rng, 2.6, 0.2, cheer=True), 0.35)])
+    if k == ("entertainment", False):  # flashes, a rising sweep, sparkle and a bright major-seventh chord
+        return _layer(3.2, [(0, flash(rng, 5), 0.6), (0.45, whoosh(rng, 0.7, 250, 3800, 0.6, air=0.8), 0.45),
+                            (1.0, sparkle(rng, 8), 0.45), (1.05, _stab(rng, [53, 57, 60, 64, 69], 1.6, 3400, brass=False, attack=0.02), 0.9)])
+    if k == ("entertainment", True):   # a sparkle and a soft warm chord
+        return _layer(3.0, [(0, sparkle(rng, 5, 5400), 0.5), (0, flash(rng, 1), 0.4),
+                            (0.05, _stab(rng, [48, 55, 60, 64, 67], 2.2, 2600, brass=False, attack=0.05), 0.85)])
+    if k == ("history", False):     # an archive projector, a solemn low swell, a timpani-like hit and a deep bell
+        return _layer(3.8, [(0, projector(rng, 2.6), 0.4), (0, swell(rng, 3.0, 73.4, True, 1000), 0.65),
+                            (2.55, thump(rng, 88, 41, 0.55, 0.08, 1.8), 0.85), (2.55, bell(rng, 392, 1.4), 0.3)])
+    if k == ("history", True):      # a deep bell, paper, the swell dying away
+        return _layer(3.4, [(0, bell(rng, 392, 1.6), 0.45), (0.1, paper(rng, 0.7, slide=True, crisp=0.3), 0.3),
+                            (0, swell(rng, 2.8, 73.4, True, 900)[:, ::-1].copy(), 0.45)])
+    if k == ("business", False):    # a ticker climbs into a clean rising arpeggio over a soft bass hit
+        return _layer(2.8, [(0, ticker(rng, 8, 0.05), 0.5), (0.42, _motif(rng, [72, 76, 79, 83, 84], gap=0.09, decay=0.5, wood=True), 0.6),
+                            (0.85, thump(rng, 80, 40, 0.5, 0.04, 1.2), 0.55), (0.3, sweep_tone(rng, 0.6, 400, 1500), 0.25)])
+    if k == ("business", True):     # a clean chord, the ticker settling
+        return _layer(2.6, [(0, _motif(rng, [72, 79, 88], gap=0.02, decay=0.9, wood=True), 0.6), (0.2, ticker(rng, 6, 0.05, up=False), 0.4),
+                            (0, thump(rng, 75, 38, 0.45, 0.03, 1.0), 0.45)])
+    if k == ("psychology", False):  # a heartbeat, a breath drawn backwards, three glassy notes
+        return _layer(3.4, [(0, heartbeat(rng, 2, 60), 0.6), (0.6, whoosh(rng, 1.0, 250, 2600, 0.3, reverse=True), 0.4),
+                            (1.6, _motif(rng, [76, 83, 79], gap=0.33, decay=1.0, hard=0.4), 0.5), (1.6, swell(rng, 2.0, 82.4, True, 800), 0.25)])
+    if k == ("psychology", True):   # two glassy notes, one last heartbeat
+        return _layer(3.0, [(0, _motif(rng, [76, 71], gap=0.4, decay=1.1, hard=0.4), 0.5), (0.45, heartbeat(rng, 1, 56), 0.5),
+                            (0, swell(rng, 2.2, 82.4, True, 700)[:, ::-1].copy(), 0.25)])
+    if k == ("faith", False):       # a warm choir swell that opens onto a soft bell
+        return _layer(4.2, [(0, warm_swell(rng, 3.4, 130.8, voices=True), 0.85), (2.1, bell(rng, 784, 1.5), 0.3)])
+    if k == ("faith", True):        # a soft bell over a short warm swell
+        return _layer(3.4, [(0, bell(rng, 659, 1.8), 0.35), (0, warm_swell(rng, 2.8, 116.5)[:, ::-1].copy(), 0.6)])
+    if k == ("general", False):     # a rising whoosh into a three-note motif and a soft bass hit
+        return _layer(3.0, [(0, whoosh(rng, 0.7, 250, 3800, 0.6, air=0.8), 0.45), (0, swell(rng, 2.4, 98.0, False, 1400), 0.35),
+                            (0.5, _motif(rng, [60, 67, 76], gap=0.3, decay=0.9, hard=0.6), 0.55), (1.1, thump(rng, 80, 40, 0.5, 0.05, 1.2), 0.6)])
+    if k == ("general", True):      # the motif back down, the swell closing
+        return _layer(3.0, [(0, _motif(rng, [76, 72, 67], gap=0.28, decay=1.0, hard=0.55), 0.55),
+                            (0, swell(rng, 2.4, 98.0, False, 1200)[:, ::-1].copy(), 0.35)])
+    raise KeyError(niche)
+
+
+STINGER_NICHES = ["truecrime", "football", "boxing", "wrestling", "entertainment", "history", "business", "psychology", "faith", "general"]
+STINGER_LABELS = {"truecrime": "True crime", "football": "Football", "boxing": "Boxing & MMA", "wrestling": "Wrestling",
+                  "entertainment": "Entertainment", "history": "History", "business": "Business", "psychology": "Psychology",
+                  "faith": "Faith", "general": "Documentary"}
+
+
 # search words for the library (styles people know these sounds by)
 TAGS = {
     "phone-trio": "tri-tone tritone text message imessage sms alert",
@@ -819,6 +948,9 @@ TAGS = {
     "ticker-2": "stock ticker market falling crash numbers",
     "sp-glitch": "glitch digital stutter data corrupt sports graphic",
     "sp-scramble": "scramble letters decode flicker text sports graphic",
+    # v0.4.84 the niche stingers
+    **{f"stinger-{k}-{w}": f"stinger {w}ro {'intro opening logo start' if w == 'in' else 'outro ending end card close'} sting "
+                           f"{STINGER_LABELS[k].lower()} {k}" for k in STINGER_NICHES for w in ("in", "out")},
 }
 
 
@@ -935,12 +1067,17 @@ CATALOG = [
     # design plays them with the graphics and they can be chosen by hand
     ("sp-glitch", "glitch", "Digital glitch (sports graphic)", 2, lambda r: _sports("glitch", r), -14),
     ("sp-scramble", "glitch", "Letter scramble (sports graphic)", 1, lambda r: _sports("scramble", r), -16),
+    # v0.4.84 the niche stingers (niches.py `stingers`): manual use only, the automatic plan never picks "stinger"
+    *[(f"stinger-{k}-{w}", "stinger", f"{STINGER_LABELS[k]} {'intro' if w == 'in' else 'outro'} stinger", 2,
+       (lambda k, w: lambda r: stinger(r, k, w == "out"))(k, w), -9 if k in ("boxing", "wrestling", "football") else -11)
+      for k in STINGER_NICHES for w in ("in", "out")],
 ]
 BY_ID = {c[0]: c for c in CATALOG}
 CATEGORIES = sorted({c[1] for c in CATALOG})
 # where the sound lines up with the picture: "peak" (loudest moment) or "end" (risers, reverse whooshes)
 SYNC_AT_END = {"riser", "reverse-whoosh"}
 SYNC_AT_PEAK = {"whoosh", "tonal-sweep", "swell", "crowd", "warm-swell"}  # the loudest moment meets the picture
+SYNC_AT_START = {"stinger"}  # v0.4.84 lined up by their first sample: the intro at 0:00, the outro ending with the video
 
 
 def folder(data):
@@ -957,7 +1094,9 @@ def synth(sound_id):
     x = _fade(x[:, : max(loud[-1] + _n(0.01), _n(0.03))] if len(loud) else x, 0.0005, 0.03)
     x *= 10 ** (peak_db / 20) / (np.max(np.abs(x)) + 1e-12)
     env = np.convolve(np.max(np.abs(x), axis=0), np.ones(_n(0.01)) / _n(0.01), mode="same")
-    if cat in SYNC_AT_END or cat in SYNC_AT_PEAK:
+    if cat in SYNC_AT_START:
+        sync = 0.0
+    elif cat in SYNC_AT_END or cat in SYNC_AT_PEAK:
         sync = float(np.argmax(env)) / SR  # the crest (just before the end for a riser)
     else:
         sync = float(np.argmax(env > env.max() * 0.5)) / SR  # the transient (half-way up the attack)
