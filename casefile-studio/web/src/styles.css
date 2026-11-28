@@ -7767,62 +7767,80 @@ body.resizing-row * {
   background: linear-gradient(135deg, #3b4752, #20262c);
 }
 
-/* v0.4.76 the documentary niche picker (new project, episode setup) */
+/* v0.4.76 the documentary niche picker (new project, episode setup)
+   v0.4.83 cards in two columns as in the user's mock-up: black cards, the icon beside the label,
+   the selected card outlined in blue with a green tick */
 .niche-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-  margin: 8px 0 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 8px;
 }
 .niche-grid > button {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 74px;
-  padding: 12px 6px 10px;
-  border: 1px solid #3e444a;
-  background: #25292e;
-  border-radius: 6px;
-  color: #85909b;
-  text-align: center;
+  justify-content: flex-start;
+  gap: 13px;
+  min-height: 58px;
+  padding: 12px 42px 12px 16px;
+  border: 1px solid #2c3036;
+  background: #0d0e10;
+  border-radius: 12px;
+  color: #eceef0;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 .niche-grid > button:hover:not(:disabled) {
-  border-color: #8a795c;
-  background: #2d2e2c;
+  border-color: #4a5058;
+  background: #141619;
+}
+.niche-grid > button:focus-visible {
+  outline: 2px solid #8fb4ff;
+  outline-offset: 2px;
 }
 .niche-grid > button.selected {
-  border-color: #aa9167;
-  background: #373126;
-  color: #c0a77f;
+  border-color: #4f86e8;
+  box-shadow: 0 0 0 1px #4f86e8;
+  background: #10141b;
 }
 .niche-grid > button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+.niche-grid .niche-icon {
+  flex: none;
+  color: #f2f3f5;
+}
 .niche-grid strong {
-  font-size: 10.5px;
-  font-weight: 550;
-  line-height: 1.2;
-  color: #c7cdcc;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #eef0f2;
 }
 .niche-grid .selected strong {
-  color: #e1d1b4;
+  color: #ffffff;
 }
 .niche-grid.compact > button {
-  min-height: 60px;
-  padding: 9px 4px 8px;
+  min-height: 48px;
+  padding: 9px 38px 9px 13px;
+  gap: 11px;
+}
+.niche-grid.compact strong {
+  font-size: 13px;
 }
 .niche-check {
   position: absolute;
-  right: 6px;
-  top: 6px;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  fill: #2fb65d;
+  color: #0d0e10;
 }
 .niche-about {
   margin: 0 0 18px;
-  font-size: 10px;
+  font-size: 10.5px;
   line-height: 1.6;
   color: #8b959e;
 }
@@ -7830,9 +7848,25 @@ body.resizing-row * {
   color: #c7cdcc;
   font-weight: 550;
 }
+/* the episode page has the room for more columns; phones keep two */
+.ep-niche .niche-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1180px) {
+  .ep-niche .niche-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @media (max-width: 720px) {
-  .niche-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .ep-niche .niche-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .niche-grid > button {
+    padding: 11px 36px 11px 13px;
+    gap: 10px;
+  }
+  .niche-grid strong {
+    font-size: 13px;
   }
 }
 .mg-sports-text { color: var(--gold); letter-spacing: 0.3px; }

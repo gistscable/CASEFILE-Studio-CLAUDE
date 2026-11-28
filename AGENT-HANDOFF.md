@@ -1718,5 +1718,17 @@ and a fix for the Episode setup page ("not full").
 - Tests: `tests/test_doc_more_v082.py`, with sample scripts `niche_scripts.HISTORY_MORE`, `BUSINESS_MORE`, `PSYCHOLOGY_MORE` and `FAITH_MORE` (all fictional).
 - Version 0.4.82 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
 - **Status:** approved by the user and merged (PR #36).
-- **Next (requested):** replace the niche dropdown on project setup with a grid of tappable cards (icon and label, a tick on the selected card, two columns; the user's mock-up shows the ten niches from `niches.py`).
+- **Still to do (approved):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
+
+## v0.4.83 — Niche cards as in the user's mock-up
+- `web/src/NichePicker.jsx` (used in the New Project form and the Episode page's "Kind of documentary → Change") is now drawn to match the user's mock-up. The picker was already a grid of tiles (since v0.4.76), but five narrow columns with tiny labels read as a list.
+  - Cards are near-black and rounded, in two columns, with the icon beside a 14px label.
+  - The selected card has a blue outline and a filled green tick (`.niche-check`).
+  - The Episode page shows 5 columns, or 3 below 1180px. Phones always show 2.
+  - CSS is in `web/src/styles.css`, in the "documentary niche picker" block.
+- Keyboard: it's a radio group. Tab reaches the selected card; arrows/Home/End move the choice, and up and down follow the number of columns on screen. Focus comes back to the chosen card once the Episode page's save re-enables the cards.
+  - The pure logic is in `web/src/nicheKeys.js` (`nicheStep`, `nicheMove`), tested in `tests/js/nicheKeys.test.mjs`.
+- Version 0.4.83 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
+- Screenshots in the sandbox: `npm i @sparticuz/chromium@131 puppeteer-core@23` in a scratch folder outside the repo, then run with `AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x AWS_LAMBDA_FUNCTION_NAME=x`, which unpacks the libraries Chromium needs. The app's landing button is "Create project".
+- **Status:** on branch, PR open, not merged. It waits for the user's approval.
 - **Still to do (approved):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.

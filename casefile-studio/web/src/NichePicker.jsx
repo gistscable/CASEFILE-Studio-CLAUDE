@@ -2,7 +2,7 @@
 // The niche picks the defaults that follow from it: the cinematic graphics offered first, the sound design's
 // flavour, the music direction, the research and voice direction for the AI drafts and the starting look.
 // The list comes from the server (niches.py); the tiles here only add the icons.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Fingerprint,
   Trophy,
@@ -16,6 +16,7 @@ import {
   Globe,
   CheckCircle2,
 } from "lucide-react";
+import { nicheMove } from "./nicheKeys.js";
 
 export const NICHE_ICONS = { Fingerprint, Trophy, Swords, Medal, Clapperboard, Landmark, ChartLine, Brain, BookOpen, Globe };
 export const DEFAULT_NICHE = "truecrime";
@@ -71,29 +72,51 @@ export function nicheOf(project, data) {
   return list.find((n) => n.key === k) || list.find((n) => n.key === DEFAULT_NICHE) || list[0];
 }
 
+// v0.4.83 cards in two columns: the icon beside the label, the selected card outlined with a tick
+// (a radio group: Tab reaches the selected card, the arrow keys move the choice; the episode page shows more columns)
 export default function NichePicker({ value, onChange, compact = false, disabled = false }) {
   const data = useNiches();
   const current = data.niches.find((n) => n.key === value) || data.niches[0];
+  const refs = useRef([]);
+  const refocus = useRef(null);  // the card the keys moved to: focused again once a save has re-enabled the cards
+  useEffect(() => {
+    if (refocus.current === null || disabled) return;
+    refs.current[refocus.current]?.focus();
+    refocus.current = null;
+  }, [value, disabled]);
+  const move = (e, i) => {
+    const grid = e.currentTarget.parentElement;  // up and down follow the columns on screen (2 here, 5 on the episode page)
+    const cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 2 : 2;
+    const j = disabled ? null : nicheMove(e.key, i, data.niches.length, cols);
+    if (j === null) return;
+    e.preventDefault();
+    refocus.current = j;
+    onChange(data.niches[j].key);
+    refs.current[j]?.focus();
+  };
   return (
     <div className="niche-picker">
       <div className={`niche-grid ${compact ? "compact" : ""}`} role="radiogroup" aria-label="Kind of documentary">
-        {data.niches.map((n) => {
+        {data.niches.map((n, i) => {
           const Icon = NICHE_ICONS[n.icon] || Globe;
-          const on = n.key === value;
+          const on = n.key === current?.key;
           return (
             <button
               type="button"
               key={n.key}
+              ref={(el) => (refs.current[i] = el)}
               role="radio"
               aria-checked={on}
+              tabIndex={on ? 0 : -1}
               disabled={disabled}
               className={on ? "selected" : ""}
               title={n.about}
               onClick={() => onChange(n.key)}
+              onKeyDown={(e) => move(e, i)}
             >
-              <Icon size={compact ? 17 : 20} />
+              <Icon size={compact ? 18 : 22} strokeWidth={1.7} className="niche-icon" />
               <strong>{n.label}</strong>
-              {on && <CheckCircle2 size={13} className="niche-check" />}
+              {on && <CheckCircle2 size={compact ? 16 : 19} className="niche-check" aria-hidden="true" />}
             </button>
           );
         })}
