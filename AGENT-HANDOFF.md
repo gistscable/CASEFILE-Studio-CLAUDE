@@ -1690,3 +1690,33 @@ and a fix for the Episode setup page ("not full").
 - Approved by the user after a live look at four demo projects, and merged.
 - **Still to do (approved, next version):** graphics for history (era stamp, route, archival document, family tree), business (revenue line, stock move, funding rounds, deal headline), psychology (concept card, study citation, statistic ring, brain-region label) and faith (verse card, events timeline, place card). Then, across all niches: niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
 - Demo tip: run the app with `CASEFILE_DATA_DIR=/tmp/cfs-data` (a copy of `data/`) so demo projects never land in the tracked `data/projects`.
+
+## v0.4.82 — Graphics for history, business, psychology and faith (15, in the documentary collection)
+- Four modules add themselves to the `documentary` collection: `cinegfx/collections/doc_history.py`, `doc_business.py`, `doc_psychology.py` and `doc_faith.py`. `documentary.py` imports them on its last lines (`EXTRAS`). Each imports `documentary` first and calls `K.add_once(..., order=documentary.ORDER)`, so the listing is the same whichever module is imported first. History, business, psychology, faith and general documentaries all draw from this one collection.
+- **History:**
+  - `era` Date stamp: a chapter's opening line that starts with a full date, a season, a month, a decade or a century, with the place when the sentence names it. Only dates at least 20 years before the recording date (or this year) count, so recent case dates stay with the timeline.
+  - `route` Route: three or more places in order ("from A to B, then to C, and on to D") on a drawn path (a diagram, not a map), with the length when said.
+  - `document` Archival document: a quoted letter, telegram, diary and so on, as a paper card, with who it was from and the date when said. The words are typed as they are read.
+  - `family` Family tree: "X married Y in 1852" plus the named children. The couple's photo slots are used only when the project has those photos.
+- **Business:**
+  - `revenue` Revenue line: three or more amounts of one measure with years, as a line from zero.
+  - `stock` Stock move: up/down per cent, with from–to prices only when they add up, and the date and "in a single day" when said. A fall past 100% is rejected.
+  - `funding` Funding rounds: two or more rounds with amounts and years, as columns from zero.
+  - `deal` Deal: buyer, verb, bought company and price.
+  - No growth rates or multiples are worked out.
+- **Psychology:**
+  - `concept` Concept definition: "X is the <tendency/discomfort/...> ..." or "This ... is known as X". The term is large and the definition appears word by word. People and pronouns are rejected.
+  - `study` Study citation: a study plus at least 2 of year, institution, researcher and participants, plus a finding ("found that ..."). The finding is shown as said.
+  - `ring` Statistic ring: "68 per cent of the volunteers ..." as a ring, or "one in four adults" as a row of figures with N lit. The share must be 0–100, and N in M is limited to M ≤ 20.
+  - `brain` Brain region: a named region with an appositive or a predicate ("the amygdala, the brain's alarm system, ..."), lit on a plain generic side-view diagram (not a scan) and labelled. A region named in passing is rejected.
+- **Faith:**
+  - `verse` Verse card: a scripture reference (Bible books, Quran/Surah) with quoted words beside it. The reference is set like a book's margin and the words appear as read. A translation is shown only if the narration names it, and no verse is ever filled in from memory.
+  - `sacred` Place card: a named house of worship or holy site ("Monastery of Saint Aurel", "Notre-Dame Cathedral") with a built/founded date and/or a setting. Its optional place photo slot uses only the project's own photo.
+  - `ages` Ages timeline: three or more dated clauses in one sentence, where at least one date is a century or an AD/BC date (plain years alone stay with the timeline). Marks are evenly spaced, not to scale, and a hedged date keeps its hedge ("AROUND 400 AD").
+- The approved DOCUMENTARY script still places exactly figures and arc, and none of the fifteen is even a candidate there or on the true-crime scripts. Each sample script gets only its own niche's graphics. `niches.py` `graphics` lines for history, business, psychology, faith and general were updated.
+- `_kit.py` gained `read_window`, `reveal` (word-by-word lines) and `add_once`. The document card's meta line now uses the paper's type colour, and its accent2 red is readable in every set.
+- Tests: `tests/test_doc_more_v082.py`, with sample scripts `niche_scripts.HISTORY_MORE`, `BUSINESS_MORE`, `PSYCHOLOGY_MORE` and `FAITH_MORE` (all fictional).
+- Version 0.4.82 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
+- **Status:** approved by the user and merged (PR #36).
+- **Next (requested):** replace the niche dropdown on project setup with a grid of tappable cards (icon and label, a tick on the selected card, two columns; the user's mock-up shows the ten niches from `niches.py`).
+- **Still to do (approved):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.

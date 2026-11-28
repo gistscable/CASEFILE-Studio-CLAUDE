@@ -126,3 +126,14 @@ class Documentary(Collection):
 
 
 register(Documentary())
+
+# the order the categories are listed in, whichever module is imported first (history, business, psychology, faith)
+ORDER = ("timeline", "figures", "arc", "era", "route", "document", "family", "revenue", "stock", "funding", "deal",
+         "concept", "study", "ring", "brain", "verse", "sacred", "ages")
+
+# v0.4.82 graphics of their own for each niche the collection serves (each module adds itself once)
+from . import doc_history as _history  # noqa: E402,F401
+from . import doc_business as _business  # noqa: E402,F401
+from . import doc_psychology as _psychology  # noqa: E402,F401
+from . import doc_faith as _faith  # noqa: E402,F401
+EXTRAS = (_history, _business, _psychology, _faith)  # (the modules, for readers: their categories are in this collection)
