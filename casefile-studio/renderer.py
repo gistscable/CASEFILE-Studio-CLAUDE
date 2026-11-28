@@ -581,6 +581,34 @@ def machine_note(info: dict | None = None) -> str:
     return ""
 
 
+# v0.4.86 how every picture layer is laid over a scene. format=auto blended in RGB: FFmpeg turned
+# each whole 1080p frame from YUV to RGBA and back again for the title-card PNG alone (~25% of a
+# scene's time). The clip is H.264 4:2:0, so blending in YUV 4:2:0 gives the same picture.
+# Only for layers on even pixels (full frame at 0:0, or cut by save_layer): in 4:2:0 FFmpeg rounds
+# a layer's x and y down to even, so the placed layers (stickers, a CTA file) keep format=auto.
+OVERLAY_FORMAT = "yuv420"
+LAYER_MARGIN = 16
+
+
+def save_layer(image, path) -> tuple[int, int]:
+    """v0.4.86 save a full-frame transparent layer cut down to the part that shows (on even
+    pixels, so the 4:2:0 blend is exactly the same) and return where it goes (x, y). The title
+    card covers the top ~40% of the frame; the rest was blended in, every frame, for nothing.
+    A layer with nothing on it becomes 2 x 2 transparent pixels."""
+    image = image if image.mode == "RGBA" else image.convert("RGBA")
+    box = image.getchannel("A").getbbox()
+    if not box:
+        x0, y0, x1, y1 = 0, 0, 2, 2
+    else:
+        # a margin of the clear pixels around it: FFmpeg's 4:2:0 conversion of the layer reads a
+        # few neighbouring pixels for each colour sample, so they must be the same as before
+        m = LAYER_MARGIN
+        x0, y0 = max(0, box[0] - m) // 2 * 2, max(0, box[1] - m) // 2 * 2
+        x1, y1 = min(image.width, -(-(box[2] + m) // 2) * 2), min(image.height, -(-(box[3] + m) // 2) * 2)
+    image.crop((x0, y0, x1, y1)).save(path)
+    return x0, y0
+
+
 def render_workers(chains: int) -> int:
     """How many scenes to encode at the same time. Each scene's FFmpeg uses about
     two cores, so a Mac with 8-12 cores rendered one scene at a time left most of
@@ -598,10 +626,29 @@ def render_workers(chains: int) -> int:
     return max(1, min(chains, 6, available_cpus() // 2, int(mem_gb)))
 
 
-def run_scenes(steps: list, chain_of: list, workers: int, progress: Callable, cancelled: Callable):
+def scene_threads(workers: int, cpus: int | None = None) -> str:
+    """Threads for each scene's encoder and filters: its share of the CPUs, 2-8. v0.4.86 rounded up
+    (8 CPUs, 3 scenes at a time: 3 each, where 2 each left 2 CPUs idle)."""
+    cpus = cpus or available_cpus()
+    return str(max(2, min(8, -(-cpus // max(1, workers)))))
+
+
+def time_left(elapsed: float, done_len: float, total_len: float) -> str:
+    """v0.4.86 " · about 12 min left" from the seconds of video made so far, or "" too early to say."""
+    if elapsed < 20 or done_len <= 0 or total_len <= done_len:
+        return ""
+    left = elapsed * (total_len - done_len) / done_len
+    if left < 60:
+        return " · under a minute left"
+    mins = round(left / 60)
+    return f" · about {mins} min left" if mins < 90 else f" · about {left / 3600:.1f} h left"
+
+
+def run_scenes(steps: list, chain_of: list, workers: int, progress: Callable, cancelled: Callable,
+               lengths: list | None = None):
     """Run each scene's FFmpeg commands. Scenes in one chain (a transition blends
     in the previous scene's last frame) run in order; separate chains run side
-    by side, `workers` at a time."""
+    by side, `workers` at a time. `lengths` (seconds of each scene) adds the time left."""
     import threading
     from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
@@ -615,9 +662,13 @@ def run_scenes(steps: list, chain_of: list, workers: int, progress: Callable, ca
     done = [0]
     seconds = [0.0] * total
     at_once = f" · {workers} at a time" if workers > 1 else ""
+    began = time.monotonic()
+    done_len = [0.0]
+    total_len = sum(lengths) if lengths and len(lengths) == total else 0.0
 
     def report():
-        progress(5 + int(79 * done[0] / total), f"Rendering scenes · {done[0]} of {total} done{at_once}")
+        left = time_left(time.monotonic() - began, done_len[0], total_len) if done[0] >= min(total, workers + 1) else ""
+        progress(5 + int(79 * done[0] / total), f"Rendering scenes · {done[0]} of {total} done{at_once}{left}")
 
     def work(chain):
         for i in chain:
@@ -632,6 +683,8 @@ def run_scenes(steps: list, chain_of: list, workers: int, progress: Callable, ca
             seconds[i] = time.monotonic() - started
             with lock:
                 done[0] += 1
+                if total_len:
+                    done_len[0] += lengths[i]
                 report()
 
     report()
@@ -1085,6 +1138,9 @@ def render(
         if wm_cfg:
             try:
                 wm_png = watermark.layer(project, asset_path(assets.get(wm_cfg["asset_id"])), width, height, work / "watermark.png")
+                wm_layer = work / "watermark-part.png"
+                with Image.open(wm_png) as im:
+                    wm_at = save_layer(im, wm_layer)
             except (ValueError, OSError, AttributeError, TypeError) as e:
                 warnings.append(f"The logo watermark was left out: {e}")
         # v0.4.49: your stickers, drawn once for the whole timeline.
@@ -1143,7 +1199,7 @@ def render(
         for i in range(len(scenes)):
             chain_of.append(chain_of[i - 1] if blends[i] > 0 else i)
         workers = render_workers(len(set(chain_of)))
-        enc_threads = str(max(2, min(8, available_cpus() // workers)))
+        enc_threads = scene_threads(workers)
         encoder, enc_warning = video_encoder()
         if enc_warning:
             warnings.append(enc_warning)
@@ -1172,12 +1228,16 @@ def render(
                               if min(m["end"], s1) - max(m["start"], s0) >= 1 / FPS]
             title_png = None
             if title_gaps:
-                overlay_image(project, scene, i, width, height, draft, part="rest").save(overlay)
+                ov_at = save_layer(overlay_image(project, scene, i, width, height, draft, part="rest"), overlay)
                 title_png = work / f"title{i}.png"
-                overlay_image(project, scene, i, width, height, draft, part="title").save(title_png)
+                title_at = save_layer(overlay_image(project, scene, i, width, height, draft, part="title"), title_png)
             else:
-                overlay_image(project, scene, i, width, height, draft).save(overlay)
+                ov_at = save_layer(overlay_image(project, scene, i, width, height, draft), overlay)
             outclip = work / f"{i:04d}.mp4"
+            # v0.4.86 the scene's filters may use its share of the cores, like its encoder (a look,
+            # vignette, blur or overlay works on slices of the frame side by side; the picture is
+            # exactly the same as with one thread). It was 1: on a 6-core machine running 3 scenes
+            # at once, a video scene's colour grade ran on one core while the others waited.
             command = [
                 "ffmpeg",
                 "-hide_banner",
@@ -1185,7 +1245,7 @@ def render(
                 "error",
                 "-y",
                 "-filter_complex_threads",
-                "1",
+                enc_threads,
             ]
             motion = scene.get("motion", "slow-zoom")
             is_video = asset and asset.get("kind") == "video"
@@ -1227,6 +1287,9 @@ def render(
                     # v0.4.48: seek on the input (-ss before -i). After -i, FFmpeg
                     # decoded the source from 0:00 up to the crop every time.
                     # Re-encoding still makes the cut exact to the frame.
+                    # v0.4.86 the crop is only a working file, read once by the scene's own
+                    # encode: ultrafast at CRF 14 (finer than the export) instead of veryfast
+                    # CRF 20. A 4K clip's crop was the slowest step of its scene (2.7x faster).
                     steps.append(
                         [
                             "ffmpeg",
@@ -1243,9 +1306,9 @@ def render(
                             "-c:v",
                             "libx264",
                             "-preset",
-                            "veryfast",
+                            "ultrafast",
                             "-crf",
-                            "20",
+                            "14",
                             "-an",
                             str(crop),
                         ]
@@ -1295,6 +1358,20 @@ def render(
             footage = (is_video or is_image) and video_input != str(placeholder)
             fit = picture.fit_of(project, scene, asset) if footage else "cover"
             vf = (picture.crop_filter(picture.crop_of(asset)) if footage else "") + picture.fit_filter(fit, width, height)
+            # v0.4.86 a still picture (photo or gap card) is graded ONCE, before its zoom or pan: the
+            # look is colour only, so it no longer runs on all of the scene's frames (the crime look's
+            # colorbalance alone cost ~30 ms a 1080p frame: 2-3x the whole scene). A picture that does
+            # not move at all also gets its vignette before the frame is repeated. Video is unchanged.
+            stages = effects.picture_stages(project.get("look", "noir"), project.get("effects"), width, height)
+            per_frame = stages["grade"] + stages["vignette"] + stages["grain"] + stages["letterbox"]
+            if not is_video:
+                for part in stages["grade"]:
+                    vf += "," + part
+                per_frame = per_frame[len(stages["grade"]):]
+                if still:
+                    for part in stages["vignette"]:
+                        vf += "," + part
+                    per_frame = stages["grain"] + stages["letterbox"]
             if is_video:
                 # v0.4.54: tpad holds the last frame (at most 1 s) when the
                 # footage ends right at the scene's end — a looped crop, or a
@@ -1334,7 +1411,7 @@ def render(
                 vf += ",setsar=1"
             if still:
                 vf += ",loop=loop=-1:size=1"
-            for part in effects.picture_filters(project.get("look", "noir"), project.get("effects"), width, height):
+            for part in per_frame:
                 vf += "," + part
             command += ["-i", str(overlay)]
             # v0.4.26: the picture (with its look) is built first. A transition
@@ -1368,12 +1445,12 @@ def render(
                 filters += ";[pic1]split[pic][lastpic]"
             else:
                 filters += ";[pic1]null[pic]"
-            filters += ";[pic][1:v]overlay=0:0:format=auto"
+            filters += f";[pic][1:v]overlay={ov_at[0]}:{ov_at[1]}:format={OVERLAY_FORMAT}"
             if title_png:
                 k = command.count("-i")
                 command += ["-i", str(title_png)]
                 off = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in title_gaps)
-                filters += f"[ttb{i}];[ttb{i}][{k}:v]overlay=0:0:enable='not({off})':format=auto"
+                filters += f"[ttb{i}];[ttb{i}][{k}:v]overlay={title_at[0]}:{title_at[1]}:enable='not({off})':format={OVERLAY_FORMAT}"
             scene_len = frames / FPS
             for t0, t1 in cta_events:
                 a, b = max(t0, scene_start), min(t1, scene_start + scene_len)
@@ -1404,13 +1481,14 @@ def render(
                     filters += (
                         f"[blin{k}];[blin{k}]split[blm{k}][blb{k}];"
                         f"[blb{k}]boxblur={rad}:2,eq=brightness={bs['brightness']},format=yuva420p{fades}[blz{k}];"
-                        f"[blm{k}][blz{k}]overlay=0:0:enable='between(t,{ra:.3f},{rb:.3f})':format=auto"
+                        f"[blm{k}][blz{k}]overlay=0:0:enable='between(t,{ra:.3f},{rb:.3f})':format={OVERLAY_FORMAT}"
                     )
                 if cta_file:
                     if a - t0 > 0.001:
                         command += ["-ss", f"{a - t0:.3f}"]
                     command += cta.alpha_decoder(cta_file) + ["-i", str(cta_file)]
                     fw = round(width * cta_cfg["size"] / 2) * 2
+                    # (format=auto: this one is placed anywhere, and a 4:2:0 blend puts a layer on even pixels only)
                     filters += (
                         f"[ctab{k}];[{k}:v]scale={fw}:-2:flags=lanczos,format=rgba,"
                         f"setpts=PTS-STARTPTS+{ra:.3f}/TB{early}[ctav{k}];"
@@ -1421,7 +1499,7 @@ def render(
                     command += ["-framerate", str(FPS), "-start_number", str(round((a - t0) * FPS)), "-i", str(cta_dir / "f%04d.png")]
                     filters += (
                         f"[ctab{k}];[{k}:v]format=rgba,setpts=PTS-STARTPTS+{ra:.3f}/TB{early}[ctav{k}];"
-                        f"[ctab{k}][ctav{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.3f},{rb:.3f})':format=auto"
+                        f"[ctab{k}][ctav{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.3f},{rb:.3f})':format={OVERLAY_FORMAT}"
                     )
             for layer in sticker_layers:
                 k = command.count("-i")
@@ -1462,8 +1540,8 @@ def render(
                     filters += got[1]
             if wm_png:
                 k = command.count("-i")
-                command += ["-i", str(wm_png)]
-                filters += f"[wmb{k}];[wmb{k}][{k}:v]overlay=0:0:format=auto"
+                command += ["-i", str(wm_layer)]
+                filters += f"[wmb{k}];[wmb{k}][{k}:v]overlay={wm_at[0]}:{wm_at[1]}:format={OVERLAY_FORMAT}"
             want_captions = options.get("captions", True) and bool(scene.get("narration") or scene.get("captions"))
             if want_captions or i in name_cards:
                 ass = work / f"{i}.ass"
@@ -1521,7 +1599,7 @@ def render(
             clips.append(outclip)
             scene_start += frames / FPS
         prepared = time.monotonic()
-        per_scene = run_scenes(scene_steps, chain_of, workers, progress, cancelled)
+        per_scene = run_scenes(scene_steps, chain_of, workers, progress, cancelled, [r["length"] for r in scene_info])
         scenes_done = time.monotonic()
         for row, secs in zip(scene_info, per_scene):
             row["seconds"] = round(secs, 2)

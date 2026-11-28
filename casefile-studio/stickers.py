@@ -657,13 +657,17 @@ def overlay_filters(layer, k, scene_start, scene_len, width, height):
             f"[sbb{k}]boxblur=luma_radius={layer['radius']}:luma_power=2,format=rgba[sbl{k}];"
             f"[{k}:v]format=gray,setpts=PTS-STARTPTS,tpad=start_duration={ra:.4f}:color=black[sbm{k}];"
             f"[sbl{k}][sbm{k}]alphamerge[sbx{k}];"
-            f"[sba{k}][sbx{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.4f},{rb:.4f})':format=auto"
+            f"[sba{k}][sbx{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.4f},{rb:.4f})':format=yuv420"
         )
         return args, text
+    # v0.4.86 a full-frame spotlight is blended in YUV 4:2:0 like the clip (format=auto turned the whole
+    # frame into RGBA). A placed sticker keeps format=auto: in 4:2:0 FFmpeg puts a layer on even pixels
+    # only, so a sticker would sit up to a pixel off and a slow move would step 2 pixels at a time.
+    fmt = "auto"
     if layer.get("region") == "spot":
-        X, Y = "0", "0"
+        X, Y, fmt = "0", "0", "yuv420"
     text = (
         f"[stb{k}];[{k}:v]format=rgba,setpts=PTS-STARTPTS+{ra:.4f}/TB[stv{k}];"
-        f"[stb{k}][stv{k}]overlay=x='{X}':y='{Y}':eof_action=pass:enable='between(t,{ra:.4f},{rb:.4f})':format=auto"
+        f"[stb{k}][stv{k}]overlay=x='{X}':y='{Y}':eof_action=pass:enable='between(t,{ra:.4f},{rb:.4f})':format={fmt}"
     )
     return args, text
