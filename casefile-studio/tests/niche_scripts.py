@@ -150,3 +150,54 @@ For the 2012 final, Kingsport United lined up in a 4-3-3 with Okafor in goal, Li
 It was the best side the club ever had. Every one of them became a legend in the city.
 People still recite the names in the pubs around the ground.
 """
+
+
+# v0.4.81 Combat sports additions (cinegfx/collections/combat_more.py). Fictional fighters, wrestlers and events.
+BOXING_MORE = """# Hard Rounds — Andre Cole
+## Chapter 1 — The cards
+Judge Lisa Ortega scored it 115-113 for Cole, Judge Ray Mendes had it 114-114, and Judge Paul Akers scored it 116-112 for Cole. Andre Cole won by majority decision.
+The crowd booed for a long time. Lenko's corner said they had been robbed. Nobody left the arena happy.
+The rematch was signed within a month.
+
+## Chapter 2 — The record
+Andre Cole retired in 2021 with a record of 41 wins, 2 losses and 1 draw, with 29 knockouts.
+He walked away on his own terms. Few fighters ever manage that. He still trains young boxers in his old gym.
+The sport did not forget him.
+
+## Chapter 3 — The scales
+At the weigh-in, Cole came in at 224 pounds, and Tomasz Lenko weighed 241 pounds.
+The two men stared at each other for a full minute. Security had to step between them. The tension was real.
+Nobody slept much that night.
+
+## Chapter 4 — The finish
+In the rematch, Cole knocked out Tomasz Lenko at 2:12 of the ninth round.
+The arena exploded. Lenko's team rushed into the ring. It was over in a single punch.
+Cole climbed the ropes and pointed at the crowd.
+
+## Chapter 5 — The numbers
+Cole landed 211 of 540 punches. Lenko landed 132 of 498 punches.
+The numbers told the story of the night. One man had controlled the fight from the start.
+Even the judges agreed on that.
+"""
+
+WRESTLING_MORE = """# The Warden — Rex Dalton
+## Chapter 1 — The reigns
+Rex Dalton held the Continental Championship for 412 days, from 2011 to 2012. His second reign lasted 287 days, and his third reign lasted 530 days.
+No one in the company had carried the belt for longer. The fans called him the Warden. The name stuck for good.
+He wore it with pride.
+
+## Chapter 2 — The card
+At Iron Summit 12, the card featured Rex Dalton against Kade Mercer in the main event, Nina Voss against Carla Reyes, and Jax Rourke versus Eli Stone.
+The arena sold out in minutes. Fans travelled from across the country. It was the biggest night the promotion ever had.
+The atmosphere was electric from the opening bell.
+
+## Chapter 3 — The feud
+In 2013, Dalton beat Kade Mercer at Iron Summit 9. In 2014, Mercer beat Dalton in a steel cage. In 2016, Dalton pinned Mercer at Iron Summit 12 to end their feud.
+It was the story of a decade. Fans still argue about who was the better man.
+Both of them say the other made their career.
+
+## Chapter 4 — The count
+By the end of his career, Dalton was a 9-time world champion and a 3-time Tag Team champion.
+Only a handful of wrestlers have done more. His name hangs from the rafters today.
+The younger wrestlers still talk about him.
+"""

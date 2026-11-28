@@ -9,6 +9,8 @@
                                  has one
 
 Words on screen are the narration's; photos only from the project.
+v0.4.81: nine more in combat_more.py (scorecards, record, weigh-in, result, punch stats, title reigns, match card, feud,
+championship count).
 """
 from __future__ import annotations
 
@@ -568,3 +570,5 @@ class Combat(Collection):
 
 
 register(Combat())
+from . import combat_more as _more  # noqa: E402,F401  v0.4.81 nine more (boxing/MMA and wrestling): adds itself
+MORE = _more  # (the module, for readers: its nine categories are in this collection)

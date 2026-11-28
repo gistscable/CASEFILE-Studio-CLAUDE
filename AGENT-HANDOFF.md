@@ -1666,4 +1666,16 @@ and a fix for the Episode setup page ("not full").
   - `road` Club career: at least 3 dated club stops and no fees, as a road split by club; a return to an earlier club reuses its colour and gets a star.
   - The formation board needs the names (the tactics board doesn't); the club road needs no fall (rise/fall does). The approved FOOTBALL script still places exactly stats, bracket, tactics and risefall. `cinematic.ENGINE` is not bumped.
 - Tests: `tests/test_football_more_v081.py` (sample script `niche_scripts.FOOTBALL_MORE`, fictional players and clubs).
-- Not done yet (next batches): boxing/MMA, wrestling, entertainment, history, business, psychology, faith, and the cross-niche packs and templates.
+- **Boxing/MMA and wrestling: nine more graphics** (`cinegfx/collections/combat_more.py`, added to the `combat` collection, the same way):
+  - `scorecard` Judges' scorecards: at least 2 cards (judge, score, "for X"; or "29-28 on all three cards"), then the decision the narration names (unanimous, split or majority) and its winner.
+  - `record` Fight record: one fighter's wins, losses, draws and knockouts, counted up, plus a W/L/D tally strip (up to 80 fights). Rejected when another record is in a neighbouring sentence of the same chapter, since that is the tale of the tape. The word "undefeated" shows as a tag when the narration says it.
+  - `weighin` Weigh-in: two fighters' weights in the same unit, in a weigh-in context, each on a bar that starts at zero (so nothing is exaggerated). "Missed weight" shows when the narration says it.
+  - `result` Fight result: winner, verb ("knocked out", "submitted" ...), loser, round (from "ninth round" or "round 6"), plus the time and method when given.
+  - `punches` Punch stats: two fighters' "landed X of Y" in the same unit, as rings. No percentages are shown.
+  - `reign` Title reigns: at least 2 reign lengths in the same unit ("held ... for 412 days", "second reign lasted 287 days", "412-day reign"), as bars with the narration's ordinal and from–to years.
+  - `matchcard` Match card: at least 2 pairings ("A against/versus B") in an event-card context; the event comes from "At X,", and the main event is listed first.
+  - `feud` Feud: at least 3 dated meetings of the same two people, each bar leaning to its winner, with the narration's verb and detail.
+  - `counter` Championship count: "a 9-time world champion" or "won the X title five times"; a belt per title (up to 20), with other counts below.
+  - Names are shown as the fullest form the story knows (`_full`). The approved COMBAT script still places exactly tape, journey and legacy, and none of the nine is even a candidate there.
+- Tests: `tests/test_combat_more_v081.py` (sample scripts `niche_scripts.BOXING_MORE` and `WRESTLING_MORE`).
+- Not done yet (next batches): entertainment, history, business, psychology, faith, and the cross-niche packs and templates.
