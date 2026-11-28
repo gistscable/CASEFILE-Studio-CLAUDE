@@ -1717,5 +1717,6 @@ and a fix for the Episode setup page ("not full").
 - `_kit.py` gained `read_window`, `reveal` (word-by-word lines) and `add_once`. The document card's meta line now uses the paper's type colour, and its accent2 red is readable in every set.
 - Tests: `tests/test_doc_more_v082.py`, with sample scripts `niche_scripts.HISTORY_MORE`, `BUSINESS_MORE`, `PSYCHOLOGY_MORE` and `FAITH_MORE` (all fictional).
 - Version 0.4.82 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
-- **Status:** on branch, PR open, not merged. It waits for the user's approval.
+- **Status:** approved by the user and merged (PR #36).
+- **Next (requested):** replace the niche dropdown on project setup with a grid of tappable cards (icon and label, a tick on the selected card, two columns; the user's mock-up shows the ten niches from `niches.py`).
 - **Still to do (approved):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
