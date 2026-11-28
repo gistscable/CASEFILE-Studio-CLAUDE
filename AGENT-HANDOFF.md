@@ -1730,5 +1730,5 @@ and a fix for the Episode setup page ("not full").
   - The pure logic is in `web/src/nicheKeys.js` (`nicheStep`, `nicheMove`), tested in `tests/js/nicheKeys.test.mjs`.
 - Version 0.4.83 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx`, with `web/assets` rebuilt.
 - Screenshots in the sandbox: `npm i @sparticuz/chromium@131 puppeteer-core@23` in a scratch folder outside the repo, then run with `AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x AWS_LAMBDA_FUNCTION_NAME=x`, which unpacks the libraries Chromium needs. The app's landing button is "Create project".
-- **Status:** on branch, PR open, not merged. It waits for the user's approval.
-- **Still to do (approved):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
+- **Status:** approved by the user and merged (PR #37).
+- **Still to do (approved, next):** across all niches, niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
