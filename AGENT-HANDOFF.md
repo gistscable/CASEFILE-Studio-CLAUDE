@@ -1678,4 +1678,12 @@ and a fix for the Episode setup page ("not full").
   - `counter` Championship count: "a 9-time world champion" or "won the X title five times"; a belt per title (up to 20), with other counts below.
   - Names are shown as the fullest form the story knows (`_full`). The approved COMBAT script still places exactly tape, journey and legacy, and none of the nine is even a candidate there.
 - Tests: `tests/test_combat_more_v081.py` (sample scripts `niche_scripts.BOXING_MORE` and `WRESTLING_MORE`).
-- Not done yet (next batches): entertainment, history, business, psychology, faith, and the cross-niche packs and templates.
+- **Entertainment: five more graphics** (`cinegfx/collections/entertainment_more.py`, added to the `entertainment` collection after career and impact; it imports `entertainment` first so it can be imported on its own):
+  - `releases` Release timeline: three or more works with their years ("Paper Moons" in 2009, "Dusk" (1997), "In 1994, she released "Dawn""), in order, as sleeves along a line. Films get a play mark instead of a disc.
+  - `chart` Chart run: two or more chart positions ("debuted at number 40 ... peaked at number one") on a ladder, number one at the top (square-root scale). Needs a chart word and rejects rankings, tables and drafts. The chart name and the quoted title come from the narration.
+  - `awards` Awards and nominations: "14 Grammy nominations and won 6", "won 3 Oscars from 9 nominations", "nominated 11 times ... winning 2". A trophy per nomination, the wins lit. Needs wins ≤ nominations ≤ 60.
+  - `post` Social post: a quoted post ("posted on social media: ..."; "wrote" only with a platform or "online") on a plain card. There's no platform logo, handle or counts; the avatar is the project photo or the poster's initials. The words appear as they are read. It reads up to 3 sentences, because the parser splits a quote at its full stops.
+  - `boxoffice` Box office: two or more labelled takings of one film (budget, first/opening weekend, domestic, worldwide, gross) in one currency, with a film word. Bars start at zero; two figures with the same label are rejected.
+  - Shared helpers were added to `_kit.py`: `e_out`, `said`, `person_slot`, `header`, `portrait`.
+- Tests: `tests/test_entertainment_more_v081.py` (sample script `niche_scripts.ENTERTAINMENT_MORE`). The approved ENTERTAINMENT script still places exactly career and impact.
+- Not done yet (next batches): history, business, psychology, faith, and the cross-niche packs and templates.

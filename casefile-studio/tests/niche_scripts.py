@@ -201,3 +201,25 @@ By the end of his career, Dalton was a 9-time world champion and a 3-time Tag Te
 Only a handful of wrestlers have done more. His name hangs from the rafters today.
 The younger wrestlers still talk about him.
 """
+
+
+# v0.4.81 Entertainment additions (fictional singer, songs, film and figures): release timeline, chart run, awards,
+# a social post and box office, one per paragraph opening.
+ENTERTAINMENT_MORE = """# Velvet Hour — Lena Marsh
+## Chapter 1 — The records
+Lena Marsh released "Paper Moons" in 2009, "Velvet Hour" in 2012 and "Northern Lights" in 2016.
+Each album sounded nothing like the last. Her label worried every time.
+Her single "Glass Heart" debuted at number 40 on the Hot 100, climbed to number 7 and peaked at number one.
+It stayed there through the summer. Radio could not get enough of it.
+
+## Chapter 2 — The awards
+Across her career, Lena Marsh received 14 Grammy nominations and won 6 of them.
+The ceremony became her second home. She thanked her mother every time.
+On March 3, 2019, she posted on social media: "I wrote this album in a hospital waiting room. Thank you for listening."
+Fans called it her bravest moment. Nobody had known she was ill.
+
+## Chapter 3 — The film
+Her concert film, Velvet Hour Live, cost $18 million to make. It opened to $42 million in its first weekend and grossed $310 million worldwide.
+Studios had passed on it twice. Nobody passed on her again.
+The tour that followed sold out in minutes. She was everywhere that year.
+"""

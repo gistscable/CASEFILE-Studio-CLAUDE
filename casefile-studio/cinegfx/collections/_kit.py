@@ -474,3 +474,44 @@ def no_record():
         def __exit__(self, *exc):
             D.RECORD = self.saved
     return _Off()
+
+
+# ---------------------------------------------------------------- v0.4.81 shared by the *_more modules
+
+def e_out(g, t):
+    """A graphic's exit (1 until its out time, then down to 0)."""
+    return 1 - A.out_cubic(A.prog(t, g.out, A.EXIT))
+
+
+def said(g, phrases, start=0.6, step=0.8, gap=0.0, floor=0.4):
+    """When each phrase is said (in order, each after the last), a little before; a steady pace for any not found."""
+    out, last = [], 0
+    for i, ph in enumerate(phrases):
+        hit = g.tl.phrase(ph, last) if ph else None
+        if hit:
+            last = hit[2]
+        out.append(max(floor, (hit[0] if hit else start + step * i) - 0.05))
+    for i in range(1, len(out)):
+        out[i] = max(out[i], out[i - 1] + gap)
+    return out
+
+
+def person_slot(name, label):
+    return {"key": "person:" + name, "kind": "person", "value": name, "label": label}
+
+
+def header(c, th, kicker, title, t, alpha, maxw=1680, x=120):
+    """The kicker line and the big title most graphics open with (title revealed left to right)."""
+    ek = A.ease(t, 0.1, A.FAST)
+    D.text(c, kicker, th.label, 24, th.accent, x, 104, ek * alpha, tracking=0.22)
+    if title:
+        ts = fit(title, th.display, maxw, 84, 40)
+        D.text(c, title, th.display, ts, th.ink, x, 140 + (84 - ts) * 0.6, alpha, clip=(x, 130, x + (maxw + 20) * A.ease(t, 0.15, 0.45), 260))
+
+
+def portrait(c, th, assets, key, t, alpha, x=1618, y=86, d=182):
+    """A round portrait in the top right corner (only a photo the project has)."""
+    e = A.ease(t, 0.2, 0.45)
+    img = circle_photo(D.photo(assets.path(key), d - 12, d - 12, focus=(0.5, 0.3), sat=0.9))
+    D.blit(c, D.disc(d, th.c("accent")), x, y, e * alpha)
+    D.blit(c, img, x + 6, y + 6, e * alpha)
