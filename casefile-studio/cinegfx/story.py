@@ -306,7 +306,7 @@ def _dates(story: Story):
     ref = story.reference
     for s in story.sentences:
         out = []
-        for m in re.finditer(rf"\b{_MONTH_RE}\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,\s*(\d{{4}}))?", s.text):
+        for m in re.finditer(rf"\b{_MONTH_RE}\s+(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?(?:,\s*(\d{{4}}))?", s.text):
             month, day = T.MONTHS[m.group(1).lower()], int(m.group(2))
             back = bool(re.search(r"\b(?:since|days after|weeks after|months after)\s+$", s.text[:m.start()]))
             year = int(m.group(3)) if m.group(3) else _year_for(month, day, last, back, ref)

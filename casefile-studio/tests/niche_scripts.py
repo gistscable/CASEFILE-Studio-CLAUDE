@@ -84,3 +84,34 @@ def project(script, niche="truecrime", title=None, subject=""):
     head = next((ln[2:] for ln in script.splitlines() if ln.startswith("# ")), "")
     return {"id": "n-" + niche, "title": title or head, "topic": subject, "niche": niche, "created_at": "2026-11-24T09:00:00",
             "scenes": scenes, "assets": [], "motion": {"enabled": True, "items": []}}
+
+
+# v0.4.80 Five more true-crime graphics (cinegfx/collections/truecrime_more.py). A fictional case, written the way a
+# narrator writes, with one passage for each: the 911 call, the person file, the messages, the distance, the money.
+TRUECRIME_MORE = """# The Quiet Road — Lena Marsh
+**Recording date:** November 24, 2026
+## Chapter 1 — The call
+At 2:14 a.m. on March 3, 2023, a woman called 911 from a farmhouse outside Harlow. “He is in the house and he will not stop banging on the door,” she told the dispatcher.
+The line went dead eleven seconds later. Nobody in the valley had heard a thing. The road outside was empty and dark.
+By sunrise, the farmhouse was surrounded by patrol cars. Neighbors gathered at the end of the lane and waited for news.
+
+## Chapter 2 — The husband
+Investigators turned to Daniel Marsh, 41, Lena Marsh’s husband of twelve years and a long-haul truck driver who lived on the property. Within a week, detectives named him a person of interest.
+Friends described a quiet man who kept to himself. Some of them had not seen him in months. Others refused to talk at all.
+The house sat empty for the rest of that spring. The family kept the curtains closed.
+
+## Chapter 3 — The messages
+At 9:12 p.m., Lena texted her sister: “Dan is back early and something is wrong.” At 9:20 p.m., her sister replied: “Call me right now.” At 9:31 p.m., Lena called her sister, and the call lasted four minutes.
+Her sister would later say it was the last time they spoke. She remembered the silence on the line more than the words. She has never forgotten it.
+For months, nobody outside the family knew those messages existed. The investigation moved slowly through the summer.
+
+## Chapter 4 — The drive
+Daniel Marsh told detectives he spent the night at a truck stop in Corwin. The drive from the truck stop in Corwin to the farmhouse is 38 miles, about a 45-minute drive at night. A receipt put him at the truck stop at 1:05 a.m., and the 911 call came at 2:14 a.m.
+Detectives drove the route themselves more than once. They timed every stretch of the road. They wanted to know if it could be done.
+The answer changed the direction of the case. From that point on, the questions were about the clock.
+
+## Chapter 5 — The money
+In January 2023, Daniel Marsh took out a $750,000 life insurance policy on his wife and named himself the sole beneficiary. Two weeks before her death, $18,000 was transferred from the couple’s joint account to an account in his name. He was also $64,000 behind on loans for his truck.
+None of it proved anything on its own. But together, it gave investigators a reason to keep looking. The file grew thicker every month.
+The family waited. They still wait for an answer today.
+"""

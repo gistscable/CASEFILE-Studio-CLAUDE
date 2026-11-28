@@ -15,6 +15,7 @@ from storage import ROOT
 
 SCRIPT = ROOT / "qa" / "cinegfx-demos" / "javits-script.md"
 SIX = {"findings", "timeline", "contradiction", "legal", "digital", "turning"}
+MORE = {"dossier", "transcript", "messages", "distance", "money"}  # v0.4.80 (none of them on the Javits script)
 
 
 def javits_scenes():
@@ -130,7 +131,7 @@ def test_api_catalog_suggest_draft_and_edit(isolated):
     client, root = isolated
     cat = client.get("/api/motion/catalog").json()
     tc = next(c for c in cat["collections"] if c["key"] == "truecrime")
-    assert cat["default"] == "truecrime" and {c["key"] for c in tc["categories"]} == SIX
+    assert cat["default"] == "truecrime" and {c["key"] for c in tc["categories"]} == SIX | MORE  # v0.4.80: five more
     assert all(c["label"] and c["about"] for c in tc["categories"])
 
     pid, p = _project(client, javits_project())
