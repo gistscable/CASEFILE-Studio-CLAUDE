@@ -41,7 +41,7 @@ def figure_stats(text):
             if any(s <= m.start() < e for s, e in taken):
                 continue
             sn = K.stat_number(m.group(1), m.group(2))
-            if not sn or (1900 < sn["num"] < 2100 and not m.group(2)) or (m.group(4) in ("years", "days") and sn["num"] < 3):
+            if not sn or (1900 < sn["num"] < 2100 and not m.group(2) and "," not in m.group(1)) or (m.group(4) in ("years", "days") and sn["num"] < 3):
                 continue
             qual = (m.group(3) or "").strip()
             label = (qual + " " + m.group(4)).strip() if qual and len(qual) + len(m.group(4)) < 26 else m.group(4)

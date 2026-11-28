@@ -58,3 +58,16 @@ export function thumbUrl(projectId, design, { w = 640, download = false } = {}) 
 export function thumbPictures(assets) {
   return (assets || []).filter((a) => a && (a.kind === "image" || a.kind === "video"));
 }
+
+/** v0.4.85 Caption presets for the picker: the niche's own (its default first, in the niche's order), then the
+ * general presets, then the other niches' presets (nothing is hidden; every preset stays available). */
+export function nicheCaptions(presets, niche) {
+  const list = presets || [];
+  const mine = (niche && (niche.captions || (niche.caption ? [niche.caption] : []))) || [];
+  const byId = Object.fromEntries(list.map((p) => [p.id, p]));
+  const first = mine.map((id) => byId[id]).filter(Boolean);
+  const taken = new Set(first.map((p) => p.id));
+  const general = list.filter((p) => !taken.has(p.id) && !p.niche);
+  const others = list.filter((p) => !taken.has(p.id) && p.niche);
+  return [...first, ...general, ...others];
+}

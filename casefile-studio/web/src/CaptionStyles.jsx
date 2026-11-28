@@ -3,7 +3,7 @@ import { FONTS, PRESETS, LIMITS, normaliseStyle, applyPreset, captionCss } from 
 import { usePresets, savePreset } from "./presets.js";
 import { SavePresetForm, PresetRow } from "./PresetUI.jsx";
 import { useNiches } from "./NichePicker.jsx";
-import { nicheFirst } from "./nicheKit.js";
+import { nicheCaptions } from "./nicheKit.js";
 
 // v0.4.25 Captions tab in the Edit inspector: a gallery of looks, then size,
 // font, colours, outline, box, shadow, position, words per caption, case and
@@ -100,7 +100,9 @@ export default function CaptionStyles({ value, enabled, onChange, onToggle, disa
   // v0.4.84 the project's niche: its caption preset comes first, marked (a new project of the niche starts with it)
   const niches = useNiches();
   const mine = niches.niches.find((n) => n.key === (niche || niches.default));
-  const ordered = mine?.caption ? nicheFirst(PRESETS, (p) => p.id === mine.caption) : PRESETS;
+  // v0.4.85 all of the niche's presets come first (its default leads), then the general ones, then other niches'
+  const ordered = mine ? nicheCaptions(PRESETS, mine) : PRESETS;
+  const isMine = (id) => !!mine && (mine.captions || [mine.caption]).includes(id);
   const s = normaliseStyle(value);
   const set = (patch) => onChange(normaliseStyle({ ...s, ...patch }));
   // v0.4.69 the left Captions tab shows one part at a time: styles, text, box & position
@@ -120,7 +122,7 @@ export default function CaptionStyles({ value, enabled, onChange, onToggle, disa
       <div className="cs-presets">
         {ordered.map((p) => (
           <PresetCard key={p.id} preset={p} selected={s.preset === p.id} disabled={disabled} onPick={(id) => onChange(applyPreset(s, id))}
-            suggested={mine?.caption === p.id ? mine.label : ""} />
+            suggested={isMine(p.id) ? mine.label : ""} />
         ))}
       </div>
       <MyCaptionStyles s={s} disabled={disabled} onChange={onChange} />

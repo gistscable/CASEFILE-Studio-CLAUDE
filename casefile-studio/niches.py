@@ -17,6 +17,8 @@ v0.4.84 Step 2, items for every niche (all of them defaults or tools you choose 
 * `caption`: the caption preset a new project of this niche starts with (web/src/captionPresets.json),
 * `chapter`: the niche's chapter title card (a text template, texttemplates.py),
 * `thumbnail`: the niche's thumbnail template (thumbnails.py: your own photo and your own words only),
+* v0.4.85 `captions`, `chapters`, `thumbnails`: every caption preset, chapter card and thumbnail template made
+  for the niche, its default first (two more caption presets, a second chapter card, two more thumbnails),
 * `starter`: a script starter, a structure to write to (headings, what each part is for and the questions
   your sources must answer). It holds no facts, names, dates or numbers and never goes into the narration.
 
@@ -342,6 +344,22 @@ ITEMS = {
 }
 
 
+# v0.4.85 more items for every niche: two more caption presets, a second chapter card and two more thumbnail
+# templates. The lists below follow the niche's default (`caption`, `chapter`, `thumbnail`), which stays first.
+MORE = {
+    "truecrime": (["case-file", "cold-case"], "tt-chapter-redacted", ["evidence", "coldcase"]),
+    "football": (["pitchside", "commentary"], "tt-chapter-pitch", ["stadium", "pitch"]),
+    "boxing": (["ringside", "corner"], "tt-chapter-corners", ["poster", "redcorner"]),
+    "wrestling": (["title-belt", "promo"], "tt-chapter-ropes", ["titlematch", "neon"]),
+    "entertainment": (["headline", "tabloid"], "tt-chapter-premiere", ["premiere", "tabloid"]),
+    "history": (["chronicle", "newsreel"], "tt-chapter-stamp", ["chronicle", "museum"]),
+    "business": (["ticker-tape", "keynote"], "tt-chapter-chart", ["boardroom", "cover"]),
+    "psychology": (["whisper", "thought"], "tt-chapter-ripple", ["twofold", "inward"]),
+    "faith": (["psalm", "candlelight"], "tt-chapter-dawn", ["dawn", "arch"]),
+    "general": (["explainer", "broadcast"], "tt-chapter-focus", ["bold", "split"]),
+}
+
+
 def _starter(raw):
     return {"about": raw["about"], "sections": [{"heading": h, "purpose": p, "prompts": list(q)} for h, p, q in raw["sections"]]}
 
@@ -353,6 +371,10 @@ for _n in NICHES:
     _n["caption"] = _x["caption"]
     _n["chapter"] = _x["chapter"]
     _n["thumbnail"] = _x["thumbnail"]
+    _more = MORE[_n["key"]]
+    _n["captions"] = [_n["caption"], *_more[0]]
+    _n["chapters"] = [_n["chapter"], _more[1]]
+    _n["thumbnails"] = [_n["thumbnail"], *_more[2]]
     _n["starter"] = _starter(_x["starter"])
 BY_KEY = {n["key"]: n for n in NICHES}
 
@@ -396,6 +418,7 @@ def catalog():
     return {"default": DEFAULT, "niches": [
         {k: n[k] for k in ("key", "label", "icon", "about", "title_hint", "collection", "look", "graphics", "music",
                            "caption", "chapter", "thumbnail")}
+        | {"captions": list(n["captions"]), "chapters": list(n["chapters"]), "thumbnails": list(n["thumbnails"])}
         | {"sound": {"about": n["sound"]["about"], "preset": n["sound"]["preset"], "flavour": dict(n["sound"]["flavour"]),
                      "pack": list(n["pack"]), "stingers": dict(n["stingers"])},
            "starter": {"about": n["starter"]["about"],
