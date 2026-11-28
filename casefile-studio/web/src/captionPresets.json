@@ -27,6 +27,15 @@
     {"id": "news", "label": "Newsroom", "style": {"font": "carlito", "size": 0.042, "box": true, "box_color": "#B3141B", "box_opacity": 0.92, "outline": 0.007, "uppercase": true, "words": 6}},
     {"id": "serif", "label": "Serif", "style": {"font": "caladea", "size": 0.046, "box": false, "outline": 0.0015, "shadow": 0.004, "animation": "fade"}},
     {"id": "minimal", "label": "Minimal", "style": {"font": "inter", "size": 0.032, "box": false, "outline": 0, "shadow": 0.0025}}
+,
+    {"id": "matchday", "label": "Matchday", "niche": "football", "style": {"font": "inter-black", "size": 0.054, "box": false, "outline": 0.0065, "uppercase": true, "words": 3, "animation": "pop", "color": "#FFFFFF", "highlight": "#7CFF4F", "position": 0.15, "shadow": 0.003}},
+    {"id": "fight-night", "label": "Fight night", "niche": "boxing", "style": {"font": "inter-black", "size": 0.058, "box": false, "outline": 0.007, "outline_color": "#1A0000", "uppercase": true, "words": 3, "animation": "highlight", "highlight": "#FF3B30", "position": 0.15, "shadow": 0.003}},
+    {"id": "arena", "label": "Arena", "niche": "wrestling", "style": {"font": "poppins", "size": 0.056, "box": false, "outline": 0.007, "outline_color": "#1B0A2E", "uppercase": true, "words": 3, "animation": "highlight", "highlight": "#FFC93C", "position": 0.15, "shadow": 0.003}},
+    {"id": "red-carpet", "label": "Red carpet", "niche": "entertainment", "style": {"font": "poppins", "size": 0.048, "box": false, "outline": 0.005, "words": 4, "animation": "highlight", "highlight": "#FF5FA2", "position": 0.13, "shadow": 0.003}},
+    {"id": "archive", "label": "Archive", "niche": "history", "style": {"font": "caladea", "size": 0.044, "color": "#F3E6C8", "box": false, "outline": 0.0018, "outline_color": "#1C140A", "shadow": 0.004, "animation": "fade"}},
+    {"id": "boardroom", "label": "Boardroom", "niche": "business", "style": {"font": "inter", "size": 0.04, "box": true, "box_color": "#0B1A2E", "box_opacity": 0.82, "outline": 0, "words": 6, "animation": "highlight", "highlight": "#4FD18B"}},
+    {"id": "inner", "label": "Inner voice", "niche": "psychology", "style": {"font": "inter", "size": 0.036, "color": "#E4ECF7", "box": false, "outline": 0, "shadow": 0.003, "animation": "fade"}},
+    {"id": "scripture", "label": "Scripture", "niche": "faith", "style": {"font": "caladea", "size": 0.046, "color": "#FFF3D9", "box": false, "outline": 0.0015, "outline_color": "#2A1E0C", "shadow": 0.004, "animation": "fade"}}
   ],
   "limits": {
     "size": [0.02, 0.1], "outline": [0, 0.015], "shadow": [0, 0.012], "position": [0.03, 0.85],

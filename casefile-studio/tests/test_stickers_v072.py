@@ -139,7 +139,10 @@ def test_js_twin_agrees():
 
 # ------------------------------------------------------------------ v0.4.73 text templates
 
-TEXT = ["tt-message", "tt-subscribe", "tt-lower", "tt-breaking", "tt-quote", "tt-place", "tt-chapter"]
+TEXT = ["tt-message", "tt-subscribe", "tt-lower", "tt-breaking", "tt-quote", "tt-place", "tt-chapter",
+        # v0.4.84 the niches' chapter cards
+        "tt-chapter-file", "tt-chapter-match", "tt-chapter-round", "tt-chapter-arena", "tt-chapter-marquee", "tt-chapter-archive",
+        "tt-chapter-ledger", "tt-chapter-mind", "tt-chapter-light"]
 
 
 def test_text_templates_in_the_spec():

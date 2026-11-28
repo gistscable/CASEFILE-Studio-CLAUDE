@@ -2,6 +2,8 @@ import React from "react";
 import { FONTS, PRESETS, LIMITS, normaliseStyle, applyPreset, captionCss } from "./captionStyle.js";
 import { usePresets, savePreset } from "./presets.js";
 import { SavePresetForm, PresetRow } from "./PresetUI.jsx";
+import { useNiches } from "./NichePicker.jsx";
+import { nicheFirst } from "./nicheKit.js";
 
 // v0.4.25 Captions tab in the Edit inspector: a gallery of looks, then size,
 // font, colours, outline, box, shadow, position, words per caption, case and
@@ -63,7 +65,7 @@ function MyCaptionStyles({ s, disabled, onChange }) {
   );
 }
 
-export function PresetCard({ preset, selected, onPick, disabled }) {
+export function PresetCard({ preset, selected, onPick, disabled, suggested = "" }) {
   const style = applyPreset({}, preset.id);
   const css = captionCss(style, 160, 270);
   const words = style.uppercase ? SAMPLE.map((w) => w.toUpperCase()) : SAMPLE;
@@ -89,11 +91,16 @@ export function PresetCard({ preset, selected, onPick, disabled }) {
         </div>
       </div>
       <span className="cs-preset-name">{preset.label}</span>
+      {suggested && <span className="cs-preset-niche">For {suggested}</span>}
     </button>
   );
 }
 
-export default function CaptionStyles({ value, enabled, onChange, onToggle, disabled, section }) {
+export default function CaptionStyles({ value, enabled, onChange, onToggle, disabled, section, niche = "" }) {
+  // v0.4.84 the project's niche: its caption preset comes first, marked (a new project of the niche starts with it)
+  const niches = useNiches();
+  const mine = niches.niches.find((n) => n.key === (niche || niches.default));
+  const ordered = mine?.caption ? nicheFirst(PRESETS, (p) => p.id === mine.caption) : PRESETS;
   const s = normaliseStyle(value);
   const set = (patch) => onChange(normaliseStyle({ ...s, ...patch }));
   // v0.4.69 the left Captions tab shows one part at a time: styles, text, box & position
@@ -111,8 +118,9 @@ export default function CaptionStyles({ value, enabled, onChange, onToggle, disa
         <span>STYLES</span>
       </div>
       <div className="cs-presets">
-        {PRESETS.map((p) => (
-          <PresetCard key={p.id} preset={p} selected={s.preset === p.id} disabled={disabled} onPick={(id) => onChange(applyPreset(s, id))} />
+        {ordered.map((p) => (
+          <PresetCard key={p.id} preset={p} selected={s.preset === p.id} disabled={disabled} onPick={(id) => onChange(applyPreset(s, id))}
+            suggested={mine?.caption === p.id ? mine.label : ""} />
         ))}
       </div>
       <MyCaptionStyles s={s} disabled={disabled} onChange={onChange} />

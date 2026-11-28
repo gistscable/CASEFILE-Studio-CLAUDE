@@ -114,6 +114,8 @@ import {
 import "./styles.css";
 import EpisodeSetup from "./EpisodeSetup.jsx";
 import NichePicker, { useNiches, DEFAULT_NICHE, NicheBrief } from "./NichePicker.jsx";
+import ThumbnailMaker from "./ThumbnailMaker.jsx";
+import ScriptStarter from "./ScriptStarter.jsx";
 import { rememberSetup, cachedSetups, forgetSetup } from "./SessionBackup.js";
 import {
   keepWorkingFiles,
@@ -171,7 +173,7 @@ const bytes = (n) =>
 const sum = (scenes) =>
   (scenes || []).reduce((n, s) => n + Number(s.duration || 0), 0);
 const referencePattern = /\[\s*(S\d+(?:(?:\s*[,;]\s*|\s+)S?\d+)*)\s*\]/gi;
-const APP_VERSION = "0.4.83";
+const APP_VERSION = "0.4.84";
 const TRANS_LABEL = Object.fromEntries(
   [["none", "None"], ["dissolve", "Dissolve"], ["dip-black", "Dip to black"], ["dip-white", "Flash white"], ["slide-left", "Slide"], ["slide-up", "Slide up"], ["wipe-left", "Wipe"], ["zoom", "Zoom in"], ["circle", "Circle open"], ["pixelize", "Pixelate"], ["fade", "Fade in and out"]],
 );
@@ -2371,6 +2373,7 @@ function App() {
     return (
             <CaptionStyles
               section={section}
+              niche={project.niche}
               value={project.caption_style}
               enabled={project.captions}
               disabled={locked}
@@ -3041,7 +3044,7 @@ function App() {
               <span>CLICK TO ADD AT {tc(time)}</span>
             </div>
             <SavedStickers disabled={locked} empty={false} only={(d) => CATALOG_ST[d.kind]?.tab === "text"} onAdd={(data) => addSticker(data.kind, null, data)} />
-            <StickerGallery tab="text" assets={assets} grid="sticker-grid cc-sticker-grid" onAdd={(kind) => addSticker(kind)} onUpload={uploadSticker} />
+            <StickerGallery tab="text" assets={assets} niche={project.niche || "truecrime"} grid="sticker-grid cc-sticker-grid" onAdd={(kind) => addSticker(kind)} onUpload={uploadSticker} />
           </div>
         ) : sub === "names" ? (
           <>
@@ -3097,7 +3100,7 @@ function App() {
                 </button>
               )}
             </div>
-            <StickerGallery tab={sub} assets={assets} grid="sticker-grid cc-sticker-grid" onAdd={(kind, assetId) => addSticker(kind, assetId)} onUpload={uploadSticker} />
+            <StickerGallery tab={sub} assets={assets} niche={project.niche || "truecrime"} grid="sticker-grid cc-sticker-grid" onAdd={(kind, assetId) => addSticker(kind, assetId)} onUpload={uploadSticker} />
             <p className="cc-foot">
               <Info size={12} /> Drag a sticker in the preview to move it. Size, timing and keyframes are under “On your video”.
             </p>
@@ -5190,6 +5193,7 @@ function App() {
                 </div>
               </section>
               <aside className="script-side">
+                <ScriptStarter project={project} />
                 <div className="content-card script-guide">
                   <div className="mini-icon">
                     <Sparkles size={19} />
@@ -5571,6 +5575,7 @@ function App() {
                 </div>
               </div>
             </details>
+            <ThumbnailMaker project={project} disabled={locked} onSave={(patch) => queueSave(patch)} />
             <section className="content-card exports-card">
               <div className="card-heading">
                 <h3>
@@ -6005,6 +6010,7 @@ function App() {
         <StickerDialog
           time={time}
           assets={assets}
+          niche={project.niche || "truecrime"}
           onClose={() => setStickerDialog(false)}
           onAdd={(kind, assetId) => addSticker(kind, assetId)}
           onUpload={uploadSticker}

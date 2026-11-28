@@ -7870,3 +7870,111 @@ body.resizing-row * {
   }
 }
 .mg-sports-text { color: var(--gold); letter-spacing: 0.3px; }
+
+/* v0.4.84 Step 2, items for every niche: script starter, thumbnail maker, stingers, niche badges */
+.script-starter {
+  padding: 23px;
+}
+.script-starter h3 {
+  font-size: 15px;
+  font-weight: 500;
+  margin-bottom: 9px;
+  color: #d7d8d1;
+}
+.script-starter > p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #8d969f;
+  margin-bottom: 10px;
+}
+.script-starter .st-actions {
+  margin-top: 12px;
+}
+.starter-outline {
+  margin: 12px 0 4px;
+  padding-left: 18px;
+  font-size: 11px;
+  color: #a4abb0;
+}
+.starter-outline > li {
+  margin: 10px 0;
+}
+.starter-outline b {
+  display: block;
+  color: #d7d8d1;
+  font-weight: 600;
+  font-size: 11px;
+}
+.starter-outline span {
+  display: block;
+  line-height: 1.6;
+}
+.starter-outline ul {
+  margin: 4px 0 0;
+  padding-left: 14px;
+  color: #8d969f;
+  line-height: 1.6;
+}
+.thumb-maker {
+  margin-bottom: 19px;
+}
+.thumb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  gap: 19px;
+  align-items: start;
+  padding: 16px 18px 18px;
+}
+.thumb-preview img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  border-radius: 8px;
+  border: 1px solid #2d3035;
+  background: #121416;
+}
+.thumb-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.thumb-fields .field input,
+.thumb-fields .field select {
+  width: 100%;
+}
+@media (max-width: 860px) {
+  .thumb-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.sfx-stingers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.sfx-stingers .st-actions {
+  align-items: center;
+}
+.sfx-stinger-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.sfx-stinger-row .btn {
+  flex: 1;
+  justify-content: flex-start;
+}
+.cs-preset-niche {
+  display: block;
+  font-size: 9.5px;
+  color: #cfb07a;
+  padding: 0 6px 5px;
+  text-align: left;
+}
+.sticker-badge.niche {
+  color: #0d0f13;
+  background: #cfb07a;
+}

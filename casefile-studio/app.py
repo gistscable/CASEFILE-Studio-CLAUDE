@@ -15,6 +15,7 @@ import motion as motiongfx
 import sfxlib
 import presets as presetlib
 import niches
+import thumbnails
 import sportsedit
 import sound as sfxplan
 import music as musiclib
@@ -39,7 +40,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.83", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.84", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -428,6 +429,58 @@ def niche_catalog():
     return niches.catalog()
 
 
+@app.get("/api/niches/{key}/starter.md")
+def niche_starter(key: str, download: bool = False):
+    """v0.4.84 The niche's script starter: structure and questions only, as a Markdown outline."""
+    if key not in niches.BY_KEY:
+        raise HTTPException(404, "Unknown documentary niche.")
+    headers = {"Content-Disposition": f'attachment; filename="{key}-script-starter.md"'} if download else {}
+    return PlainTextResponse(niches.starter_markdown(key), media_type="text/markdown; charset=utf-8", headers=headers)
+
+
+@app.get("/api/thumbnails")
+def thumbnail_catalog():
+    """v0.4.84 The thumbnail templates (one per niche)."""
+    return thumbnails.catalog()
+
+
+@app.get("/api/projects/{id}/thumbnail.png")
+def thumbnail_png(
+    id: str,
+    template: str = Query(thumbnails.DEFAULT, max_length=40),
+    asset: str = Query("", max_length=64),
+    t: float = Query(0.0, ge=0, le=36000),
+    l: list[str] = Query(default=[]),
+    w: int = Query(thumbnails.W, ge=160, le=thumbnails.W),
+    download: bool = False,
+):
+    """v0.4.84 The thumbnail with one of this project's own photos (or a still of one of its clips) and your words.
+    Nothing is generated or fetched; without a photo the template's plain background is used."""
+    from fastapi.responses import Response
+    import io
+
+    p = project_or_404(id)
+    if template not in thumbnails.BY_ID:
+        raise HTTPException(422, "Unknown thumbnail template.")
+    photo = None
+    if asset:
+        a = next((x for x in p.get("assets", []) if x.get("id") == asset and x.get("kind") in ("image", "video")), None)
+        if not a:
+            raise HTTPException(404, "Not a photo or clip in this project.")
+        try:
+            photo = thumbnails.photo_of(a, renderer.asset_path(a), t, DATA / "cache" / "thumbnail" / id)
+        except (ValueError, OSError) as e:
+            raise HTTPException(404, str(e) or "That picture cannot be read.")
+    im = thumbnails.render(template, photo, l[:2], w)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=False)
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", p.get("title") or "thumbnail").strip("-")[:60] or "thumbnail"
+        headers["Content-Disposition"] = f'attachment; filename="{name}-thumbnail.png"'
+    return Response(buf.getvalue(), media_type="image/png", headers=headers)
+
+
 @app.get("/api/projects/{id}")
 def get_one(id: str):
     return project_or_404(id)
@@ -617,6 +670,7 @@ async def update_project(id: str, request: Request):
             "sound",
             "music",
             "niche",
+            "thumbnail_design",
         }
         if set(changes) - allowed:
             raise HTTPException(422, "Unsupported project field.")
@@ -691,6 +745,8 @@ async def update_project(id: str, request: Request):
             p["stickers"] = stickers.normalise(changes["stickers"], {x["id"] for x in p["assets"] if x.get("kind") == "image"})
         if "motion" in changes:
             p["motion"] = motiongfx.normalise(changes["motion"], {x["id"] for x in p["assets"] if x.get("kind") == "image"})
+        if "thumbnail_design" in changes:  # v0.4.84 the thumbnail maker's choices (never the timeline)
+            p["thumbnail_design"] = thumbnails.normalise(changes["thumbnail_design"], {x["id"] for x in p["assets"] if x.get("kind") in ("image", "video")})
         if "niche" in changes:  # v0.4.76: the kind of documentary (sets defaults; never changes what is placed)
             try:
                 p["niche"] = niches.normalise(changes["niche"])
