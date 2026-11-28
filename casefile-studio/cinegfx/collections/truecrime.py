@@ -1853,3 +1853,5 @@ class TrueCrime(Collection):
 
 
 register(TrueCrime())
+from . import truecrime_more as _more  # noqa: E402,F401  v0.4.80 five more (person file, call, messages, distance, money): adds itself
+MORE = _more  # (the module, for readers: its five categories are in this collection)

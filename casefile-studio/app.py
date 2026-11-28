@@ -18,6 +18,7 @@ import niches
 import sportsedit
 import sound as sfxplan
 import music as musiclib
+import musicbank
 from storage import (
     ROOT,
     DATA,
@@ -38,7 +39,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.79", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.80", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -3781,6 +3782,195 @@ async def sportsedit_style(id: str, request: Request):
             p["review"]["picture"] = False
         p = save_project(p)
     return {"project": p, **done}
+
+
+# ====================================================================== v0.4.80 music library
+class MusicLibBody(BaseModel):
+    source: str | None = None
+    ids: list[str] | None = None
+    niche: str | None = None
+    mood: str | None = None
+    track_id: str | None = None
+
+
+def _musiclib_sources(tracks):
+    out = []
+    for k, s in musicbank.SOURCES.items():
+        c = musicbank.cached_catalog(DATA, k)
+        out.append({"key": k, "label": s["label"], "about": s["about"], "home": s["home"], "license": "CC0 1.0",
+                    "loaded": bool(c), "count": len(c["tracks"]) if c else 0, "fetched_at": (c or {}).get("fetched_at"),
+                    "downloaded": sum(1 for t in tracks if t.get("source") == k and t.get("downloaded"))})
+    return out
+
+
+@app.get("/api/musiclib")
+def musiclib_list(niche: str = Query("general", max_length=40)):
+    """Every track of the library: the studio scores and the CC0 tracks of the loaded catalogues."""
+    tracks = musicbank.all_tracks(DATA)
+    return {"moods": musicbank.MOODS, "sources": _musiclib_sources(tracks), "tracks": tracks,
+            "picks": musicbank.picks(tracks, niche, 16)}
+
+
+@app.get("/api/musiclib/audio/{track_id:path}")
+def musiclib_audio(track_id: str):
+    """A track's audio for listening: a downloaded CC0 file, or a studio score's 45-second preview."""
+    try:
+        path = musicbank.file_for(DATA, track_id)
+    except KeyError:
+        raise HTTPException(404, "That track is not in the library (download it first).")
+    kind = {"wav": "audio/wav", "mp3": "audio/mpeg", "ogg": "audio/ogg", "m4a": "audio/mp4"}.get(path.suffix[1:], "audio/*")
+    return FileResponse(path, media_type=kind, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.delete("/api/musiclib/track/{track_id:path}")
+def musiclib_remove(track_id: str):
+    if not musicbank.remove(DATA, track_id):
+        raise HTTPException(404, "That track is not downloaded.")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{id}/musiclib/refresh")
+def musiclib_refresh(id: str, body: MusicLibBody):
+    """Load (or reload) the catalogues of the CC0 sources: titles, licences and checksums, no audio yet."""
+    project_or_404(id)
+    keys = list(musicbank.SOURCES) if body.source in (None, "", "all") else [body.source]
+    if any(k not in musicbank.SOURCES for k in keys):
+        raise HTTPException(422, "Unknown music source.")
+
+    def work(progress, cancelled):
+        got, bad = [], []
+        for i, k in enumerate(keys):
+            if cancelled():
+                break
+            progress(5 + int(90 * i / len(keys)), f"Loading {musicbank.SOURCES[k]['label']}")
+            try:
+                got.append((k, len(musicbank.refresh(DATA, k, cancelled)["tracks"])))
+            except musicbank.FetchError as e:
+                bad.append(f"{musicbank.SOURCES[k]['label']}: {e}")
+        n = sum(c for _, c in got)
+        summary = f"Catalogue loaded: {n} free (CC0) tracks from {len(got)} source{'s' if len(got) != 1 else ''}."
+        if bad:
+            if not got:
+                raise RuntimeError(" ".join(bad))
+            summary += " Not reached: " + " ".join(bad)
+        return {"summary": summary}
+
+    return spawn(id, "musiclib", work)
+
+
+@app.post("/api/projects/{id}/musiclib/download")
+def musiclib_download(id: str, body: MusicLibBody):
+    """Download CC0 tracks into the library (checked against each library's checksum): chosen ids, or every
+    track of a source / for a niche / with a mood."""
+    project_or_404(id)
+    tracks = musicbank.all_tracks(DATA)
+    if body.ids:
+        known = {t["id"] for t in tracks if t.get("kind") == "cc0"}
+        ids = [i for i in body.ids[:2000] if i in known]
+    else:
+        ids = musicbank.select(tracks, body.source, body.niche, body.mood)
+    if not ids:
+        raise HTTPException(422, "Nothing to download: load a catalogue first, or everything chosen is already here.")
+
+    def work(progress, cancelled):
+        r = musicbank.download(DATA, ids, progress=lambda f, m: progress(2 + int(95 * f), f"Downloading {m}"),
+                               cancelled=cancelled)
+        summary = f"Downloaded {len(r['added'])} free track{'s' if len(r['added']) != 1 else ''} (CC0, checksums verified)."
+        if r["failed"]:
+            summary += f" {len(r['failed'])} not kept: " + "; ".join(f"{w}" for _, w in r["failed"][:3])
+        if r["failed"] and not r["added"] and not r["skipped"]:
+            raise RuntimeError(summary)
+        return {"summary": summary, "added": r["added"], "failed": [list(f) for f in r["failed"]]}
+
+    return spawn(id, "musiclib", work)
+
+
+@app.post("/api/projects/{id}/musiclib/use")
+def musiclib_use(id: str, body: MusicLibBody):
+    """Make a library track the project's music: a studio score is written to the timeline's length; a CC0 track
+    is copied into the project's media (downloaded first if needed). The file a role uses is never replaced."""
+    p = project_or_404(id)
+    tid = (body.track_id or "").strip()
+    if not tid:
+        raise HTTPException(422, "Choose a track.")
+
+    def attach(asset, label):
+        try:
+            asset["waveform"] = renderer.waveform(renderer.asset_path(asset))
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            pass
+        with LOCK:
+            q = project_or_404(id)
+            checkpoint(q, label)
+            q["assets"].append(asset)
+            q["music_id"] = asset["id"]
+            return save_project(q)
+
+    def reuse(match):
+        """The project already has this track (same file, or the score at this length): just make it the music."""
+        for a in p.get("assets") or []:
+            lt = a.get("library_track") or {}
+            if lt.get("id") == tid and match(a) and a["id"] != p.get("narration_id"):
+                with LOCK:
+                    q = project_or_404(id)
+                    if not any(x["id"] == a["id"] for x in q["assets"]):
+                        return None
+                    checkpoint(q, "Music from the library")
+                    q["music_id"] = a["id"]
+                    return {"project": save_project(q), "summary": f"Music set: {a['name']} (already in your media)."}
+        return None
+
+    if tid.startswith("studio:"):
+        key = tid.split(":", 1)[1]
+        if key not in musicgen_keys():
+            raise HTTPException(404, "No such studio score.")
+        length = musicbank.project_length(p)
+        length = (length + 1.0) if length >= 4 else 180.0
+        done = reuse(lambda a: abs(float(a.get("duration") or 0) - length) < 0.5)
+        if done:
+            return done
+
+        def work(progress, cancelled):
+            progress(2, "Writing the score")
+            try:
+                asset = musicbank.studio_to_project(DATA, p, key, length, cancelled=cancelled,
+                                                    progress=lambda f: progress(3 + int(92 * f), "Writing the score"))
+            except RuntimeError:
+                return {"summary": "Stopped. No music was added."}
+            attach(asset, "Music from the library")
+            secs = round(length)
+            return {"summary": f"Music set: {asset['name']} ({secs // 60}:{secs % 60:02d}, made for this timeline)."}
+
+        return spawn(id, "musiclib", work)
+    done = reuse(lambda a: True)
+    if done:
+        return done
+    lib = musicbank.library(DATA)
+    if tid in lib:
+        try:
+            asset = musicbank.to_project(DATA, p, tid)
+        except KeyError:
+            raise HTTPException(404, "That track's file is missing; download it again.")
+        q = attach(asset, "Music from the library")
+        return {"project": q, "summary": f"Music set: {asset['name']} (CC0)."}
+    if tid not in {t["id"] for t in musicbank.all_tracks(DATA) if t.get("kind") == "cc0"}:
+        raise HTTPException(404, "That track is not in a loaded catalogue.")
+
+    def work(progress, cancelled):
+        r = musicbank.download(DATA, [tid], progress=lambda f, m: progress(5 + int(85 * f), f"Downloading {m}"),
+                               cancelled=cancelled)
+        if tid not in musicbank.library(DATA):
+            raise RuntimeError(r["failed"][0][1] if r["failed"] else "The track could not be downloaded.")
+        asset = musicbank.to_project(DATA, project_or_404(id), tid)
+        attach(asset, "Music from the library")
+        return {"summary": f"Music set: {asset['name']} (CC0, downloaded and verified)."}
+
+    return spawn(id, "musiclib", work)
+
+
+def musicgen_keys():
+    import musicgen
+    return set(musicgen.BY_KEY)
 
 
 @app.post("/api/projects/{id}/sportsedit/music")

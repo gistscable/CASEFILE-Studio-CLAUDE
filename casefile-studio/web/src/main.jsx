@@ -23,6 +23,7 @@ import SoundPanel from "./SoundPanel.jsx";
 import { SfxPreview, SFX, schedule as sfxSchedule, normaliseSound, editItem as editSfx, decodeDuck } from "./sound.js";
 import { MusicPreview, musicLayout, normaliseMusic, timelineTotal, approxDuck, MUSIC_DUCK_RATIO } from "./music.js";
 import MusicPanel from "./MusicPanel.jsx";
+import MusicLibrary from "./MusicLibrary.jsx";
 import LiveRange from "./LiveRange.jsx";
 import CropDialog from "./CropDialog.jsx";
 import { cropOf, fitOf as pictureFit, normaliseKeyframes, cameraAt, cameraTransform } from "./picture.js";
@@ -170,7 +171,7 @@ const bytes = (n) =>
 const sum = (scenes) =>
   (scenes || []).reduce((n, s) => n + Number(s.duration || 0), 0);
 const referencePattern = /\[\s*(S\d+(?:(?:\s*[,;]\s*|\s+)S?\d+)*)\s*\]/gi;
-const APP_VERSION = "0.4.79";
+const APP_VERSION = "0.4.80";
 const TRANS_LABEL = Object.fromEntries(
   [["none", "None"], ["dissolve", "Dissolve"], ["dip-black", "Dip to black"], ["dip-white", "Flash white"], ["slide-left", "Slide"], ["slide-up", "Slide up"], ["wipe-left", "Wipe"], ["zoom", "Zoom in"], ["circle", "Circle open"], ["pixelize", "Pixelate"], ["fade", "Fade in and out"]],
 );
@@ -855,6 +856,8 @@ function App() {
                     ),
                     job.result?.outcome === "complete" ? "success" : "info",
                   );
+                else if (job.result?.summary)
+                  notify(String(job.result.summary).slice(0, 280));
                 else
                   notify("Operation complete. Your project has been updated.");
               }
@@ -3003,15 +3006,30 @@ function App() {
               mine.map((a) => audioRow(a, role + "_id", role))
             ) : (
               <p className="micro-note block">
-                {sub === "music" ? "No music yet. Import an MP3, WAV or M4A you have permission to use." : "No voice-over yet. Import your recorded narration (MP3, WAV, M4A) or make an AI voice."}
+                {sub === "music" ? "No music yet. Pick one from the library below, or import an MP3, WAV or M4A you have permission to use." : "No voice-over yet. Import your recorded narration (MP3, WAV, M4A) or make an AI voice."}
               </p>
             )}
             {unsortedAudio()}
             <button className="text-link" onClick={() => { setInspectorTab("audio"); setAudioSub(sub === "music" ? "music" : "voice"); setLayout({ showRight: true }); }}>
               {sub === "music" ? "Music settings: part of the track, loop, fades, ducking" : "Voice settings: level, transcribe and align"} <ArrowUpRight size={12} />
             </button>
-            {sub === "music" && <p className="micro-note block">Supply music you have permission to use.</p>}
             {sub === "music" && <NicheBrief project={project} kind="music" />}
+            {sub === "music" && (
+              // v0.4.80 the music library: original studio scores and free CC0 tracks
+              <MusicLibrary
+                project={project}
+                api={api}
+                locked={locked}
+                notify={notify}
+                version={jobs.filter((j) => j.kind === "musiclib" && !["running", "queued"].includes(j.status)).length}
+                onProject={(p) => acceptProject(p)}
+                onJob={async (r) => {
+                  watched.current.add(r.job_id);
+                  setJobs(await api(`/api/projects/${project.id}/jobs`));
+                }}
+              />
+            )}
+            {sub === "music" && <p className="micro-note block">Imported music: use only music you have permission to use.</p>}
           </div>
         );
     } else if (key === "text") {
@@ -5841,6 +5859,7 @@ function App() {
                 voice: "Generating the narration",
                 recut: "Re-cutting the video",
                 timing: "Making the timing",
+                musiclib: "Music library",
               }[activeJob.kind] || "Working"}
             </b>
             <span>{activeJob.progress}%</span>
