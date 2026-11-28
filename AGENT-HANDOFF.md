@@ -1655,7 +1655,7 @@ and a fix for the Episode setup page ("not full").
 - Tests: `tests/test_musiclib_v080.py` (network mocked), `tests/test_truecrime_more_v080.py` (sample script `niche_scripts.TRUECRIME_MORE`), `tests/test_cinematic.py` catalog now SIX | MORE.
 - Not done yet (next batches): the per-niche additions (football, boxing/MMA, wrestling, entertainment, history, business, psychology, faith, and the cross-niche packs/templates).
 
-## v0.4.81 — Title card fix and the niche additions (branch for approval; in progress, batch by batch)
+## v0.4.81 — Title card fix and 20 niche graphics (football, boxing/MMA, wrestling, entertainment)
 - **Title card over graphics (v0.4.79 leftover):** a scene's title card is hidden while any on-screen motion graphic is showing, sports or cinematic, in both the Edit preview and the export. Preview: `web/src/motion.js titleHidden(motion, time, selectedId)` (true when `graphicsAt` has something; suggested and disabled items don't count, the draft being edited does), used by the `.film-title` condition in `main.jsx`. Export: `renderer.overlay_image(..., part="title"|"rest")` draws the title to its own `title{i}.png`, overlaid as `[ttb{i}]` with `enable='not(between(t,a,b)+...)'` for every motion layer overlapping the scene by at least 1 frame. Tests: `tests/js/titleCard.test.mjs`, `tests/test_titlecard_v081.py`.
 - **Football: six more graphics** (`cinegfx/collections/football_more.py`, added to the `football` collection; `football.py` imports it on its last line, and it adds itself once):
   - `score` Match score card: one reported match ("X beat Y 4-1"), its date, ground and competition, and each goal the narration times ("in the 21st minute"), placed on a 0–90' line (to 120' if needed). Rejected: two-leg ties, penalties, aggregate scores, runs of results (including in the neighbouring sentences), and more timed goals than the score can hold. Red cards and other non-goal minutes are left out. Scorers are not assigned to a team.
@@ -1686,4 +1686,7 @@ and a fix for the Episode setup page ("not full").
   - `boxoffice` Box office: two or more labelled takings of one film (budget, first/opening weekend, domestic, worldwide, gross) in one currency, with a film word. Bars start at zero; two figures with the same label are rejected.
   - Shared helpers were added to `_kit.py`: `e_out`, `said`, `person_slot`, `header`, `portrait`.
 - Tests: `tests/test_entertainment_more_v081.py` (sample script `niche_scripts.ENTERTAINMENT_MORE`). The approved ENTERTAINMENT script still places exactly career and impact.
-- Not done yet (next batches): history, business, psychology, faith, and the cross-niche packs and templates.
+- Version 0.4.81 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx` (`APP_VERSION`), with `web/assets` rebuilt.
+- Approved by the user after a live look at four demo projects, and merged.
+- **Still to do (approved, next version):** graphics for history (era stamp, route, archival document, family tree), business (revenue line, stock move, funding rounds, deal headline), psychology (concept card, study citation, statistic ring, brain-region label) and faith (verse card, events timeline, place card). Then, across all niches: niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
+- Demo tip: run the app with `CASEFILE_DATA_DIR=/tmp/cfs-data` (a copy of `data/`) so demo projects never land in the tracked `data/projects`.
