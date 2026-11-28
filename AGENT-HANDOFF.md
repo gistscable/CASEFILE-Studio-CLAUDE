@@ -1654,3 +1654,39 @@ and a fix for the Episode setup page ("not full").
 - **Story fix:** "January 2023" is no longer read as January 20 (`story._dates`: the day may not run into more digits).
 - Tests: `tests/test_musiclib_v080.py` (network mocked), `tests/test_truecrime_more_v080.py` (sample script `niche_scripts.TRUECRIME_MORE`), `tests/test_cinematic.py` catalog now SIX | MORE.
 - Not done yet (next batches): the per-niche additions (football, boxing/MMA, wrestling, entertainment, history, business, psychology, faith, and the cross-niche packs/templates).
+
+## v0.4.81 — Title card fix and 20 niche graphics (football, boxing/MMA, wrestling, entertainment)
+- **Title card over graphics (v0.4.79 leftover):** a scene's title card is hidden while any on-screen motion graphic is showing, sports or cinematic, in both the Edit preview and the export. Preview: `web/src/motion.js titleHidden(motion, time, selectedId)` (true when `graphicsAt` has something; suggested and disabled items don't count, the draft being edited does), used by the `.film-title` condition in `main.jsx`. Export: `renderer.overlay_image(..., part="title"|"rest")` draws the title to its own `title{i}.png`, overlaid as `[ttb{i}]` with `enable='not(between(t,a,b)+...)'` for every motion layer overlapping the scene by at least 1 frame. Tests: `tests/js/titleCard.test.mjs`, `tests/test_titlecard_v081.py`.
+- **Football: six more graphics** (`cinegfx/collections/football_more.py`, added to the `football` collection; `football.py` imports it on its last line, and it adds itself once):
+  - `score` Match score card: one reported match ("X beat Y 4-1"), its date, ground and competition, and each goal the narration times ("in the 21st minute"), placed on a 0–90' line (to 120' if needed). Rejected: two-leg ties, penalties, aggregate scores, runs of results (including in the neighbouring sentences), and more timed goals than the score can hold. Red cards and other non-goal minutes are left out. Scorers are not assigned to a team.
+  - `compare` Two players: two sentences, each opening with a different player, sharing at least 2 numbers, with bars from the centre.
+  - `transfer` Transfers: at least 2 dated moves by the subject, at least 1 with a fee (the fee counts up); "a club-record fee" style phrases become a tag.
+  - `trophies` Honours: at least 2 kinds of trophy for one subject, as cabinet shelves (up to 12 icons; star for Ballon d'Or and Golden Boot, disc for medals).
+  - `lineup` Line-up: a formation plus every player named, by role ("in goal / at the back / in midfield / up front") or as a colon list of 10 or 11 names, on a vertical pitch.
+  - `road` Club career: at least 3 dated club stops and no fees, as a road split by club; a return to an earlier club reuses its colour and gets a star.
+  - The formation board needs the names (the tactics board doesn't); the club road needs no fall (rise/fall does). The approved FOOTBALL script still places exactly stats, bracket, tactics and risefall. `cinematic.ENGINE` is not bumped.
+- Tests: `tests/test_football_more_v081.py` (sample script `niche_scripts.FOOTBALL_MORE`, fictional players and clubs).
+- **Boxing/MMA and wrestling: nine more graphics** (`cinegfx/collections/combat_more.py`, added to the `combat` collection, the same way):
+  - `scorecard` Judges' scorecards: at least 2 cards (judge, score, "for X"; or "29-28 on all three cards"), then the decision the narration names (unanimous, split or majority) and its winner.
+  - `record` Fight record: one fighter's wins, losses, draws and knockouts, counted up, plus a W/L/D tally strip (up to 80 fights). Rejected when another record is in a neighbouring sentence of the same chapter, since that is the tale of the tape. The word "undefeated" shows as a tag when the narration says it.
+  - `weighin` Weigh-in: two fighters' weights in the same unit, in a weigh-in context, each on a bar that starts at zero (so nothing is exaggerated). "Missed weight" shows when the narration says it.
+  - `result` Fight result: winner, verb ("knocked out", "submitted" ...), loser, round (from "ninth round" or "round 6"), plus the time and method when given.
+  - `punches` Punch stats: two fighters' "landed X of Y" in the same unit, as rings. No percentages are shown.
+  - `reign` Title reigns: at least 2 reign lengths in the same unit ("held ... for 412 days", "second reign lasted 287 days", "412-day reign"), as bars with the narration's ordinal and from–to years.
+  - `matchcard` Match card: at least 2 pairings ("A against/versus B") in an event-card context; the event comes from "At X,", and the main event is listed first.
+  - `feud` Feud: at least 3 dated meetings of the same two people, each bar leaning to its winner, with the narration's verb and detail.
+  - `counter` Championship count: "a 9-time world champion" or "won the X title five times"; a belt per title (up to 20), with other counts below.
+  - Names are shown as the fullest form the story knows (`_full`). The approved COMBAT script still places exactly tape, journey and legacy, and none of the nine is even a candidate there.
+- Tests: `tests/test_combat_more_v081.py` (sample scripts `niche_scripts.BOXING_MORE` and `WRESTLING_MORE`).
+- **Entertainment: five more graphics** (`cinegfx/collections/entertainment_more.py`, added to the `entertainment` collection after career and impact; it imports `entertainment` first so it can be imported on its own):
+  - `releases` Release timeline: three or more works with their years ("Paper Moons" in 2009, "Dusk" (1997), "In 1994, she released "Dawn""), in order, as sleeves along a line. Films get a play mark instead of a disc.
+  - `chart` Chart run: two or more chart positions ("debuted at number 40 ... peaked at number one") on a ladder, number one at the top (square-root scale). Needs a chart word and rejects rankings, tables and drafts. The chart name and the quoted title come from the narration.
+  - `awards` Awards and nominations: "14 Grammy nominations and won 6", "won 3 Oscars from 9 nominations", "nominated 11 times ... winning 2". A trophy per nomination, the wins lit. Needs wins ≤ nominations ≤ 60.
+  - `post` Social post: a quoted post ("posted on social media: ..."; "wrote" only with a platform or "online") on a plain card. There's no platform logo, handle or counts; the avatar is the project photo or the poster's initials. The words appear as they are read. It reads up to 3 sentences, because the parser splits a quote at its full stops.
+  - `boxoffice` Box office: two or more labelled takings of one film (budget, first/opening weekend, domestic, worldwide, gross) in one currency, with a film word. Bars start at zero; two figures with the same label are rejected.
+  - Shared helpers were added to `_kit.py`: `e_out`, `said`, `person_slot`, `header`, `portrait`.
+- Tests: `tests/test_entertainment_more_v081.py` (sample script `niche_scripts.ENTERTAINMENT_MORE`). The approved ENTERTAINMENT script still places exactly career and impact.
+- Version 0.4.81 is set in `app.py`, `web/index.html` (`?v=`), `package.json` and `web/src/main.jsx` (`APP_VERSION`), with `web/assets` rebuilt.
+- Approved by the user after a live look at four demo projects, and merged.
+- **Still to do (approved, next version):** graphics for history (era stamp, route, archival document, family tree), business (revenue line, stock move, funding rounds, deal headline), psychology (concept card, study citation, statistic ring, brain-region label) and faith (verse card, events timeline, place card). Then, across all niches: niche sound packs, original intro/outro stingers, caption presets, chapter title cards, thumbnail templates and a script starter per niche.
+- Demo tip: run the app with `CASEFILE_DATA_DIR=/tmp/cfs-data` (a copy of `data/`) so demo projects never land in the tracked `data/projects`.

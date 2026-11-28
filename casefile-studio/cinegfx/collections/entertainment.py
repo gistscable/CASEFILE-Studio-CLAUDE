@@ -375,3 +375,7 @@ class Entertainment(Collection):
 
 
 register(Entertainment())
+
+from . import entertainment_more as _more  # noqa: E402  v0.4.81 five more (releases, chart, awards, post, boxoffice)
+
+MORE = _more

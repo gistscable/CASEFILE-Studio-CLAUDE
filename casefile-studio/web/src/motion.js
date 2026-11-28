@@ -143,6 +143,11 @@ export function graphicsAt(motion, time, selectedId) {
   return m.items.filter((x) => x.status === "approved" && inside(x)).sort((a, b) => a.start - b.start).map((item) => ({ item, exported: true }));
 }
 
+// v0.4.81 The scene's title card steps aside while a graphic is on screen (as in the export: it ran into them).
+export function titleHidden(motion, time, selectedId) {
+  return graphicsAt(motion, time, selectedId).length > 0;
+}
+
 export const STATUS = { suggested: "Suggested", draft: "Draft", approved: "Approved" };
 export const optionLabel = (opts, id) => {
   const o = opts.find((x) => (Array.isArray(x) ? x[0] : x) === id);

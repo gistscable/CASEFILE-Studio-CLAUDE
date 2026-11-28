@@ -374,12 +374,16 @@ def get_font(size, bold=False):
         return ImageFont.load_default()
 
 
-def overlay_image(project, scene, index, width, height, draft):
+def overlay_image(project, scene, index, width, height, draft, part="all"):
+    """The scene's still overlay: its title card and its marks. v0.4.81 `part`: "title" = the title card only,
+    "rest" = everything but the title card (the export hides the title while a motion graphic is on screen)."""
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     d = ImageDraw.Draw(image)
     unit = effects.text_unit(width, height)  # = height in 16:9, so wide videos are unchanged
     tall = height > width
-    if scene.get("show_title", True):
+    if part == "title" and not scene.get("show_title", True):
+        return image
+    if scene.get("show_title", True) and part != "rest":
         for y in range(int(height * 0.4)):
             alpha = round(155 * (1 - y / (height * 0.4)) ** 1.5)
             d.line([(0, y), (width, y)], fill=(0, 0, 0, alpha))
@@ -402,6 +406,8 @@ def overlay_image(project, scene, index, width, height, draft):
             fill=(244, 242, 235, 255),
             spacing=8,
         )
+    if part == "title":
+        return image
     mark = (
         "FICTIONAL DEMO · AI ILLUSTRATION"
         if project.get("is_demo")
@@ -1158,7 +1164,19 @@ def render(
                 else placeholder
             )
             overlay = work / f"overlay{i}.png"
-            overlay_image(project, scene, i, width, height, draft).save(overlay)
+            # v0.4.81 the title card steps aside while a motion graphic is on screen (it ran into the graphics)
+            title_gaps = []
+            if scene.get("show_title", True):
+                s0, s1 = scene_start, scene_start + frames / FPS
+                title_gaps = [(max(m["start"], s0) - s0, min(m["end"], s1) - s0) for m in motion_layers
+                              if min(m["end"], s1) - max(m["start"], s0) >= 1 / FPS]
+            title_png = None
+            if title_gaps:
+                overlay_image(project, scene, i, width, height, draft, part="rest").save(overlay)
+                title_png = work / f"title{i}.png"
+                overlay_image(project, scene, i, width, height, draft, part="title").save(title_png)
+            else:
+                overlay_image(project, scene, i, width, height, draft).save(overlay)
             outclip = work / f"{i:04d}.mp4"
             command = [
                 "ffmpeg",
@@ -1351,6 +1369,11 @@ def render(
             else:
                 filters += ";[pic1]null[pic]"
             filters += ";[pic][1:v]overlay=0:0:format=auto"
+            if title_png:
+                k = command.count("-i")
+                command += ["-i", str(title_png)]
+                off = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in title_gaps)
+                filters += f"[ttb{i}];[ttb{i}][{k}:v]overlay=0:0:enable='not({off})':format=auto"
             scene_len = frames / FPS
             for t0, t1 in cta_events:
                 a, b = max(t0, scene_start), min(t1, scene_start + scene_len)

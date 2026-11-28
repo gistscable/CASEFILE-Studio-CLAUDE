@@ -115,3 +115,111 @@ In January 2023, Daniel Marsh took out a $750,000 life insurance policy on his w
 None of it proved anything on its own. But together, it gave investigators a reason to keep looking. The file grew thicker every month.
 The family waited. They still wait for an answer today.
 """
+
+
+# v0.4.81 Six more football graphics (cinegfx/collections/football_more.py). Fictional players and clubs, written the
+# way a narrator writes: the match, two strikers, the transfers, the honours, the clubs, the line-up.
+FOOTBALL_MORE = """# The Number Nine — Dario Velez
+## Chapter 1 — The night at Harbour Park
+On April 6, 2010, Kingsport United beat Ashford City 4-1 at Harbour Park in the Champions League. Dario Velez scored in the 21st minute, again in the 37th minute and completed his hat-trick in the 42nd minute. Tomas Brandt added a fourth in the 88th minute.
+The stadium shook for an hour after the final whistle. Nobody who was there has forgotten it. It was the night a city fell in love.
+The newspapers ran out of words the next morning. Old supporters said they had never seen anything like it.
+
+## Chapter 2 — Two strikers
+Dario Velez scored 412 goals in 520 games and won 6 league titles. Marco Reyes scored 389 goals in 498 games and won 4 league titles.
+For a decade the argument never stopped. Every bar in the country had an opinion. Neither man ever said a bad word about the other.
+They met on the pitch more than twenty times. The rivalry made both of them better.
+
+## Chapter 3 — The moves
+In 2014, Dario Velez joined Valemont FC from Kingsport United for £85 million, a club-record fee. In 2019, he moved to Sporting Lagoa for £20 million.
+The fans in Kingsport felt betrayed. Some of them burned their shirts outside the ground. Others simply wished him well.
+Money had changed the game. Nobody could pretend otherwise any more.
+
+## Chapter 4 — The cabinet
+Over his career, Velez won 6 league titles, 3 Champions League trophies, 4 domestic cups and 2 Ballons d'Or.
+Few players of his generation came close. Fewer still did it with such style. The trophies told only part of the story.
+His old coach said the medals mattered less than the way he played.
+
+## Chapter 5 — The road
+Velez began his career at Sporting Lagoa in 2006. He joined Kingsport United in 2008, moved to Valemont FC in 2014 and returned to Sporting Lagoa in 2019.
+He came home to the club that had believed in him first. The crowd sang his name before he touched the ball. It felt like the end of a long journey.
+He retired two seasons later in front of his own people.
+
+## Chapter 6 — The team
+For the 2012 final, Kingsport United lined up in a 4-3-3 with Okafor in goal, Lindqvist, Duarte, Mensah and Petrov at the back, Brandt, Haller and Sousa in midfield, and Velez, Moreau and Adeyemi up front.
+It was the best side the club ever had. Every one of them became a legend in the city.
+People still recite the names in the pubs around the ground.
+"""
+
+
+# v0.4.81 Combat sports additions (cinegfx/collections/combat_more.py). Fictional fighters, wrestlers and events.
+BOXING_MORE = """# Hard Rounds — Andre Cole
+## Chapter 1 — The cards
+Judge Lisa Ortega scored it 115-113 for Cole, Judge Ray Mendes had it 114-114, and Judge Paul Akers scored it 116-112 for Cole. Andre Cole won by majority decision.
+The crowd booed for a long time. Lenko's corner said they had been robbed. Nobody left the arena happy.
+The rematch was signed within a month.
+
+## Chapter 2 — The record
+Andre Cole retired in 2021 with a record of 41 wins, 2 losses and 1 draw, with 29 knockouts.
+He walked away on his own terms. Few fighters ever manage that. He still trains young boxers in his old gym.
+The sport did not forget him.
+
+## Chapter 3 — The scales
+At the weigh-in, Cole came in at 224 pounds, and Tomasz Lenko weighed 241 pounds.
+The two men stared at each other for a full minute. Security had to step between them. The tension was real.
+Nobody slept much that night.
+
+## Chapter 4 — The finish
+In the rematch, Cole knocked out Tomasz Lenko at 2:12 of the ninth round.
+The arena exploded. Lenko's team rushed into the ring. It was over in a single punch.
+Cole climbed the ropes and pointed at the crowd.
+
+## Chapter 5 — The numbers
+Cole landed 211 of 540 punches. Lenko landed 132 of 498 punches.
+The numbers told the story of the night. One man had controlled the fight from the start.
+Even the judges agreed on that.
+"""
+
+WRESTLING_MORE = """# The Warden — Rex Dalton
+## Chapter 1 — The reigns
+Rex Dalton held the Continental Championship for 412 days, from 2011 to 2012. His second reign lasted 287 days, and his third reign lasted 530 days.
+No one in the company had carried the belt for longer. The fans called him the Warden. The name stuck for good.
+He wore it with pride.
+
+## Chapter 2 — The card
+At Iron Summit 12, the card featured Rex Dalton against Kade Mercer in the main event, Nina Voss against Carla Reyes, and Jax Rourke versus Eli Stone.
+The arena sold out in minutes. Fans travelled from across the country. It was the biggest night the promotion ever had.
+The atmosphere was electric from the opening bell.
+
+## Chapter 3 — The feud
+In 2013, Dalton beat Kade Mercer at Iron Summit 9. In 2014, Mercer beat Dalton in a steel cage. In 2016, Dalton pinned Mercer at Iron Summit 12 to end their feud.
+It was the story of a decade. Fans still argue about who was the better man.
+Both of them say the other made their career.
+
+## Chapter 4 — The count
+By the end of his career, Dalton was a 9-time world champion and a 3-time Tag Team champion.
+Only a handful of wrestlers have done more. His name hangs from the rafters today.
+The younger wrestlers still talk about him.
+"""
+
+
+# v0.4.81 Entertainment additions (fictional singer, songs, film and figures): release timeline, chart run, awards,
+# a social post and box office, one per paragraph opening.
+ENTERTAINMENT_MORE = """# Velvet Hour — Lena Marsh
+## Chapter 1 — The records
+Lena Marsh released "Paper Moons" in 2009, "Velvet Hour" in 2012 and "Northern Lights" in 2016.
+Each album sounded nothing like the last. Her label worried every time.
+Her single "Glass Heart" debuted at number 40 on the Hot 100, climbed to number 7 and peaked at number one.
+It stayed there through the summer. Radio could not get enough of it.
+
+## Chapter 2 — The awards
+Across her career, Lena Marsh received 14 Grammy nominations and won 6 of them.
+The ceremony became her second home. She thanked her mother every time.
+On March 3, 2019, she posted on social media: "I wrote this album in a hospital waiting room. Thank you for listening."
+Fans called it her bravest moment. Nobody had known she was ill.
+
+## Chapter 3 — The film
+Her concert film, Velvet Hour Live, cost $18 million to make. It opened to $42 million in its first weekend and grossed $310 million worldwide.
+Studios had passed on it twice. Nobody passed on her again.
+The tour that followed sold out in minutes. She was everywhere that year.
+"""

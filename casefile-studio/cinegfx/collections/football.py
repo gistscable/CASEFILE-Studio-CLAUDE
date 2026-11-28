@@ -10,6 +10,7 @@
                                         drawn as the career's curve
 
 Words on screen are the narration's (numbers, names, its own phrases); photos only from the project.
+v0.4.81: six more in football_more.py (match score card, two players, transfers, honours, line-up, club career).
 """
 from __future__ import annotations
 
@@ -845,3 +846,5 @@ class Football(Collection):
 
 
 register(Football())
+from . import football_more as _more  # noqa: E402,F401  v0.4.81 six more (score card, two players, transfers, honours, line-up, club career): adds itself
+MORE = _more  # (the module, for readers: its six categories are in this collection)

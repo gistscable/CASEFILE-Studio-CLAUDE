@@ -18,7 +18,7 @@ import { sortMedia } from "./mediaSort.js";
 import StickerPanel, { SavedStickers } from "./StickerPanel.jsx";
 import MotionPanel from "./MotionPanel.jsx";
 import MotionLayer from "./MotionLayer.jsx";
-import { graphicAt, graphicsAt, normaliseMotion } from "./motion.js";
+import { graphicAt, graphicsAt, normaliseMotion, titleHidden } from "./motion.js";
 import SoundPanel from "./SoundPanel.jsx";
 import { SfxPreview, SFX, schedule as sfxSchedule, normaliseSound, editItem as editSfx, decodeDuck } from "./sound.js";
 import { MusicPreview, musicLayout, normaliseMusic, timelineTotal, approxDuck, MUSIC_DUCK_RATIO } from "./music.js";
@@ -171,7 +171,7 @@ const bytes = (n) =>
 const sum = (scenes) =>
   (scenes || []).reduce((n, s) => n + Number(s.duration || 0), 0);
 const referencePattern = /\[\s*(S\d+(?:(?:\s*[,;]\s*|\s+)S?\d+)*)\s*\]/gi;
-const APP_VERSION = "0.4.80";
+const APP_VERSION = "0.4.81";
 const TRANS_LABEL = Object.fromEntries(
   [["none", "None"], ["dissolve", "Dissolve"], ["dip-black", "Dip to black"], ["dip-white", "Flash white"], ["slide-left", "Slide"], ["slide-up", "Slide up"], ["wipe-left", "Wipe"], ["zoom", "Zoom in"], ["circle", "Circle open"], ["pixelize", "Pixelate"], ["fade", "Fade in and out"]],
 );
@@ -4178,7 +4178,7 @@ function App() {
                     );
                   })()}
                   <div className="film-shade" />
-                  {activeScene?.show_title && (
+                  {activeScene?.show_title && !titleHidden(project.motion, time, motionEditing ? motionId : null) && (
                     <div
                       className="film-title"
                       style={{
