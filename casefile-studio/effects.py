@@ -98,22 +98,30 @@ def normalise_lower_third(value):
     return {"name": name, "role": role} if name or role else None
 
 
-def picture_filters(look, fx, width, height):
-    """Filters for the picture, after scale/crop/motion and before titles."""
+def picture_stages(look, fx, width, height):
+    """v0.4.86 the picture filters in their four stages, each a list (empty when off):
+    "grade" (the look: colour only, the same for every pixel wherever it is), "vignette" (fixed to
+    the frame), "grain" (new noise on every frame) and "letterbox" (the cinema bars).
+    The renderer grades a still photo ONCE, before its zoom or pan, instead of on every frame
+    (the crime/cold/warm looks' colorbalance cost ~30 ms per 1080p frame)."""
     fx = normalise_effects(fx)
-    parts = []
     grade = LOOKS.get(look) or LOOKS["noir"]
-    if grade["ffmpeg"]:
-        parts.append(grade["ffmpeg"])
+    out = {"grade": [grade["ffmpeg"]] if grade["ffmpeg"] else [], "vignette": [], "grain": [], "letterbox": []}
     if fx["vignette"] > 0:
-        parts.append(f"vignette=angle={0.15 + 0.55 * fx['vignette']:.3f}")
+        out["vignette"].append(f"vignette=angle={0.15 + 0.55 * fx['vignette']:.3f}")
     if fx["grain"] > 0:
-        parts.append(f"noise=alls={round(4 + 22 * fx['grain'])}:allf=t+u")
+        out["grain"].append(f"noise=alls={round(4 + 22 * fx['grain'])}:allf=t+u")
     if fx["letterbox"] and width > height:  # cinema bars only make sense in a wide frame
         bar = max(0, round((height - width / 2.35) / 2))
         if bar:
-            parts.append(f"drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill,drawbox=x=0:y=ih-{bar}:w=iw:h={bar}:color=black:t=fill")
-    return parts
+            out["letterbox"].append(f"drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill,drawbox=x=0:y=ih-{bar}:w=iw:h={bar}:color=black:t=fill")
+    return out
+
+
+def picture_filters(look, fx, width, height):
+    """Filters for the picture, after scale/crop/motion and before titles."""
+    st = picture_stages(look, fx, width, height)
+    return st["grade"] + st["vignette"] + st["grain"] + st["letterbox"]
 
 
 def xfade_name(scene):

@@ -87,6 +87,14 @@ v0.4.48 the export renders several scenes at once (about one per two CPUs, at mo
 `-e CASEFILE_RENDER_JOBS=1` brings back one at a time), and the progress message says when the app
 is running as translated Intel code or with only 1–2 CPUs.
 
+Since v0.4.86 the export is faster without changing the picture: a still photo's look (colour grade) is
+applied once instead of on every frame (the crime, cold and warm looks were the slowest part of a scene),
+the title card and other layers are blended without turning each frame into RGB and back, each scene's
+filters use its share of the cores, and the progress line says about how long is left. Docker Desktop's
+memory also limits how many scenes render at once (about one per GB): with 8 GB in the Mac, give Docker
+4–6 GB in Settings → Resources. After an export, `data/exports/<project id>/render-report.txt` lists the
+slowest scenes and what they contain.
+
 ## Motion check on your MacBook Air M1 (v0.4.65)
 
 One command runs the cinematic graphics engine automatically on one of your real projects and times every step.

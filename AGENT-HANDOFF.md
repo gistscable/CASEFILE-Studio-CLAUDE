@@ -1778,3 +1778,23 @@ and a fix for the Episode setup page ("not full").
 - **Tests:** `tests/test_niche_items_v085.py`, `tests/test_script_guide_v085.py` (114 guide examples), `tests/js/nicheKit.test.mjs`; `test_stickers_v072.TEXT` lists the new cards. Full suite: 1210 passed, 1 skipped (after the TEXT list update); JS 93 pass.
 - **Version:** 0.4.85 in all the usual places.
 - **Status:** approved by the user and merged (PR #39).
+
+## v0.4.86 — Faster final render
+The user's 18:25 export (231 scenes, 3 at a time) was at 18% after 6 minutes. Profiling one 1080p scene (5 s photo, slow zoom, title card, captions) found where the time went:
+- **The look ran on every frame.** `colorbalance` (the crime, cold and warm looks) costs ~30 ms a 1080p frame on one core, 2–3x the rest of the scene. A still photo (or gap card) is now graded **once, before its zoom/pan** (`effects.picture_stages()` splits the filters into grade / vignette / grain / letterbox; `picture_filters()` still returns them in the old order). A picture with no motion also gets its vignette before the frame is repeated. Video is unchanged (graded per frame after `fps=`).
+  - The look is colour only, so the picture is the same; the zoom may land a pixel apart, because zoompan rounds its position differently in RGB (where the colorbalance looks ran it) and YUV.
+- **Every layer was blended in RGB.** `overlay=…:format=auto` with an RGBA PNG turned each whole frame from YUV to RGBA and back, for the title card alone (~25% of a scene). Layers on even pixels now use `renderer.OVERLAY_FORMAT = "yuv420"`: the title card, the "rest" card, the CTA blur, the CTA PNG frames, the watermark, motion graphics, and the sticker spotlight/blur regions.
+  - **Placed layers keep `format=auto`:** stickers, and a CTA video file. In 4:2:0, FFmpeg rounds a layer's x and y down to even, which moved the BREAKING template's text a pixel (`test_stickers_v072.test_render_a_text_template` caught it). Keep that rule for any new layer that is placed anywhere.
+- **Full-frame PNGs are cut down:** `renderer.save_layer()` saves the part with alpha, on even pixels plus a 16 px clear margin, and returns (x, y). The 4:2:0 blend is bit-identical, because sws reads neighbouring pixels for chroma and the margin keeps them the same. An empty layer becomes 2x2 clear pixels. It is used for overlay/title PNGs and `watermark-part.png`; `watermark.layer()` is unchanged.
+- **Threads:** scene filters used `-filter_complex_threads 1`. They now use `scene_threads(workers)`, the same as x264 `-threads`: ceil(cpus / workers), 2–8. It was floor, so 8 CPUs with 3 at a time left 2 idle. Slice threading gives the same frames (tested with md5).
+- **Looped crop working file:** x264 `ultrafast` CRF 14, not `veryfast` CRF 20 (2.7x faster on a 4K clip; finer than the export).
+- **Progress:** "Rendering scenes · 39 of 231 done · 3 at a time · about 12 min left" (`time_left()` uses the seconds of video done so far; from workers+1 scenes and 20 s in).
+- **Measured** (2-CPU sandbox, one 5 s 1080p scene at a time):
+  - photo + crime look + vignette + grain: 14.1 s → 5.4 s;
+  - photo + noir + vignette + grain: 6.3 s → 5.4 s;
+  - photo + noir only: 3.6 s → 2.5 s;
+  - 4K looped crop step (2 s): 13.9 s → 5.2 s.
+  - Grain makes x264 itself work harder (random noise every frame); that is most of what remains on a grainy scene.
+- **Tests:** `tests/test_render_speed_v086.py`.
+- **Version:** 0.4.86.
+- **Status:** approved by the user and merged (PR #40).

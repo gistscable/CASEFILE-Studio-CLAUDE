@@ -2027,8 +2027,9 @@ def overlay_filters(layer, k, scene_start, scene_len):
     first = round((a - layer["start"]) * FPS)
     ra, rb = a - scene_start, b - scene_start
     args = ["-ss", f"{max(0.0, (first - 0.5) / FPS):.4f}", "-t", f"{b - a + 2 / FPS:.4f}", "-i", str(layer["file"])]
+    # v0.4.86 blended in YUV 4:2:0 like the clip (format=auto turned the whole frame into RGBA)
     text = (
         f"[mgb{k}];[{k}:v]format=rgba,setpts=PTS-STARTPTS+{ra:.4f}/TB[mgv{k}];"
-        f"[mgb{k}][mgv{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.4f},{rb - 0.0001:.4f})':format=auto"
+        f"[mgb{k}][mgv{k}]overlay=0:0:eof_action=pass:enable='between(t,{ra:.4f},{rb - 0.0001:.4f})':format=yuv420"
     )
     return args, text
