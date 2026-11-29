@@ -426,9 +426,10 @@ export default function CaseDesk({ project, api, locked, onError, onNotify }) {
         <div>
           <h2>Case Desk</h2>
           <p>
-            Your script gates in one place. You keep two chats open: a <b>WRITER</b> chat that researches and writes, and a{" "}
-            <b>REVIEWER</b> chat that checks its work. Every button here says which chat its text goes into. No AI and no
-            paid service runs here.
+            Your script gates in one place. Two chats for the script: a <b>WRITER</b> chat that researches and writes, and a{" "}
+            <b>REVIEWER</b> chat that checks its work. The captions and guide steps below use their own chats (
+            <b>CAPTIONS</b> and <b>GUIDE</b>). Every button here says which chat its text goes into. No AI and no paid service
+            runs here.
           </p>
         </div>
       </header>
