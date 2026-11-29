@@ -5,7 +5,7 @@ These prompts are for a **future case**. The attached example guides are templat
 ## How to use
 
 1. Attach the new narration script, original CapCut SRT and draft JSON; paste **Prompt 1**. If the SRT was saved with a `.md` extension but contains SubRip captions, attach it as it is and ask for a usable `.srt` output.
-2. After receiving the corrected SRT and JSON, attach them along with the new narration and both guide templates, and paste the **Guide-Writer prompt** (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`). If the same chat already has the narration, it can use that instead of asking for it again.
+2. After receiving the corrected SRT and JSON, attach them along with the new narration, this case's locked package (`script_v1_1.md`, `soundbite_sheet.md`, `footage_map.md`, `recut_plan.md`, `readaloud_and_setup.md`), the guide example (`editing-guide-example.md`) and the Editor Add-on, and paste the **Guide-Writer prompt** (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`). If the same chat already has the narration, it can use that instead of asking for it again.
 
 In Casefile Studio both steps sit in the Case desk, under **After recording: captions** (v0.4.87). Casefile can make the same correction itself, with no chat, and it checks a chat's corrected files: same cues, same timestamps, same JSON timing, IDs and tracks.
 
