@@ -81,8 +81,12 @@ def test_producer_signoff_clears_the_itemized_review(isolated):
     assert body["signed_off"] and body["placements_reviewed"] >= 2
     assert body["sources_confirmed"] >= 2
     assert "not independently verified" in body["note"]
-    # The 0.2s lead-in was covered by starting the first placement at 0:00.
-    assert body["lead_in_covered"] and body["ready_for_final"], body
+    # The 0.2s lead-in is covered: since v0.4.87 the plan itself starts the
+    # first placement at 0:00 (a lead-in under 12 frames is no scene of its own),
+    # so the sign-off's own repair has nothing left to do.
+    assert body["ready_for_final"], body
+    first = c.get(url).json()["scenes"][0]
+    assert first.get("guide_cue_id"), first
 
     p = c.get(url).json()
     assert all(s["reviewed"] for s in p["sources"])

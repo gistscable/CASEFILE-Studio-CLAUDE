@@ -175,8 +175,10 @@ producer's script gates 1-8), `discovery.py` (yt-dlp YouTube search; candidates 
 approves, nothing downloaded), `/casedesk` endpoints in `app.py`, `web/src/CaseDesk.jsx`.
 State lives in `data/casedesk/<id>.json`, not in the project file. Rules: no AI model and no
 paid service in this feature; never auto-approve a gate or a footage candidate; the producer's
-prompts in `prompts/` are his wording, do not rewrite them. Next planned stages: guide gates
-GV1-GV4 with still-frame contact sheets and base-frame capture; SRT/JSON correction check;
+prompts in `prompts/` are his wording, do not rewrite them. v0.4.87 added the runtime plan
+(finished minutes + soundbite share), the measured split at G4/G7/G8, and the after-recording
+panel (captions correction `captionfix.py`, Guide-Writer prompt, Send to Re-cut page). Next
+planned stages: guide gates GV1-GV4 with still-frame contact sheets and base-frame capture;
 SEO/competitor data collection.
 
 
@@ -1798,3 +1800,16 @@ The user's 18:25 export (231 scenes, 3 at a time) was at 18% after 6 minutes. Pr
 - **Tests:** `tests/test_render_speed_v086.py`.
 - **Version:** 0.4.86.
 - **Status:** approved by the user and merged (PR #40).
+
+## v0.4.87 — Case Desk for soundbite-rich films; captions correction
+The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soundbite-rich: real clips fill 40–60% of the finished runtime.
+- **Policy (confirmed by the user):** research collects enough real soundbites BEFORE any writing to fill the case's share. Gate 4 measures the share research reached; more than 5 points short = send the writer back, or accept a lower split with a recorded reason (Approve anyway…). Only then outline and chapters.
+- **Prompts:** Prompt A/C and the Gate Reviewer state the share, an insert every 20–60 s, RC-01 as the cold open within ~15–20 s (then the narrator's bridge, then warning + subscribe; never a CTA straight against the clip), and the split at Phase 4 and Phase 5. New `prompts/6_SRT_JSON_Prompt.md` (doc 6 Prompt 1; there is no Prompt 2: step 2 is the Guide-Writer prompt). `prompts/extract.py` cuts the paste files from the full documents; `test_casedesk_v087` fails when they drift.
+- **Case bar:** Finished minutes, Soundbite share (40/50/60), Words a minute. `casedesk.plan()` → narration words + clip seconds (26 min at 50% and 145 wpm = 1,885 words + 13:00). New cases default to 26 min / 50%; a saved case without `minutes` stays on its word target (`legacy`). PATCH `/casedesk/case` clamps share 0–80 and minutes 1–180.
+- **Checks:** G4 share, insert spacing, overlaps, Words-as-count (fail); G5 cold open; G7 finished runtime and split vs G4, 4-word echoes of a clip's words; G8 recut_plan table (`recut_plan_text()`), counts fail, window drift vs G4 warns. `recut_rows()` reads the real layouts: a combined `RC / source` column, `Source IN–OUT (seconds)` plain-second windows (never the film's own timeline column), and a recut_list's clip table filling what its cut table left out (seconds counted once).
+- **After recording** (`CaptionsDesk` in `CaseDesk.jsx`): `captionfix.py` corrects CapCut's SRT and draft JSON against the locked script (G8, else G7, else Episode setup; passed through `narration()`). Words only: cue numbers, timestamps, word-timing arrays, IDs and tracks are never touched. A JSON word slot can hold several words ("April 17th, 2024"); it is matched word by word and rebuilt, never split. `content`/`base_content` text and their UTF-16 style ranges, `current_words` and `recognize_text` follow. Same speech written differently is not a mistake (numbers, ordinals, currency, abbreviations, capitals after quotes); words under 3 letters are left alone; unsure places are listed. `check()` compares a chat's copies with the originals: PASS/FAIL. Endpoints `/casedesk/captions/correct|check|use` (`use` = `episode.import_document(...,"timings",...)`), state `captions` in the desk file. Kit example: 20 fixes, 2 left for the ear, SRT and JSON agree.
+- **Send to Re-cut page:** `/casedesk/recut-list` reads the Guide-Writer's recut_list.md (`recut.parse`), compares it with the locked recut_plan (`casedesk.compare_recut_list`: missing/extra RCs, windows, S-IDs, counts in Words) and stores it as the Re-cut page's list. A G8 recut_plan has no cut points (those need the recorded voice), so it cannot be sent itself.
+- **Lead-in (episode.py):** a lead-in under 12 frames before the first placement is no scene of its own; the first placement starts at 0:00. It used to be a 1–11 frame base scene, and the producer had to type 0 into the first placement ("step 8") or the final render was refused. The kit's `test_guide.py --keep-lead-in` now passes the final render with nothing set by hand. The sign-off's own lead-in repair stays as a fallback. `test_capcut`/`test_signoff` updated to the new first scene.
+- **Tests:** `tests/test_casedesk_v087.py` (synthetic files in the real layouts).
+- **Version:** 0.4.87.
+- **Status:** PR open; waiting for the user's approval.

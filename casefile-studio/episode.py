@@ -1721,6 +1721,14 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
                 "Two guide cues have the same frame. Set distinct narration start times."
             )
         events[frame] = {"chapter": section, "cue": cue}
+    # v0.4.87: a lead-in shorter than a usable shot (the breath before the first
+    # word, under 12 frames) is not a scene of its own: the first placement starts
+    # at 0:00. It used to become a 1-11 frame base-picture scene: a flash at the
+    # start of the film, and at 1-2 frames a final render that was refused. The
+    # producer had to type 0 into the first placement ("step 8") by hand.
+    lead = min((f for f, ev in events.items() if ev["cue"]), default=None)
+    if lead is not None and 0 < lead < 12 and not events[0]["cue"]:
+        events[0] = events.pop(lead)
     boundaries = sorted(set(events) | {target})
     cue_stops = {}
     scenes = []

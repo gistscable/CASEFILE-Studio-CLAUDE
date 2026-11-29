@@ -3481,3 +3481,71 @@
     flex: 1;
   }
 }
+
+/* v0.4.87: Case Desk soundbite share and "After recording: captions" */
+.desk-field-share select {
+  min-width: 190px;
+}
+.desk-captions {
+  margin-top: 22px;
+  padding: 16px;
+  border: 1px solid #34363a;
+  background: #1a1c1f;
+  border-radius: 6px;
+}
+.desk-captions h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.desk-cap-routes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+.desk-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.desk-cap-result {
+  margin-top: 10px;
+}
+.desk-cap-list {
+  max-height: 220px;
+  overflow: auto;
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: #c8c5ba;
+}
+.desk-cap-list.is-left {
+  color: #d8b46a;
+}
+.desk-cap-where {
+  color: #8b9299;
+  margin-right: 4px;
+}
+.desk-cap-verdict {
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+.desk-cap-verdict.is-ok {
+  color: #7fc18f;
+}
+.desk-cap-verdict.is-fail {
+  color: #e07a6a;
+}
+.desk-recut-paste {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  width: 100%;
+}
+.desk-recut-paste textarea {
+  width: 100%;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  resize: vertical;
+}
