@@ -249,14 +249,16 @@ def test_global_srt_is_exact_and_not_duplicated_at_visual_cuts():
     p = imported()
     plan = episode.build(p, True)
     assert plan["duration"] == pytest.approx(145 / 24)
-    assert len(p["scenes"]) > 2
+    assert len(p["scenes"]) >= 2
     assert renderer.project_srt(p) == continuous_srt()
     first = p["scenes"][0]
-    assert first["duration"] == pytest.approx(4 / 24)
-    assert first["captions_exact"] and first["narration"] == "First"
-    assert (
-        renderer.scene_captions(first) == []
-    )  # Never regenerate a caption in an imported silence/gap.
+    # v0.4.87: the 4-frame lead-in before the first word is no scene of its own;
+    # the first placement starts at 0:00 and covers it.
+    assert first["guide_cue_id"] == "C01"
+    assert first["captions_exact"] and first["narration"].startswith("First")
+    # Never regenerate a caption in an imported silence/gap: the first caption
+    # starts at the first word, not at 0:00.
+    assert renderer.scene_captions(first)[0]["start"] == pytest.approx(4 / 24, abs=0.01)
 
 
 def test_srt_only_preserves_blocks_but_word_starts_are_still_estimates():
@@ -287,8 +289,9 @@ def test_short_intro_and_exact_captions_survive_general_scene_sanitization():
     episode.build(p, True)
     p["scenes"] = [server.sanitize_scene(s, set()) for s in p["scenes"]]
     assert episode.analyze(p)["plan_current"]
-    assert p["scenes"][0]["duration"] < 0.5
-    assert renderer.scene_captions(p["scenes"][0]) == []
+    # v0.4.87: the lead-in belongs to the first placement (no sub-half-second intro scene).
+    assert p["scenes"][0]["guide_cue_id"] == "C01"
+    assert renderer.scene_captions(p["scenes"][0])[0]["start"] == pytest.approx(4 / 24, abs=0.01)
     assert renderer.project_srt(p) == continuous_srt()
 
 

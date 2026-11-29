@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
-import ai, renderer, editorial, production, episode, fetcher, casedesk, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
+import ai, renderer, editorial, production, episode, fetcher, casedesk, captionfix, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import motion as motiongfx
 import sfxlib
 import presets as presetlib
@@ -40,7 +40,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.86", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.87", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -2947,12 +2947,18 @@ async def desk_case(id: str, request: Request):
         for key in ("name", "channel"):
             if key in body:
                 state["case"][key] = str(body[key])[:200]
-        for key, low, high in (("target_words", 100, 20000), ("wpm", 90, 220)):
+        for key, low, high in (("target_words", 100, 20000), ("wpm", 90, 220), ("share", 0, 80)):
             if key in body:
                 try:
                     state["case"][key] = min(high, max(low, int(body[key])))
                 except (TypeError, ValueError):
                     raise HTTPException(422, f"{key} must be a number.")
+        if "minutes" in body:  # v0.4.87: finished minutes; 0 = plan in target words
+            try:
+                m = float(body["minutes"] or 0)
+            except (TypeError, ValueError):
+                raise HTTPException(422, "minutes must be a number.")
+            state["case"]["minutes"] = 0 if m <= 0 else round(min(180.0, max(1.0, m)), 1)
         casedesk.save(DATA, id, state)
     return desk_view(id)
 
@@ -2985,6 +2991,10 @@ async def desk_packet(id: str, request: Request):
             return {"text": casedesk.prompt("gate_reviewer.md")}
         if body.get("kind") == "sources":
             return {"text": casedesk.sources_block(casedesk.load(DATA, id)) or "No approved uploads yet."}
+        if body.get("kind") == "captions_prompt":
+            return {"text": casedesk.prompt("srt_json_fix.md")}
+        if body.get("kind") == "guide_prompt":
+            return {"text": casedesk.prompt("guide_writer.md")}
         if body.get("kind") == "editor_script":
             state = casedesk.load(DATA, id)
             text = state["gates"]["G8"]["text"] or state["gates"]["G7"]["text"]
@@ -2994,6 +3004,109 @@ async def desk_packet(id: str, request: Request):
         return {"text": casedesk.packet(casedesk.load(DATA, id), str(body.get("gate")), str(body.get("kind")), body.get("chapter"))}
     except (ValueError, TypeError, KeyError) as e:
         raise HTTPException(422, str(e) or "Unknown packet.")
+
+
+# ---------------------------------------------------------------------------
+# After recording: captions (v0.4.87). "6 SRT/JSON" Prompt 1 done in code, or a
+# chat's corrected copies checked. Only caption text changes; every timestamp,
+# cue, timing value, ID and track stays as CapCut wrote it.
+# ---------------------------------------------------------------------------
+
+
+def caption_script(p, id):
+    desk = casedesk.load(DATA, id)
+    locked = desk["gates"]["G8"]["text"] or desk["gates"]["G7"]["text"]
+    if locked:
+        return casedesk.narration(casedesk.editor_script(locked))
+    return casedesk.narration(((p.get("episode") or {}).get("script") or {}).get("text") or "")
+
+
+def _caption_text(body, key, limit=40_000_000):
+    value = body.get(key)
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > limit:
+        raise HTTPException(422, f"{key} must be the text of the file (at most {limit // 1_000_000} MB).")
+    return value
+
+
+@app.post("/api/projects/{id}/casedesk/captions/correct")
+async def desk_captions_correct(id: str, request: Request):
+    body = await episode_json(request)
+    p = project_or_404(id)
+    try:
+        result = await asyncio.to_thread(captionfix.correct, caption_script(p, id), _caption_text(body, "srt"), _caption_text(body, "json"))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    with DESK_LOCK:
+        state = casedesk.load(DATA, id)
+        state["captions"] = {"at": now(), "route": "app", "fixes": len(result["fixes"]), "unresolved": len(result["unresolved"]),
+                             "ok": result["check"]["ok"], "used": False}
+        casedesk.save(DATA, id, state)
+    return result
+
+
+@app.post("/api/projects/{id}/casedesk/captions/check")
+async def desk_captions_check(id: str, request: Request):
+    body = await episode_json(request)
+    p = project_or_404(id)
+    srt_old, srt_new = _caption_text(body, "srt_old"), _caption_text(body, "srt_new")
+    json_old, json_new = _caption_text(body, "json_old"), _caption_text(body, "json_new")
+    if not ((srt_old and srt_new) or (json_old and json_new)):
+        raise HTTPException(422, "Load an original and its corrected copy: the SRT pair, the JSON pair, or both.")
+    result = await asyncio.to_thread(captionfix.check, caption_script(p, id), srt_old, srt_new, json_old, json_new)
+    with DESK_LOCK:
+        state = casedesk.load(DATA, id)
+        state["captions"] = {"at": now(), "route": "chat", "ok": result["ok"], "used": False}
+        casedesk.save(DATA, id, state)
+    return result
+
+
+@app.post("/api/projects/{id}/casedesk/captions/use")
+async def desk_captions_use(id: str, request: Request):
+    """Load corrected captions into the project, the same way Episode setup's
+    "Choose SRT / word-timing JSON" does."""
+    body = await episode_json(request)
+    srt, js = _caption_text(body, "srt"), _caption_text(body, "json")
+    if not (srt or js):
+        raise HTTPException(422, "There are no corrected files to load.")
+    with LOCK:
+        p = project_or_404(id)
+        try:
+            if js:
+                episode.import_document(p, "timings", js, str(body.get("json_name") or "draft_info_corrected.json")[:200])
+            if srt:
+                episode.import_document(p, "timings", srt, str(body.get("srt_name") or "captions_corrected.srt")[:200])
+        except (ValueError, TypeError, KeyError) as e:
+            raise HTTPException(422, str(e))
+        save_project(p)
+    with DESK_LOCK:
+        state = casedesk.load(DATA, id)
+        state["captions"] = {**(state.get("captions") or {}), "used": True, "used_at": now()}
+        casedesk.save(DATA, id, state)
+    return {"ok": True, "summary": "The corrected captions are loaded into the project (Episode setup → timings)."}
+
+
+@app.post("/api/projects/{id}/casedesk/recut-list")
+async def desk_recut_list(id: str, request: Request):
+    """The Guide-Writer's recut_list.md: compared with the locked plan (gate 8),
+    then put on the Re-cut page (the same list its "Load list" keeps)."""
+    body = await episode_json(request)
+    project_or_404(id)
+    text = str(body.get("text") or "")[:100000]
+    try:
+        inserts = recut.parse(text) if text.strip() else []
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(422, str(e))
+    if not inserts:
+        raise HTTPException(422, "No inserts could be read. Paste the whole recut_list.md: its table of cut points and its table of clips with their windows.")
+    with DESK_LOCK:
+        state = casedesk.load(DATA, id)
+        findings = casedesk.compare_recut_list(inserts, state["gates"]["G8"]["text"])
+        state["recut_list"] = text
+        casedesk.save(DATA, id, state)
+    return {"inserts": len(inserts), "findings": findings,
+            "summary": f"{len(inserts)} inserts are on the Re-cut page."}
 
 
 @app.post("/api/projects/{id}/casedesk/search")

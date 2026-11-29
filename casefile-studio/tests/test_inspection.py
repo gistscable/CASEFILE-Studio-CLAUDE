@@ -135,8 +135,9 @@ def test_inspection_keeps_full_voice_exact_captions_and_looped_short_source():
     assert sum(s["duration"] for s in p["scenes"]) == pytest.approx(145 / 24)
     used = [s for s in p["scenes"] if s["guide_source_id"] == "S03" and s["asset_id"]]
     # Guide rule: the disclosed 1s window [1, 2] fills the placement's whole
-    # narration span by repeating the exact selected crop.
-    assert sum(s["duration"] for s in used) == pytest.approx(73 / 24)
+    # narration span by repeating the exact selected crop. Since v0.4.87 that
+    # span starts at 0:00: the 4-frame lead-in is the first placement's (4 + 73).
+    assert sum(s["duration"] for s in used) == pytest.approx(77 / 24)
     assert all(
         s["trim_start"] == 1
         and s.get("source_crop_end") == 2

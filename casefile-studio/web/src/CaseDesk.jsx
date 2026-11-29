@@ -10,17 +10,45 @@ import {
   ExternalLink,
   RefreshCw,
   LockKeyhole,
+  Captions,
+  Download,
 } from "lucide-react";
 
 // v0.4.20 Case Desk: the script workflow's gates with automatic checks and
 // paste-ready messages, plus free YouTube footage search. No AI model is used:
 // the producer's own chats do the research and writing.
+// v0.4.87: the film is planned in finished minutes and a soundbite share
+// (real clips 40, 50 or 60%), and "After recording: captions" corrects
+// CapCut's SRT/JSON against the locked script (or checks a chat's copies).
 
 const LEVEL_ICON = { fail: AlertTriangle, warn: AlertTriangle, info: Info, ok: CheckCircle2 };
 const STATUS_WORD = { empty: "not started", submitted: "pasted", approved: "approved", sent_back: "sent back" };
 const VERDICT_WORD = { pass: "checks pass", warn: "check the warnings", fail: "problems found" };
 const REVIEW_WORD = { approve: "APPROVE", changes: "APPROVE WITH CHANGES", send_back: "SEND BACK", unclear: "not clear (no VERDICT line found)" };
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const SHARES = [40, 50, 60];
+
+// The same sums as casedesk.plan(): minutes and share give clip seconds and narration words.
+function planOf(c) {
+  const wpm = Number(c?.wpm) || 145;
+  const minutes = Number(c?.minutes) || 0;
+  const share = Number(c?.share) || 0;
+  if (minutes > 0) {
+    const finished = Math.round(minutes * 60);
+    const clips = Math.round((finished * share) / 100);
+    return { legacy: false, clips, words: Math.round(((finished - clips) / 60) * wpm), finished };
+  }
+  const words = Number(c?.target_words) || 0;
+  return { legacy: true, clips: 0, words, finished: Math.round((words / wpm) * 60) };
+}
+
+function saveFile(text, name, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 function Findings({ list }) {
   if (!list?.length) return null;
@@ -35,6 +63,251 @@ function Findings({ list }) {
         );
       })}
     </ul>
+  );
+}
+
+function FilePick({ label, file, accept, disabled, onPick }) {
+  const ref = useRef(null);
+  return (
+    <span className="desk-pick">
+      <button className="btn" disabled={disabled} onClick={() => ref.current?.click()}>
+        <Upload size={13} /> {label}
+      </button>
+      <span className="desk-note">{file ? file.name : "none loaded"}</span>
+      <input
+        ref={ref}
+        type="file"
+        hidden
+        accept={accept}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onPick({ name: f.name, text: await f.text() });
+        }}
+      />
+    </span>
+  );
+}
+
+function Changes({ result }) {
+  if (!result) return null;
+  const fixes = result.fixes || [];
+  const left = result.unresolved || [];
+  return (
+    <div className="desk-cap-result">
+      <p className="desk-note">
+        <b>{fixes.length}</b> {fixes.length === 1 ? "correction" : "corrections"}; <b>{left.length}</b> left alone for you to check by ear.
+      </p>
+      {fixes.length > 0 && (
+        <ul className="desk-cap-list">
+          {fixes.slice(0, 40).map((f, i) => (
+            <li key={i}>
+              <span className="desk-cap-where">{f.where}</span> “{f.was}” → <b>“{f.now}”</b> <span className="desk-note">({f.why})</span>
+            </li>
+          ))}
+          {fixes.length > 40 && <li className="desk-note">and {fixes.length - 40} more</li>}
+        </ul>
+      )}
+      {left.length > 0 && (
+        <ul className="desk-cap-list is-left">
+          {left.slice(0, 25).map((u, i) => (
+            <li key={i}>
+              <span className="desk-cap-where">{u.where}</span> captions “{u.captions}”, script “{u.script}”
+            </li>
+          ))}
+          {left.length > 25 && <li className="desk-note">and {left.length - 25} more</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// After recording (v0.4.87): "6 SRT/JSON" Prompt 1 in the app, or a chat's
+// corrected copies checked, then the Guide-Writer prompt.
+function CaptionsDesk({ base, api, view, off, onError, onNotify }) {
+  const [orig, setOrig] = useState({ srt: null, json: null });
+  const [chat, setChat] = useState({ srt: null, json: null });
+  const [fixed, setFixed] = useState(null);
+  const [checked, setChecked] = useState(null);
+  const [working, setWorking] = useState(false);
+  const [list, setList] = useState("");
+  const [sent, setSent] = useState(null);
+  const scriptReady = view.gates[7].has_text || view.gates[6].has_text;
+  const stem = (f, fallback) => (f?.name || fallback).replace(/\.(srt|json|md|txt)$/i, "");
+
+  async function run(fn) {
+    setWorking(true);
+    try {
+      return await fn();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setWorking(false);
+    }
+  }
+  const correct = () =>
+    run(async () => {
+      const r = await api(`${base}/captions/correct`, "POST", { srt: orig.srt?.text, json: orig.json?.text });
+      setFixed(r);
+      onNotify(`${r.fixes.length} corrections made. Every timestamp is unchanged.`, r.check.ok ? "success" : "info");
+    });
+  const check = () =>
+    run(async () => {
+      const r = await api(`${base}/captions/check`, "POST", {
+        srt_old: orig.srt?.text,
+        srt_new: chat.srt?.text,
+        json_old: orig.json?.text,
+        json_new: chat.json?.text,
+      });
+      setChecked(r);
+      onNotify(r.ok ? "PASS: the chat changed only caption text." : "FAIL: the chat changed more than caption text.", r.ok ? "success" : "info");
+    });
+  const use = (srt, json) =>
+    run(async () => {
+      const r = await api(`${base}/captions/use`, "POST", {
+        srt,
+        json,
+        srt_name: stem(orig.srt, "captions") + "_corrected.srt",
+        json_name: stem(orig.json, "draft_info") + "_corrected.json",
+      });
+      onNotify(r.summary);
+    });
+  const sendList = () =>
+    run(async () => {
+      const r = await api(`${base}/recut-list`, "POST", { text: list });
+      setSent(r);
+      onNotify(r.summary + " Open it from the Re-cut tab.", r.findings.some((f) => f.level === "warn") ? "info" : "success");
+    });
+  async function copyPrompt(kind, label, where) {
+    const r = await run(() => api(`${base}/packet`, "POST", { kind }));
+    if (!r?.text) return;
+    try {
+      await navigator.clipboard.writeText(r.text);
+      onNotify(`${label} copied. Paste it into your ${where} chat.`);
+    } catch (e) {
+      saveFile(r.text, kind === "captions_prompt" ? "srt_json_prompt_1.md" : "guide_writer_prompt.md", "text/markdown");
+      onNotify(`${label} downloaded (the clipboard is blocked here).`, "info");
+    }
+  }
+  const disabled = off || working;
+  const nothing = !orig.srt && !orig.json;
+
+  return (
+    <section className="desk-captions" aria-label="After recording: captions">
+      <h3>
+        <Captions size={15} /> After recording: correct the captions
+      </h3>
+      <p className="desk-note">
+        CapCut hears your recording and writes the captions, and it gets names, figures and some words wrong. The video shows the
+        caption text exactly as the SRT has it, so correct it before the guide. Only words change: every cue, timestamp, timing
+        value, ID and track stays as CapCut wrote it. Checked against{" "}
+        {scriptReady ? "the locked script (gate 8)." : "the script in Episode setup (lock the script at gate 8 to use that instead)."}
+        {view.captions?.used && " The corrected captions are loaded in this project."}
+      </p>
+      <div className="desk-step-box">
+        <h4>
+          <span className="desk-num">1</span> Load CapCut's files
+        </h4>
+        <div className="desk-actions">
+          <FilePick label="CapCut SRT" file={orig.srt} accept=".srt,.md,.txt" disabled={disabled} onPick={(f) => (setOrig({ ...orig, srt: f }), setFixed(null), setChecked(null))} />
+          <FilePick label="CapCut JSON" file={orig.json} accept=".json" disabled={disabled} onPick={(f) => (setOrig({ ...orig, json: f }), setFixed(null), setChecked(null))} />
+        </div>
+      </div>
+      <div className="desk-cap-routes">
+        <div className="desk-step-box">
+          <h4>
+            <span className="desk-num">2</span> Correct them here <span className="desk-to">no chat needed</span>
+          </h4>
+          <div className="desk-actions">
+            <button className="btn primary" disabled={disabled || nothing} onClick={correct}>
+              Correct the captions
+            </button>
+          </div>
+          <Changes result={fixed} />
+          {fixed && <Findings list={fixed.check.findings} />}
+          {fixed && (
+            <div className="desk-actions">
+              {fixed.srt && (
+                <button className="btn" onClick={() => saveFile(fixed.srt, stem(orig.srt, "captions") + "_corrected.srt", "application/x-subrip")}>
+                  <Download size={13} /> Corrected SRT
+                </button>
+              )}
+              {fixed.json && (
+                <button className="btn" onClick={() => saveFile(fixed.json, stem(orig.json, "draft_info") + "_corrected.json", "application/json")}>
+                  <Download size={13} /> Corrected JSON
+                </button>
+              )}
+              <button className="btn primary" disabled={disabled || !fixed.check.ok} onClick={() => use(fixed.srt, fixed.json)}>
+                Load them into the project
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="desk-step-box">
+          <h4>
+            <span className="desk-num">2</span> Or use a chat <span className="desk-to writer">your CAPTIONS chat</span>
+          </h4>
+          <div className="desk-actions">
+            <button className="btn" disabled={working} onClick={() => copyPrompt("captions_prompt", "Prompt 1 (correct the SRT and JSON)", "CAPTIONS")}>
+              Copy Prompt 1
+            </button>
+            <span className="desk-note">Attach the locked script, CapCut's SRT and JSON. Then load what the chat returns:</span>
+          </div>
+          <div className="desk-actions">
+            <FilePick label="Chat's SRT" file={chat.srt} accept=".srt,.md,.txt" disabled={disabled} onPick={(f) => (setChat({ ...chat, srt: f }), setChecked(null))} />
+            <FilePick label="Chat's JSON" file={chat.json} accept=".json" disabled={disabled} onPick={(f) => (setChat({ ...chat, json: f }), setChecked(null))} />
+            <button
+              className="btn primary"
+              disabled={disabled || !((orig.srt && chat.srt) || (orig.json && chat.json))}
+              onClick={check}
+            >
+              Check the chat's files
+            </button>
+          </div>
+          {checked && (
+            <p className={"desk-cap-verdict " + (checked.ok ? "is-ok" : "is-fail")}>{checked.ok ? "PASS" : "FAIL: do not use these files"}</p>
+          )}
+          {checked && <Findings list={checked.findings} />}
+          {checked?.ok && (
+            <div className="desk-actions">
+              <button className="btn primary" disabled={disabled} onClick={() => use(chat.srt?.text, chat.json?.text)}>
+                Load them into the project
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="desk-step-box">
+        <h4>
+          <span className="desk-num">3</span> Next: the editing guide <span className="desk-to writer">your GUIDE chat</span>
+        </h4>
+        <div className="desk-actions">
+          <button className="btn" disabled={working} onClick={() => copyPrompt("guide_prompt", "The Guide-Writer prompt", "GUIDE")}>
+            Copy the Guide-Writer prompt
+          </button>
+          <span className="desk-note">
+            Attach the corrected SRT and JSON, the locked script package and the example guides.
+          </span>
+        </div>
+        <label className="desk-field desk-recut-paste">
+          <span>The chat's recut_list.md (paste it here)</span>
+          <textarea
+            rows={4}
+            value={list}
+            disabled={disabled}
+            placeholder="# recut_list.md … Table 1 — Cut rows … Table 2 — Clip rows …"
+            onChange={(e) => (setList(e.target.value), setSent(null))}
+          />
+        </label>
+        <div className="desk-actions">
+          <button className="btn primary" disabled={disabled || !list.trim()} onClick={sendList}>
+            Send to Re-cut page
+          </button>
+          <span className="desk-note">Checked against the locked plan (gate 8): same inserts, clips and windows.</span>
+        </div>
+        {sent && <Findings list={sent.findings} />}
+      </div>
+    </section>
   );
 }
 
@@ -164,7 +437,8 @@ export default function CaseDesk({ project, api, locked, onError, onNotify }) {
         {[
           ["name", "Case (name, place, dates)", "text"],
           ["channel", "Channel", "text"],
-          ["target_words", "Target words", "number"],
+          ["minutes", "Finished minutes", "number"],
+          ...(planOf(caseForm).legacy ? [["target_words", "Target words", "number"]] : []),
           ["wpm", "Words a minute", "number"],
         ].map(([key, label, type]) => (
           <label key={key} className={"desk-field desk-field-" + key}>
@@ -182,8 +456,31 @@ export default function CaseDesk({ project, api, locked, onError, onNotify }) {
             />
           </label>
         ))}
+        <label className="desk-field desk-field-share">
+          <span>Soundbite share</span>
+          <select
+            aria-label="Soundbite share"
+            value={String(caseForm?.share ?? 50)}
+            disabled={off}
+            onChange={(e) => {
+              setCaseForm({ ...caseForm, share: Number(e.target.value) });
+              call(() => api(`${base}/case`, "PATCH", { share: Number(e.target.value) }));
+            }}
+          >
+            {SHARES.map((s) => (
+              <option key={s} value={s}>
+                {s}% clips / {100 - s}% narration
+              </option>
+            ))}
+          </select>
+        </label>
         <span className="desk-runtime">
-          about {clock(Math.round(((Number(caseForm?.target_words) || 0) / (Number(caseForm?.wpm) || 145)) * 60))}
+          {(() => {
+            const p = planOf(caseForm);
+            return p.legacy
+              ? `about ${clock(p.finished)} of narration. Set the finished minutes to plan the soundbite share.`
+              : `≈ ${p.words.toLocaleString()} narration words + ${clock(p.clips)} of real clips`;
+          })()}
         </span>
       </section>
 
@@ -427,6 +724,8 @@ export default function CaseDesk({ project, api, locked, onError, onNotify }) {
           )}
         </section>
       </div>
+
+      <CaptionsDesk base={base} api={api} view={view} off={off} onError={onError} onNotify={onNotify} />
 
       <section className="desk-footage" aria-label="Footage search">
         <h3>
