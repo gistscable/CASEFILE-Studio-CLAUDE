@@ -552,6 +552,69 @@ def F(level, detail):
     return {"level": level, "detail": detail}
 
 
+LIST_ITEM = re.compile(r"^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(.*)$")
+MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?"
+SOURCE_DATE = re.compile(rf"\b20\d\d-\d\d-\d\d\b|\b{MONTH}\s+\d{{1,2}}\b|\b\d{{1,2}}\s+{MONTH}\s+\d{{4}}\b|\b\d{{1,2}}/\d{{1,2}}/\d{{2,4}}\b", re.I)
+
+
+def list_sources(text):
+    """Sources written as list items or numbered lines (v0.4.88): one source per
+    item that has a link, with the detail lines indented under it (Date:,
+    Confidence: ...). Items under an "Excluded" heading are kept apart.
+    Returns [{name, text, excluded}]."""
+    items, heading = [], ""
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("|"):
+            continue
+        if s.startswith("#"):
+            heading = s
+            items.append(None)  # a heading ends every open item
+            continue
+        m = LIST_ITEM.match(line)
+        if m:
+            items.append({"indent": len(m.group(1).expandtabs(4)), "own": m.group(2), "lines": [m.group(2)],
+                          "heading": heading, "children": [], "parent": None})
+            item = items[-1]
+            # parent: the nearest open item with a smaller indent
+            for prev in reversed(items[:-1]):
+                if prev is None:
+                    break
+                if prev["indent"] < item["indent"]:
+                    item["parent"] = prev
+                    prev["children"].append(item)
+                    break
+        elif s and items and items[-1] is not None and (line[:1].isspace()):
+            items[-1]["lines"].append(s)  # an indented continuation line
+    items = [i for i in items if i is not None]
+
+    def block(i):
+        return " ".join(i["lines"] + [block(c) for c in i["children"]])
+
+    out, used = [], set()
+    for i in items:
+        if not urls(i["own"]):
+            continue
+        src = i
+        # "- **Police release**" with "- Link: https://..." under it: the parent is the source.
+        p = i["parent"]
+        if p is not None and not urls(p["own"]) and len(set(urls(block(p)))) == 1:
+            src = p
+        if id(src) in used:
+            continue
+        used.add(id(src))
+        # The name is what comes before the link ("Court docket, https://... — Confidence: high"
+        # -> "Court docket"), else a markdown link's own title, else the text after the link.
+        own = src["own"]
+        head = re.split(r"\[[^\]]*\]\(https?://|https?://", own, maxsplit=1)[0]
+        title = re.search(r"\[([^\]]+)\]\(https?://", own)
+        tidy = lambda s: re.sub(r"\s+", " ", plain(s)).strip(" -—–:,;.()")  # noqa: E731
+        name = (tidy(head) or (tidy(title.group(1)) if title else "")
+                or tidy(re.sub(r"https?://\S+|\[|\]\([^)]*\)", " ", own)) or urls(own or block(src))[0])
+        out.append({"name": name[:40], "text": block(src), "excluded": bool(re.search(r"exclu", src["heading"], re.I))})
+    return out
+
+
 def check_g1(text, ctx):
     out = []
     all_urls = urls(text)
@@ -559,10 +622,23 @@ def check_g1(text, ctx):
         return [F("fail", "No source links found. Paste the whole source pack.")]
     rows = [r for t in tables(text) for r in t["rows"]]
     src_rows = [r for r in rows if urls(" ".join(r))]
-    out.append(F("ok", f"{len(src_rows)} sources with links in {len(tables(text))} tables; {len(set(all_urls))} different links."))
+    listed = list_sources(text)
+    kept = [s for s in listed if not s["excluded"]]
+    if not src_rows and not listed:
+        out.append(F("warn", f"{len(set(all_urls))} links, but no source rows: write each source as a table row or a list item "
+                             "with its link, its date and a confidence note, so it can be checked."))
+    else:
+        where = []
+        if src_rows:
+            where.append(f"{len(src_rows)} in {len(tables(text))} {'table' if len(tables(text)) == 1 else 'tables'}")
+        if kept:
+            where.append(f"{len(kept)} in lists")
+        if len(listed) > len(kept):
+            where.append(f"{len(listed) - len(kept)} listed as excluded")
+        out.append(F("ok", f"{len(src_rows) + len(kept)} sources with links ({'; '.join(where)}); {len(set(all_urls))} different links."))
     if not re.search(r"official|primary", text, re.I):
         out.append(F("fail", "No official or primary section. Rule: official and primary sources come first."))
-    date_re = re.compile(r"\b20\d\d-\d\d-\d\d\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b", re.I)
+    date_re = SOURCE_DATE
     undated = []
     for t in tables(text):
         i_date = _col(t["header"], "date")
@@ -572,11 +648,14 @@ def check_g1(text, ctx):
             in_col = i_date is not None and i_date < len(r) and re.search(r"\d", r[i_date])
             if not in_col and not date_re.search(" ".join(r)):
                 undated.append(plain(r[0])[:14])
+    # A date inside a link (/2026/01/02/) does not date the source.
+    undated += [s["name"] for s in kept if not date_re.search(re.sub(r"https?://\S+", " ", s["text"]))]
     if undated:
-        out.append(F("fail", f"{len(undated)} sources have no date: {', '.join(undated[:10])}."))
-    noconf = [plain(r[0])[:12] for r in src_rows if not re.search(r"confidence", " ".join(r), re.I)]
-    if noconf and len(noconf) < len(src_rows):
-        out.append(F("warn", f"{len(noconf)} sources have no confidence note: {', '.join(noconf[:10])}."))
+        out.append(F("fail", f"{len(undated)} {'source has' if len(undated) == 1 else 'sources have'} no date: {', '.join(undated[:10])}."))
+    checked = [(plain(r[0])[:12], " ".join(r)) for r in src_rows] + [(s["name"], s["text"]) for s in kept]
+    noconf = [n for n, body in checked if not re.search(r"confidence", body, re.I)]
+    if noconf and len(noconf) < len(checked):
+        out.append(F("warn", f"{len(noconf)} {'source has' if len(noconf) == 1 else 'sources have'} no confidence note: {', '.join(noconf[:10])}."))
     elif noconf:
         out.append(F("warn", "Sources carry no confidence notes."))
     listing = [u for u in set(all_urls) if re.search(r"[?&]page=\d|/(category|tag|topics?|search|news)/?$", u) or urlparse(u).path in ("", "/")]
@@ -918,7 +997,7 @@ def check_chapter(n, text, ctx):
     out.append(F("ok", f"{count} spoken words" + (f" against a budget of {budget}" + (" (hook, warning and subscribe line included)." if opening else ".") if budget else ".")))
     if budget:
         if count > budget * 1.05:
-            out.append(F("fail", f"Over budget by {count - budget} words (limit +5%)."))
+            out.append(F("fail", f"Over budget by {count - budget} words. No more than 5% over is allowed (here {int(budget * 1.05)} words); under budget is fine, never pad."))
         elif count < budget * 0.95:
             out.append(F("info", f"{budget - count} words under budget. Accept if the facts are all there; do not pad."))
     if not ft["present"]:

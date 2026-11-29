@@ -7,7 +7,10 @@ text is retained by the caller; this only normalizes clearly linked choices.
 import re
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)\s*\(\s*`(S\d+)`\s*\)", re.I)
-RANGE = re.compile(r"(\d+(?::\d+){1,2})\s*[–—-]\s*(\d+(?::\d+){1,2})")
+# v0.4.88: decimals are kept exactly ("~1:24.75–1:30.50" = 84.75–90.5 s), the same
+# as episode.parse_guide reads them. Without them this pattern found no range in a
+# decimal Preview and replaced the card's window with none, silently.
+RANGE = re.compile(r"(\d+(?::\d+){1,2}(?:[.,]\d+)?)\s*[–—-]\s*(\d+(?::\d+){1,2}(?:[.,]\d+)?)")
 MONTHS = {
     name[:3].lower(): name
     for name in [

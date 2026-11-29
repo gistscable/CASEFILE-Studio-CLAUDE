@@ -24,6 +24,18 @@ for you; here you do those yourself, with the small sums and checklists below.
 
 Paste only the text inside the grey prompt box of each file, not the notes around it.
 
+**The files**, by their exact names:
+
+| File | Used where |
+|---|---|
+| `0_Gate_Reviewer_Prompt.md` | REVIEWER chat, pasted once |
+| `1_Script_Workflow_Prompts_A_B_and_C.md` | WRITER chat: Prompt A at the start, Prompt B for each chapter, Prompt C at the end |
+| `SCRIPT-WRITING-GUIDE.md` | Optional, WRITER chat at Prompt B: paste only the §9.1 engine block and the true-crime line of §9.2 (the note under §9.1 says how) |
+| `6_SRT_JSON_Prompt.md` | CAPTIONS chat (Prompt 1) |
+| `2_Guide-Writer_Prompt_for_Casefile_Studio.md` | GUIDE chat |
+| `3_Editor_Add-on_for_Casefile_Studio.md` | Attached to the GUIDE and REVIEWER chats: how the editor reads a guide |
+| `editing-guide-example.md` | Attached to the GUIDE chat: the layout of a guide |
+
 **Choose your two numbers:** the finished length and the soundbite share (how much of the film
 is real people speaking in clips). Then read your targets from this table (narration at 145
 words a minute):
@@ -59,12 +71,12 @@ A corrected version goes back to the reviewer: an old approval does not carry ov
 | Gate | WRITER does | Check these yourself before you approve |
 |---|---|---|
 | **0** | Confirms it understood | – |
-| **1 Source Pack** | Official sources first, then news. Every YouTube video gets an ID: S01, S02 … | Every source has a date. Delete any source you don't trust. The S-IDs never change after this. |
+| **1 Source Pack** | Official sources first, then news. Every YouTube video gets an ID: S01, S02 … | Every source has a date (a date only inside the link does not count); a table or a list are both fine. Delete any source you don't trust. The S-IDs never change after this. |
 | **2 Fact Ledger** | Table: ID, claim, link, date, VERIFIED / ATTRIBUTED / EXCLUDED, footage, soundbite | VERIFIED = official source or two separate outlets. One outlet only = ATTRIBUTED. Footage links are YouTube only. |
 | **3 Name Register** | Spellings, roles, name-card wording, the **Project setup** block | Project setup is exactly: `## Project setup`, then `- Case:`, `- Victim:`, `- Suspect:`, `- Avoid tags:`. Plain names: no ages, no brackets. |
 | **4 Footage & Soundbite Map** | Footage map, soundbite sheet, Re-cut candidates RC-01, RC-02 … | **The share sum below.** Words in the sheet are the real spoken words (or VERIFY), never a number. No two clip windows overlap. |
 | **5 Outline** | Hook, warning, subscribe, chapters; every ledger ID in one chapter; every RC placed | RC-01 is the cold open in the HOOK (within ~15–20 s), then the narrator, then warning + subscribe. Never a subscribe line straight after a clip. Runtime: words ÷ 145 + clip time = your length. |
-| **6 Chapters** | One chapter at a time (paste **Prompt B** for each) | Word count within +5% of the chapter's budget. The footer says "repeated soundbite words: none" and "untraceable sentences: none". |
+| **6 Chapters** | One chapter at a time (paste **Prompt B** for each) | Word count no more than 5% over the chapter's budget; under budget is fine, never pad. The footer says "repeated soundbite words: none" and "untraceable sentences: none". |
 | **7 Full audit** | Paste **Prompt C** | The split is still close to gate 4 (sum below). Fix only what the audit found. |
 | **8 Lock** | The locked package files | Nothing changed since gate 7. `recut_plan.md` has the real words in Words, not counts. |
 
@@ -121,7 +133,8 @@ Only words change here: names, spellings, figures. Never timing.
 - the locked package from gate 8: `script_v1_1.md`, `soundbite_sheet.md`, `footage_map.md`,
   `recut_plan.md`, `readaloud_and_setup.md` (this case's own files);
 - `editing-guide-example.md` (layout only);
-- `3 Editor Add-on for Casefile Studio` (how the editor reads a guide).
+- `3_Editor_Add-on_for_Casefile_Studio.md` (how the editor reads a guide). Attach it to the
+  REVIEWER chat too, before GV1.
 
 Do **not** attach another case's `recut_plan.md` or `recut_list.md` (for example Maurco's):
 the chat may copy its clips and times.
@@ -160,7 +173,7 @@ Put `recut_list.md` next to your locked `recut_plan.md`:
 6. **Review & export** → Advanced → **Producer sign-off** → **Make final video**.
 7. Judge the **downloaded** file, not the player inside the app.
 
-Since v0.4.87 you no longer set the first placement to 0:00 (the Add-on's "step 8"): the app
+Since v0.4.87 you no longer set the first placement to 0:00 (step 8 of the old v0.4.18 Add-on): the app
 covers the moment before the first word itself. Doing it anyway does no harm.
 
 **Things that undo a step:** any upload, Reshuffle or guide load after the sign-off needs a

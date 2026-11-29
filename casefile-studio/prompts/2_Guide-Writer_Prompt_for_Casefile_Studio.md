@@ -6,7 +6,7 @@
 
 1. The locked package from the Script Workflow: `script_v1_1.md`, `soundbite_sheet.md`, `footage_map.md`, `recut_plan.md`, `readaloud_and_setup.md` (holds the Project setup block).
 2. The timings of the narration you recorded: the **SRT** and the **JSON** (from CapCut, or from Casefile's 05 Voice).
-3. One format template: `casefile-studio/examples/base-fill/editing-guide-example.md` (structure only), and `3 Editor Add-on for Casefile Studio` (parser rules).
+3. One format template: `casefile-studio/examples/base-fill/editing-guide-example.md` (structure only), and `3_Editor_Add-on_for_Casefile_Studio.md` (how the editor reads a guide).
 
 If you recorded `script_v1_0_narration.txt` instead (no clips), attach `script_v1_0.md` and say so; the writer then makes no `recut_list.md`.
 

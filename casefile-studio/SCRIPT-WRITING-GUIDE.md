@@ -1340,6 +1340,15 @@ ENGINE RULES (CASEFILE Studio)
 - After the script, list each GRAPHIC BEAT: chapter, kind, the exact sentence(s), and the ledger IDs.
 ```
 
+**With the Casefile workflow prompts (v0.4.88).** Give the script chat only this block and the
+true-crime line of 9.2, not the whole guide. Where the two disagree, the workflow prompt wins:
+
+- The word target is Prompt B's chapter budget: no more than 5% over, under is fine, never pad. Leave
+  `<N>` out of the block.
+- `[RC]` slots and their placeholders stay exactly as Prompt B asks; they are not narration words.
+- The VISUAL NOTES and GRAPHIC BEAT lists go after the audit footer. They are not part of the script
+  for the editor, which holds the narration only under `## HOOK` and `## CHAPTER N` headings.
+
 ### 9.2 Per-niche lists for `<list>`
 
 * True crime: timeline, findings, contradiction, legal, digital, turning, dossier, transcript, messages,

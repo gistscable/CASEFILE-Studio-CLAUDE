@@ -1813,3 +1813,14 @@ The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soun
 - **Tests:** `tests/test_casedesk_v087.py` (synthetic files in the real layouts).
 - **Version:** 0.4.87.
 - **Status:** PR open; waiting for the user's approval.
+
+## v0.4.88 — Exact decimal Preview times, list-style source packs, the Editor Add-on in prompts/
+- **Decimal Preview times (guide_rules.py `RANGE`):** `episode.parse_guide` already read `~1:24.75–1:30.50` as 84.75–90.50 s, but `guide_rules.complete_reference_rules` re-read each linked Preview with its own whole-second pattern, found no range, and replaced the window with none. `RANGE` now takes `[.,]\d+` on both ends. Times are kept to the millisecond, never rounded (the producer's rule for SRT, JSON and Preview alike). Kit `decimal_case` (108 of 111 windows rewritten with decimals): every window read exactly, final render complete.
+- **Gate 1 (casedesk.py `list_sources` + `check_g1`):** a source pack may be numbered or bulleted items (details indented under them, or a bold name with a `Link:` line). Counted with table rows; each kept item needs a date outside its link (`/2024/04/19/` in a URL does not date it) and a confidence note; items under an "Excluded" heading need neither. Links with no table rows and no items: a warning.
+- **Chapter limit wording:** one wording everywhere: "no more than 5% over the budget; under budget is fine, never pad" (prompts 0/1 and their split files via `prompts/extract.py`, WORKFLOW-MAP, CASE-DESK.md, the G6 fail message).
+- **Two chats header (CaseDesk.jsx, CASE-DESK.md):** also names the CAPTIONS and GUIDE chats.
+- **Docs:** new `prompts/3_Editor_Add-on_for_Casefile_Studio.md` (rewrite of the producer's v0.4.18 Add-on; version stamped inside, not in the name): decimals allowed in Preview, no step 8 (lead-in handled since v0.4.87), `-bf 0` not needed (kit: 1- and 2-frame lead-ins render complete), kit `setup.sh` pointed at this repo with `CASEFILE_REPO`/`CASEFILE_SUBDIR`, results re-checked on v0.4.88. Note under SCRIPT-WRITING-GUIDE §9.1 (use only 9.1 + the true-crime line with the workflow prompts; Prompt B's budget wins). Gate Reviewer facts → v0.4.88 (Preview/lead-in line, G1 lists). WORKFLOW-MAP lists every file by exact name, the guide included.
+- **Zip:** `prompts/build_zip.py` builds `downloads/casefile-workflow-prompts.zip` deterministically from its sources; `tests/test_v088.py` fails while the zip and a source differ (run `python prompts/build_zip.py`).
+- **Tests:** `tests/test_v088.py`.
+- **Version:** 0.4.88.
+- **Status:** PR open; waiting for the user's approval.

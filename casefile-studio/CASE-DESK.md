@@ -28,8 +28,9 @@ you type one.
 
 ## Two chats, and which text goes where
 
-You keep two chats open: a **WRITER** chat (researches and writes) and a **REVIEWER** chat
-(checks the writer's work). Every copy button names the chat its text goes into.
+Two chats for the script: a **WRITER** chat (researches and writes) and a **REVIEWER** chat
+(checks the writer's work). The captions and guide steps further down use their own chats,
+**CAPTIONS** and **GUIDE**. Every copy button names the chat its text goes into.
 
 Each gate is five numbered steps:
 
@@ -61,7 +62,7 @@ added to the gate 2 and gate 4 prompts for the WRITER chat automatically.
 | 3 Name Register | register table found; Project setup block in the exact format the editor reads (plain bullets, plain names, no ages or brackets); minors and witnesses mentioned |
 | 4 Footage Map | every beat marked green/yellow/red; every gap has a V, S or C bucket; YouTube-only links; every usable ledger ID mapped once; seconds needing base pictures and the smallest pool per bucket; **the soundbite share the Re-cut candidates reach** against your share; one insert every 20 to 60 seconds; overlapping windows; Words must be the clip's own words, never a count |
 | 5 Outline | every ledger ID in exactly one chapter; no EXCLUDED rows; word budget and runtime against your target; hook, warning, subscribe; re-hooks; RC-01 as the cold open in the hook, never a subscribe line straight against a clip |
-| 6 Chapters | word count against budget (+5% limit; under budget is accepted, never padded); audit footer present; IDs belong to that chapter; "Untraceable sentences: none"; spellings the register rules out; guilt words; six-word runs repeated from earlier chapters |
+| 6 Chapters | word count no more than 5% over the budget (under budget is fine, never padded); audit footer present; IDs belong to that chapter; "Untraceable sentences: none"; spellings the register rules out; guilt words; six-word runs repeated from earlier chapters |
 | 7 Full audit | word count and runtime; the finished runtime and clip/narration split, against gate 4; approved chapters that changed; repeated eight-word runs; narration that repeats a clip's own words; register spellings; read-aloud list; an as-of date |
 | 8 Lock | all of gate 7, plus the narration is word for word the audited script; the recut_plan.md table (clips, windows, the clip's words) against the gate 4 sheet |
 
