@@ -14,6 +14,7 @@ import ai, renderer, editorial, production, episode, fetcher, casedesk, captionf
 import motion as motiongfx
 import sfxlib
 import presets as presetlib
+import favourites as favlib
 import niches
 import thumbnails
 import sportsedit
@@ -40,7 +41,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.88", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.89", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -1414,6 +1415,26 @@ def presets_delete(pid: str):
     except KeyError:
         raise HTTPException(404, "That preset is gone.")
     return {"ok": True}
+
+
+# v0.4.89 your favourites (transitions, filters, effects, stickers, caption styles, music, sound effects):
+# one list for the whole app, so a star given in one project is there in every project.
+class FavouriteIn(BaseModel):
+    id: str = Field(max_length=200)
+    on: bool = True
+
+
+@app.get("/api/favourites")
+def favourites_list():
+    return {"favourites": favlib.load()}
+
+
+@app.put("/api/favourites/{kind}")
+def favourites_set(kind: str, body: FavouriteIn):
+    try:
+        return {"favourites": favlib.set_favourite(kind, body.id, body.on)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/sound/catalog")

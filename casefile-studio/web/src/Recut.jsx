@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import DownloadRows, { useFetchJob } from "./DownloadRows.jsx";
+import { SpeedVideo } from "./SpeedVideo.jsx";
 import { splitWho } from "./effects.js";
 import { Scissors, Upload, Download, CheckCircle2, AlertTriangle, Info, ExternalLink, Plus, Trash2 } from "lucide-react";
 
@@ -125,7 +126,7 @@ function ClipPreview({ src, n, start, end }) {
         </button>
       ) : (
         <>
-          <video
+          <SpeedVideo
             ref={ref}
             controls
             autoPlay
@@ -556,7 +557,7 @@ export default function Recut({ project, api, locked, onProject, onError, onNoti
             <p>
               <CheckCircle2 size={13} /> Re-cut made {new Date(r.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · {show(Math.round(r.duration))} · {r.inserts.length} clip{r.inserts.length === 1 ? "" : "s"} · {(r.size / 1048576).toFixed(0)} MB
             </p>
-            <video controls preload="none" src={r.url} />
+            <SpeedVideo controls preload="none" src={r.url} />
             {r.checks?.length > 0 && (
               <div className="rc-proof">
                 <span className="rc-note">

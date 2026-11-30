@@ -4,6 +4,7 @@ import { usePresets, savePreset } from "./presets.js";
 import { SavePresetForm, PresetRow } from "./PresetUI.jsx";
 import { useNiches } from "./NichePicker.jsx";
 import { nicheCaptions } from "./nicheKit.js";
+import { useFavourites, favouritesFirst, FavCell } from "./favourites.jsx";
 
 // v0.4.25 Captions tab in the Edit inspector: a gallery of looks, then size,
 // font, colours, outline, box, shadow, position, words per caption, case and
@@ -101,7 +102,9 @@ export default function CaptionStyles({ value, enabled, onChange, onToggle, disa
   const niches = useNiches();
   const mine = niches.niches.find((n) => n.key === (niche || niches.default));
   // v0.4.85 all of the niche's presets come first (its default leads), then the general ones, then other niches'
-  const ordered = mine ? nicheCaptions(PRESETS, mine) : PRESETS;
+  // v0.4.89 then your starred styles go before everything
+  const fav = useFavourites("caption");
+  const ordered = favouritesFirst(mine ? nicheCaptions(PRESETS, mine) : PRESETS, (p) => p.id, fav);
   const isMine = (id) => !!mine && (mine.captions || [mine.caption]).includes(id);
   const s = normaliseStyle(value);
   const set = (patch) => onChange(normaliseStyle({ ...s, ...patch }));
@@ -121,8 +124,10 @@ export default function CaptionStyles({ value, enabled, onChange, onToggle, disa
       </div>
       <div className="cs-presets">
         {ordered.map((p) => (
-          <PresetCard key={p.id} preset={p} selected={s.preset === p.id} disabled={disabled} onPick={(id) => onChange(applyPreset(s, id))}
+          <FavCell key={p.id} fav={fav} id={p.id} label={`the ${p.label} caption style`} corner="right">
+          <PresetCard preset={p} selected={s.preset === p.id} disabled={disabled} onPick={(id) => onChange(applyPreset(s, id))}
             suggested={isMine(p.id) ? mine.label : ""} />
+          </FavCell>
         ))}
       </div>
       <MyCaptionStyles s={s} disabled={disabled} onChange={onChange} />
