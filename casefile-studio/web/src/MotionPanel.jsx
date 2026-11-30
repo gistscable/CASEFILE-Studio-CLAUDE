@@ -1,6 +1,6 @@
 import React from "react";
 import { Plus, Trash2, Check, RotateCcw, Play, Sparkles, X, Shuffle, Film, Trophy } from "lucide-react";
-import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES } from "./motion.js";
+import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry } from "./motion.js";
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
 import { useNiches, nicheOf } from "./NichePicker.jsx";
@@ -548,7 +548,7 @@ function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
   );
 }
 
-export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false }) {
+export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false }) {
   const m = normaliseMotion(project.motion);
   const sel = m.items.find((x) => x.id === selectedId);
   const catalog = useCatalog();
@@ -617,9 +617,59 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
   const nowIndex = Math.max(0, sentences.findIndex((s) => s.end > time));
   const shown = sentences.slice(Math.max(0, nowIndex - 3), nowIndex + 12);
 
+  // v0.4.90 the type you pick plays on the screen before you add it: your chosen passage, else the passage of your
+  // narration nearest the playhead it can be made from, else a labelled made-up example (motiontry.py)
+  const tryBody = pick && onTry ? tryRequest(pick, coll?.key, sentences, pick.near ?? time) : null;
+  const tryKey = tryBody ? JSON.stringify(tryBody) : "";
+  const [tried, setTried] = React.useState(null); // {key, loading, res, error}
+  const tryCache = React.useRef(new Map());
+  const showing = React.useRef(false);
+  const show = React.useCallback((v) => {
+    showing.current = !!v;
+    onPreview?.(v);
+  }, [onPreview]);
+  React.useEffect(() => {
+    if (!tryKey) {
+      setTried(null);
+      if (showing.current) show(null);
+      return undefined;
+    }
+    let live = true;
+    const done = (res, error) => {
+      if (!live) return;
+      setTried({ key: tryKey, loading: false, res, error });
+      show(res ? { item: res.item, origin: res.origin } : null);
+    };
+    const hit = tryCache.current.get(tryKey);
+    if (hit) {
+      done(hit.res, hit.error);
+      return () => { live = false; };
+    }
+    setTried({ key: tryKey, loading: true, res: null, error: "" });
+    const timer = setTimeout(() => {
+      onTry(JSON.parse(tryKey))
+        .then((res) => { tryCache.current.set(tryKey, { res }); done(res, ""); })
+        .catch((e) => { const error = e.message || String(e); tryCache.current.set(tryKey, { error }); done(null, error); });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [tryKey, scenesKey]);
+  React.useEffect(() => { tryCache.current.clear(); }, [scenesKey, project.motion?.look ? JSON.stringify(project.motion.look) : ""]);
+  React.useEffect(() => () => { if (showing.current) onPreview?.(null); }, []); // the panel closes: your edit is back
+  const tryRes = tried && tried.key === tryKey && !tried.loading ? tried.res : null;
+  const addBody = addFromTry(tryRes, coll?.key);
+
   const create = () =>
     run("draft", async () => {
-      const a = sentences[Math.min(pick.from, pick.to)], b = sentences[Math.max(pick.from, pick.to)];
+      if (addBody) { // exactly what the screen shows
+        const item = await onDraft(addBody);
+        setItems([...m.items, item]);
+        onSelect(item.id);
+        setPick(null);
+        onSeek(item.start);
+        return;
+      }
+      const lo = Math.min(pick.from, pick.to ?? pick.from), hi = Math.max(pick.from, pick.to ?? pick.from); // v0.4.90 one sentence: just it
+      const a = sentences[lo], b = sentences[hi];
       const item = pick.template === "cinematic"
         ? await onDraft({ template: "cinematic", collection: coll?.key, category: pick.category || "auto", start: a.start, end: b.end })
         : pick.template === "sports"
@@ -675,7 +725,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         <button className="btn" disabled={disabled || !!busy} onClick={() => run("suggest", onSuggest)}>
           <Sparkles size={12} /> {busy === "suggest" ? "Reading the narration…" : "Suggest from the narration"}
         </button>
-        <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "findings", from: null, to: null })}>
+        <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "findings", from: null, to: null, near: time })}>
           <Plus size={12} /> New from a passage
         </button>
       </div>
@@ -691,7 +741,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key }))}>
           <Film size={12} /> {busy === "cine" ? "Reading the story…" : "Suggest cinematic graphics"}
         </button>
-        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null })}>
+        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
           <Plus size={12} /> Cinematic from a passage
         </button>
       </div>
@@ -710,7 +760,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
           <button className="btn" disabled={disabled || !!busy} onClick={() => run("sports", () => onSuggest({ engine: "sports" }))}>
             <Trophy size={12} /> {busy === "sports" ? "Reading the narration…" : "Suggest sports graphics"}
           </button>
-          <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "sports", family: "auto", from: null, to: null })}>
+          <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "sports", family: "auto", from: null, to: null, near: time })}>
             <Plus size={12} /> Sports graphic from a passage
           </button>
         </div>
@@ -719,17 +769,44 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
 
       {pick && (
         <div className="mg-pick">
-          <Choice label="Template" value={pick.template} options={[...MG.templates.map((t) => [t.id, t.label]), ...(coll ? [["cinematic", "Cinematic (story-aware)"]] : []), ...(sports ? [["sports", "Sports (editorial)"]] : [])]} disabled={disabled}
-            onChange={(v) => setPick({ ...pick, template: v, category: "auto", family: "auto" })} />
-          {pick.template === "sports" && (
-            <Choice label="Kind" value={pick.family || "auto"} options={[["auto", "Automatic (what the passage supports)"], ...SPORTS_FAMILIES]} disabled={disabled}
-              onChange={(v) => setPick({ ...pick, family: v })} />
+          <Choice label="Kind of graphic" value={pick.template === "cinematic" || pick.template === "sports" ? pick.template : "classic"}
+            options={[["classic", "Motion graphics"], ...(coll ? [["cinematic", "Cinematic (story-aware)"]] : []), ...(sports ? [["sports", "Sports (editorial)"]] : [])]} disabled={disabled}
+            onChange={(v) => setPick({ ...pick, template: v === "classic" ? "findings" : v, category: "auto", family: "auto" })} />
+          {/* v0.4.90 click a type: it plays on the screen (nothing is added until you press the button below) */}
+          <div className="mg-types" role="group" aria-label="Type of graphic">
+            {(pick.template === "cinematic" && coll
+              ? [["auto", "Automatic", "The best one the passage supports"], ...coll.categories.map((k) => [k.key, k.label, k.about])]
+              : pick.template === "sports"
+                ? [["auto", "Automatic", "The strongest one the passage supports"], ...SPORTS_FAMILIES.map(([k, t]) => [k, t, ""])]
+                : MG.templates.map((t) => [t.id, t.label, ""])
+            ).map(([k, label, about]) => {
+              const on = pick.template === "cinematic" ? (pick.category || "auto") === k : pick.template === "sports" ? (pick.family || "auto") === k : pick.template === k;
+              return (
+                <button key={k} className={`mg-type ${on ? "on" : ""}`} title={about || label} aria-pressed={on} disabled={disabled}
+                  onClick={() => setPick(pick.template === "cinematic" ? { ...pick, category: k } : pick.template === "sports" ? { ...pick, family: k } : { ...pick, template: k })}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {onTry && (
+            <div className={`mg-try ${tryRes?.origin === "example" ? "example" : ""} ${tried?.error && tried.key === tryKey ? "error" : ""}`} aria-live="polite">
+              {(!tried || tried.key !== tryKey || tried.loading) && <p className="micro-note">Preparing the preview…</p>}
+              {tried && tried.key === tryKey && tried.error && <p className="micro-note mg-error">{tried.error}</p>}
+              {tryRes && (
+                <p className="micro-note">
+                  <b>{tryShown ? "On the screen: " : "Ready: "}</b>
+                  {tryRes.origin === "example"
+                    ? <>an example of {tryRes.label.toLowerCase()} with made-up words. Your narration has no passage for it{pick.from !== null ? " here" : " yet"}, so it can't be added.{tryRes.about ? ` It needs: ${tryRes.about}` : ""}</>
+                    : tryRes.origin === "chosen"
+                      ? <>the passage you chose ({clock(tryRes.passage.start)}).</>
+                      : <>from your narration at {clock(tryRes.passage.start)}, the nearest passage it fits. Click sentences below to use another.</>}
+                  {!tryShown && !playing && <> <button className="text-link" onClick={() => show({ item: tryRes.item, origin: tryRes.origin })}>Show it again</button></>}
+                </p>
+              )}
+            </div>
           )}
-          {pick.template === "cinematic" && coll && (
-            <Choice label="Category" value={pick.category || "auto"} options={[["auto", "Automatic (what the passage supports)"], ...coll.categories.map((k) => [k.key, k.label])]} disabled={disabled}
-              onChange={(v) => setPick({ ...pick, category: v })} />
-          )}
-          <p className="micro-note">Click the first and the last sentence of the passage{narration && !narration.exact ? " (times from the captions)" : ""}.</p>
+          <p className="micro-note">{onTry ? "To use a passage of your own, click its first and last sentence" : "Click the first and the last sentence of the passage"}{narration && !narration.exact ? " (times from the captions)" : ""}.</p>
           <div className="mg-sentences">
             {!narration && <p className="micro-note">Reading the narration…</p>}
             {narration && !sentences.length && <p className="micro-note">This project has no narration yet.</p>}
@@ -746,8 +823,9 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
             })}
           </div>
           <div className="st-actions">
-            <button className="btn primary" disabled={disabled || pick.from === null || !!busy} onClick={create}>
-              {busy === "draft" ? "Making…" : pick.template === "cinematic" ? "Make cinematic graphic" : pick.template === "sports" ? "Make sports graphic" : `Make ${TEMPLATES[pick.template].label.toLowerCase()}`}
+            <button className="btn primary" disabled={disabled || (pick.from === null && !addBody) || !!busy} onClick={create}
+              title={addBody ? "Adds the graphic on the screen to your timeline (as a draft)" : undefined}>
+              {busy === "draft" ? "Making…" : addBody ? "Add this graphic" : pick.template === "cinematic" ? "Make cinematic graphic" : pick.template === "sports" ? "Make sports graphic" : `Make ${TEMPLATES[pick.template].label.toLowerCase()}`}
             </button>
             <button className="text-link" onClick={() => setPick(null)}>Cancel</button>
           </div>

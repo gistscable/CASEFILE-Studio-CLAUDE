@@ -2114,3 +2114,23 @@
 .fav-cell > .fav-star:hover { background: rgba(14, 15, 17, 0.9); color: var(--gold-hover, #e1c18e); }
 @media (hover: none) { .fav-cell > .fav-star { opacity: 0.8; } }
 .mlib-act .fav-star, .sfx-lib-row .fav-star { margin-right: 2px; }
+
+/* ------------------------------------------------------------------
+   v0.4.90 Try a graphic type before adding it: click a type, it plays on the screen
+   ------------------------------------------------------------------ */
+.mg-types { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.mg-type {
+  font-size: 11px; line-height: 1.25; color: #c9ced6; background: #1f232a;
+  border: 1px solid #2f353e; border-radius: 12px; padding: 3px 9px; cursor: pointer;
+}
+.mg-type:hover:not(:disabled) { border-color: #5b6270; color: #fff; }
+.mg-type.on { border-color: #8a6fd8; background: #2a2540; color: #fff; }
+.mg-type:disabled { opacity: 0.5; cursor: default; }
+.mg-try { margin: 4px 0 6px; padding: 5px 7px; border-left: 2px solid #8a6fd8; background: #1b1e24; border-radius: 0 4px 4px 0; }
+.mg-try.example { border-left-color: #f2c14e; }
+.mg-try.error { border-left-color: #ef4565; }
+.mg-try .micro-note { margin: 0; }
+.mg-try b { color: #e6ecff; font-weight: 600; }
+.motion-try { z-index: 5; }
+.motion-draft-tag.try-tag { color: #cbbcff; }
+.motion-draft-tag.try-tag.example { color: #f2c14e; }

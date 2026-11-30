@@ -19,7 +19,7 @@ import StickerDialog, { StickerGallery } from "./StickerDialog.jsx";
 import { sortMedia } from "./mediaSort.js";
 import StickerPanel, { SavedStickers } from "./StickerPanel.jsx";
 import MotionPanel from "./MotionPanel.jsx";
-import MotionLayer from "./MotionLayer.jsx";
+import MotionLayer, { MotionTry } from "./MotionLayer.jsx";
 import { graphicAt, graphicsAt, normaliseMotion, titleHidden } from "./motion.js";
 import SoundPanel from "./SoundPanel.jsx";
 import { SfxPreview, SFX, schedule as sfxSchedule, normaliseSound, editItem as editSfx, decodeDuck } from "./sound.js";
@@ -34,7 +34,7 @@ import { buildIndex } from "./searchIndex.js";
 import { AUDIO_ROLES, audioLists, audioRoleOf, roleBlock } from "./audioRoles.js";
 import { normaliseStickers, newSticker, normaliseStickerKeys, stickerAt, stickerLabel, CATALOG as CATALOG_ST } from "./stickers.js";
 import { ctaEvents as findCtaEvents, ctaSpots as findCtaSpots, ctaSpotAlpha, ctaReady, normaliseCta } from "./cta.js";
-import { normaliseWatermark, watermarkBox } from "./watermark.js";
+import { normaliseWatermark, watermarkBox, watermarkSpots } from "./watermark.js";
 import { LOOKS, TRANSITIONS, normaliseNameCards, effectiveLowerThirds, aspectOf, fitOf, FORMATS, FITS, lookOf, motionTransform, normaliseEffects, transitionId, transitionLength, transitionStyle, transitionUnder, lowerThirdAt, lowerThirdCss, letterboxBar } from "./effects.js";
 import { captionAt, captionCss, normaliseStyle, sceneCaptions, chunks as captionChunks, textUnit } from "./captionStyle.js";
 import {
@@ -470,6 +470,7 @@ function App() {
     [stickerPick, setStickerPick] = useState(null), // v0.4.72 the sticker waiting for you to click what it follows
     [motionId, setMotionId] = useState(null),
     [motionStatus, setMotionStatus] = useState(""),
+    [motionTry, setMotionTry] = useState(null), // v0.4.90 {item, origin}: the type you are trying, on the screen
     [soundId, setSoundId] = useState(null), // v0.4.56 the selected sound effect
     [sfxPin, setSfxPin] = useState(null), // v0.4.60 where a sound picked in the library goes (double-click on the Sound FX lane)
     [soundIds, setSoundIds] = useState([]), // v0.4.57 every sound the current edit applies to (a whole graphic)
@@ -481,6 +482,11 @@ function App() {
     [sfxDuck, setSfxDuck] = useState("none"), // v0.4.57: "none" | "working" | "ready" (the preview ducks like the export)
     [stickerDialog, setStickerDialog] = useState(false),
     [cropId, setCropId] = useState(null);
+  // v0.4.90 a type you are trying shows instead of your graphics while you are paused (play: your edit is back)
+  const tryOn = !!motionTry && !playing;
+  useEffect(() => {
+    if (playing && motionTry) setMotionTry(null);
+  }, [playing]);
   const [selectedTrack, setSelectedTrack] = useState(null),
     [mediaId, setMediaId] = useState(null),
     [frameSize, setFrameSize] = useState({ width: 640, height: 360 }),
@@ -2342,6 +2348,9 @@ function App() {
               onPlayFrom={(t) => { setTime(Math.max(0, Math.min(duration, t))); setPlaying(true); }}
               previewStatus={motionStatus}
               disabled={locked}
+              onTry={(body) => api(`/api/projects/${project.id}/motion/try`, "POST", body)}
+              onPreview={setMotionTry}
+              tryShown={tryOn}
             />
     );
   }
@@ -4269,6 +4278,9 @@ function App() {
                   {(() => {
                     // v0.4.52 a motion graphic: the one you are editing, else the approved ones
                     // (v0.4.62 stacked as the export stacks them: a cinematic graphic fades in over the one before)
+                    if (tryOn) {
+                      return <MotionTry projectId={project.id} item={motionTry.item} origin={motionTry.origin} look={project.motion?.look} width={frameSize.width} height={frameSize.height} />;
+                    }
                     const gs = graphicsAt(project.motion, time, motionEditing ? motionId : null);
                     return gs.map((g, k) => (
                       <div key={g.item.id} className={`motion-wrap ${g.exported ? "" : "draft"}`}>
@@ -4283,10 +4295,13 @@ function App() {
                     const wm = normaliseWatermark(project.watermark);
                     const logo = wm.enabled && assets.find((x) => x.id === wm.asset_id && x.kind === "image");
                     if (!logo) return null;
-                    const b = watermarkBox(frameSize.width, frameSize.height, logo.width || 1, logo.height || 1, wm.position, wm.size);
-                    return <img className="film-watermark" alt="" src={logo.url} style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: wm.opacity }} />;
+                    // v0.4.90 in every spot you picked (the centre with its own size and opacity)
+                    return watermarkSpots(wm).map((sp) => {
+                      const b = watermarkBox(frameSize.width, frameSize.height, logo.width || 1, logo.height || 1, sp.position, sp.size);
+                      return <img key={sp.position} className="film-watermark" alt="" src={logo.url} style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: sp.opacity }} />;
+                    });
                   })()}
-                  {project.captions && activeScene && !(graphicAt(project.motion, time, motionEditing ? motionId : null)?.item.hide_captions) && (() => {
+                  {project.captions && activeScene && !(tryOn ? motionTry.item.hide_captions !== false : graphicAt(project.motion, time, motionEditing ? motionId : null)?.item.hide_captions) && (() => {
                     const cap = captionAt(activeScene, time - (offsets[activeIndex] || 0), project.caption_style, clean);
                     if (!cap) return null;
                     const css = captionCss(project.caption_style, frameSize.width, frameSize.height);

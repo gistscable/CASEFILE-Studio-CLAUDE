@@ -6,7 +6,7 @@ from typing import Literal
 from urllib.parse import urlparse
 import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
@@ -41,7 +41,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.89", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.90", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -1274,6 +1274,33 @@ async def motion_draft(id: str, request: Request):
         others = motiongfx.normalise(p.get("motion"))["items"]
         item = motiongfx.vary_layout(item, others, motiongfx._is_tall(p))
     return {"item": item}
+
+
+@app.post("/api/projects/{id}/motion/try")
+async def motion_try(id: str, request: Request):
+    """v0.4.90 A type of graphic to preview before adding it (nothing is saved): the passage you chose, else the
+    passage of your narration nearest the playhead (`near`) it can be made from, else a labelled made-up example."""
+    import motiontry
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    p = project_or_404(id)
+    template = body.get("template")
+    if template == "sports" and not sportsedit.eligible(p):
+        raise HTTPException(422, "Sports graphics are for football, boxing & MMA and wrestling projects.")
+    try:
+        start = float(body["start"]) if body.get("start") is not None else None
+        end = float(body["end"]) if body.get("end") is not None else None
+        near = float(body.get("near") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Choose a passage of the narration.")
+    try:
+        return motiontry.sample(p, str(template or ""), body.get("collection") or niches.collection(p),
+                                str(body.get("category") or "auto"), str(body.get("family") or "auto"), start, end, near)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 @app.post("/api/projects/{id}/motion/suggest")
@@ -4576,4 +4603,12 @@ app.mount("/exports", StaticFiles(directory=DATA / "exports"), name="exports")
 def index(path: str):
     if path.startswith("api/"):
         raise HTTPException(404, "API endpoint not found.")
-    return FileResponse(ROOT / "web/index.html")
+    # v0.4.90 the app file's address carries a stamp of the build, so a browser never keeps an old copy after an
+    # update that keeps the same version number (the page itself is never cached)
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    stamps = {}
+    for name in ("app.js", "app.css"):
+        f = ROOT / "web/assets" / name
+        stamps[name] = int(f.stat().st_mtime) if f.exists() else 0
+    html = re.sub(r'/assets/(app\.(?:js|css))\?v=([^"]+)"', lambda m: f'/assets/{m.group(1)}?v={m.group(2)}.{stamps[m.group(1)]}"', html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
