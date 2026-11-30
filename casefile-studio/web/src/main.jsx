@@ -34,7 +34,7 @@ import { buildIndex } from "./searchIndex.js";
 import { AUDIO_ROLES, audioLists, audioRoleOf, roleBlock } from "./audioRoles.js";
 import { normaliseStickers, newSticker, normaliseStickerKeys, stickerAt, stickerLabel, CATALOG as CATALOG_ST } from "./stickers.js";
 import { ctaEvents as findCtaEvents, ctaSpots as findCtaSpots, ctaSpotAlpha, ctaReady, normaliseCta } from "./cta.js";
-import { normaliseWatermark, watermarkBox } from "./watermark.js";
+import { normaliseWatermark, watermarkBox, watermarkSpots } from "./watermark.js";
 import { LOOKS, TRANSITIONS, normaliseNameCards, effectiveLowerThirds, aspectOf, fitOf, FORMATS, FITS, lookOf, motionTransform, normaliseEffects, transitionId, transitionLength, transitionStyle, transitionUnder, lowerThirdAt, lowerThirdCss, letterboxBar } from "./effects.js";
 import { captionAt, captionCss, normaliseStyle, sceneCaptions, chunks as captionChunks, textUnit } from "./captionStyle.js";
 import {
@@ -4295,8 +4295,11 @@ function App() {
                     const wm = normaliseWatermark(project.watermark);
                     const logo = wm.enabled && assets.find((x) => x.id === wm.asset_id && x.kind === "image");
                     if (!logo) return null;
-                    const b = watermarkBox(frameSize.width, frameSize.height, logo.width || 1, logo.height || 1, wm.position, wm.size);
-                    return <img className="film-watermark" alt="" src={logo.url} style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: wm.opacity }} />;
+                    // v0.4.90 in every spot you picked (the centre with its own size and opacity)
+                    return watermarkSpots(wm).map((sp) => {
+                      const b = watermarkBox(frameSize.width, frameSize.height, logo.width || 1, logo.height || 1, sp.position, sp.size);
+                      return <img key={sp.position} className="film-watermark" alt="" src={logo.url} style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: sp.opacity }} />;
+                    });
                   })()}
                   {project.captions && activeScene && !(tryOn ? motionTry.item.hide_captions !== false : graphicAt(project.motion, time, motionEditing ? motionId : null)?.item.hide_captions) && (() => {
                     const cap = captionAt(activeScene, time - (offsets[activeIndex] || 0), project.caption_style, clean);

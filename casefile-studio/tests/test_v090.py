@@ -176,3 +176,70 @@ def test_version_is_0_4_90():
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert re.search(rf"\(v{re.escape(v)}\)", (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text())
+
+
+# ------------------------------------------------------------------ v0.4.90 the logo in several places, a bigger centre
+
+import shutil  # noqa: E402
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+
+import renderer  # noqa: E402
+import storage  # noqa: E402
+import watermark  # noqa: E402
+
+
+def test_watermark_spots_and_the_bigger_centre():
+    old = watermark.normalise({"enabled": True, "position": "top-left", "size": 0.2})
+    assert old["positions"] == ["top-left"] and watermark.spots(old) == [("top-left", 0.2, 0.85)]  # an older project
+    w = watermark.normalise({"positions": ["center", "bottom-right", "x", "center", "top-left"], "size": 0.9,
+                             "center_size": 3, "center_opacity": 0.01, "opacity": 0.7})
+    assert w["positions"] == ["top-left", "center", "bottom-right"] and w["position"] == "top-left"
+    assert (w["size"], w["center_size"], w["center_opacity"]) == (0.4, 0.9, 0.1)  # the centre goes far bigger
+    assert watermark.spots(w) == [("top-left", 0.4, 0.7), ("center", 0.9, 0.1), ("bottom-right", 0.4, 0.7)]
+    assert watermark.normalise({"positions": []})["positions"] == ["bottom-right"]
+    assert watermark.box(1920, 1080, 500, 500, "center", 0.9)[2] == 972
+
+
+def test_watermark_is_saved_with_its_spots(isolated):
+    client, root = isolated
+    pid = client.post("/api/projects", json={"title": "Logo"}).json()["id"]
+    p = client.patch(f"/api/projects/{pid}", json={"watermark": {"enabled": True, "positions": ["center", "top-right"],
+                                                                 "center_size": 0.6, "center_opacity": 0.3}}).json()
+    assert p["watermark"]["positions"] == ["top-right", "center"] and p["watermark"]["center_size"] == 0.6
+
+
+def test_export_has_the_logo_in_every_spot_and_the_centre_bigger(tmp_path):
+    folder = storage.ROOT / "qa" / ("wm90-" + tmp_path.name)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        Image.new("RGB", (640, 360), "#2050a0").save(folder / "bg.png")
+        logo = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(logo).ellipse((0, 0, 199, 199), fill=(255, 220, 0, 255))
+        logo.save(folder / "logo.png")
+        assets = [{"id": "bg", "kind": "image", "path": str(folder / "bg.png"), "name": "bg.png"},
+                  {"id": "lg", "kind": "image", "path": str(folder / "logo.png"), "name": "logo.png", "width": 200, "height": 200}]
+        scenes = [{"id": "a", "title": "", "narration": "", "duration": 1.5, "asset_id": "bg", "motion": "none", "show_title": False}]
+        p = {"id": "w", "title": "W", "look": "natural", "captions": False, "music_volume": 0, "assets": assets, "scenes": scenes,
+             "watermark": {"enabled": True, "asset_id": "lg", "positions": ["top-left", "center"], "size": 0.14, "opacity": 1,
+                           "center_size": 0.6, "center_opacity": 1}}
+        out = tmp_path / "o.mp4"
+        renderer.render(p, {"resolution": "480p", "draft": False, "captions": False}, out, lambda *a: None, lambda: False)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", "0.5", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    f = np.frombuffer(raw, dtype=np.uint8).reshape(480, 854, 3).astype(int)
+    yellow = lambda px: px[0] > 200 and px[1] > 180 and px[2] < 90  # noqa: E731
+    x, y, w, h = watermark.box(854, 480, 200, 200, "top-left", 0.14)
+    assert yellow(f[y + h // 2, x + w // 2])
+    cx, cy, cw, ch = watermark.box(854, 480, 200, 200, "center", 0.6)
+    assert cw > 4 * w and yellow(f[cy + ch // 2, cx + cw // 2]) and yellow(f[cy + ch // 2, cx + cw // 2 + cw // 3])
+    assert f[480 - 40, 854 - 40][2] > 120  # bottom right: not picked, the blue picture
+
+
+def test_the_built_app_has_the_multi_spot_logo():
+    js = (Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js").read_text()
+    for s in ("Centre logo size", "Corner & edge size", "Tap more spots to add them.", "center_opacity"):
+        assert s in js

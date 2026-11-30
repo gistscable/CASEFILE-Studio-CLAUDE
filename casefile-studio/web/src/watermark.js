@@ -15,7 +15,31 @@ export function normaliseWatermark(v) {
     position: W.positions.includes(o.position) ? o.position : W.defaults.position,
     size: n(o.size, W.limits.size, W.defaults.size),
     opacity: n(o.opacity, W.limits.opacity, W.defaults.opacity),
+    // v0.4.90 several spots at once (the nine spots' own order); the centre has its own size and opacity
+    ...spotsOf(o),
+    center_size: n(o.center_size, W.limits.center_size, W.defaults.center_size),
+    center_opacity: n(o.center_opacity, W.limits.center_opacity, W.defaults.center_opacity),
   };
+}
+
+function spotsOf(o) {
+  const one = W.positions.includes(o.position) ? o.position : W.defaults.position;
+  const picked = Array.isArray(o.positions) ? W.positions.filter((p) => o.positions.includes(p)) : [];
+  const positions = picked.length ? picked : [one];
+  return { positions, position: positions[0] };
+}
+
+// v0.4.90 [{position, size, opacity}] for every spot the logo is in (same as watermark.spots)
+export function watermarkSpots(wm) {
+  return wm.positions.map((p) => (p === "center" ? { position: p, size: wm.center_size, opacity: wm.center_opacity } : { position: p, size: wm.size, opacity: wm.opacity }));
+}
+
+// Tap a spot: add it, or take it away (one spot always stays)
+export function toggleSpot(positions, p) {
+  const has = positions.includes(p);
+  if (has && positions.length === 1) return positions;
+  const next = has ? positions.filter((x) => x !== p) : [...positions, p];
+  return W.positions.filter((x) => next.includes(x));
 }
 
 export function watermarkBox(fw, fh, iw, ih, position, size) {

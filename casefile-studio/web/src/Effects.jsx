@@ -6,7 +6,7 @@ import { PIC, fitOf, normaliseKeyframes, cameraAt, upsertKey, cropOf } from "./p
 import { KeyframeList } from "./KeyframeUI.jsx";
 import { usePresets, savePreset, moveOnto } from "./presets.js";
 import { SavePresetForm, PresetRow } from "./PresetUI.jsx";
-import { normaliseWatermark, watermarkBox, WM_POSITIONS, WM_DEFAULTS } from "./watermark.js";
+import { normaliseWatermark, watermarkBox, watermarkSpots, toggleSpot, WM_POSITIONS, WM_DEFAULTS } from "./watermark.js";
 import { useFavourites, favouritesFirst, FavCell } from "./favourites.jsx";
 
 // v0.4.26 Effects tab in the Edit inspector: the look of the whole video
@@ -341,8 +341,13 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
   const tall = project.aspect === "9:16";
   const fw = tall ? 90 : 160;
   const fh = tall ? 160 : 90;
-  const box = logo ? watermarkBox(fw, fh, logo.width || 1, logo.height || 1, wm.position, wm.size) : null;
-  const isDefault = wm.position === WM_DEFAULTS.position && wm.size === WM_DEFAULTS.size && wm.opacity === WM_DEFAULTS.opacity;
+  // v0.4.90 the logo in every spot you picked (tap a spot to add or remove it); the centre has its own size and opacity
+  const spots = watermarkSpots(wm);
+  const boxes = logo ? spots.map((sp) => ({ ...sp, ...watermarkBox(fw, fh, logo.width || 1, logo.height || 1, sp.position, sp.size) })) : [];
+  const hasCenter = wm.positions.includes("center");
+  const hasEdge = wm.positions.some((p) => p !== "center");
+  const isDefault = wm.positions.length === 1 && wm.position === WM_DEFAULTS.position && wm.size === WM_DEFAULTS.size && wm.opacity === WM_DEFAULTS.opacity;
+  const setSpots = (positions) => set({ positions, position: positions[0] });
   return (
     <>
       <div className="section-label">
@@ -383,26 +388,40 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
           <div className="fx-wm-row">
             <div className="fx-wm-grid" role="group" aria-label="Where the logo goes" style={{ width: fw, height: fh, backgroundImage: thumb ? `url("${thumb}")` : undefined }}>
               {WM_POSITIONS.map((pos) => (
-                <button key={pos} aria-label={WM_LABELS[pos]} title={WM_LABELS[pos]} aria-pressed={wm.position === pos} disabled={disabled} onClick={() => set({ position: pos })} />
+                <button key={pos} aria-label={WM_LABELS[pos]} title={wm.positions.includes(pos) ? `${WM_LABELS[pos]} · tap to remove` : `${WM_LABELS[pos]} · tap to add`}
+                  aria-pressed={wm.positions.includes(pos)} disabled={disabled} onClick={() => setSpots(toggleSpot(wm.positions, pos))} />
               ))}
-              {box && <img alt="" src={logo.url} style={{ left: box.x, top: box.y, width: box.w, height: box.h, opacity: wm.opacity }} />}
+              {boxes.map((b) => <img key={b.position} alt="" src={logo.url} style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: b.opacity }} />)}
             </div>
             <div className="fx-wm-where">
-              <b>{WM_LABELS[wm.position]}</b>
-              <small>Tap a spot on the frame.</small>
-              <button className="btn" disabled={disabled || isDefault} onClick={() => set({ position: WM_DEFAULTS.position, size: WM_DEFAULTS.size, opacity: WM_DEFAULTS.opacity })}>
+              <b>{wm.positions.length === 1 ? WM_LABELS[wm.position] : `${wm.positions.length} places`}</b>
+              <small>{wm.positions.length === 1 ? "Tap more spots to add them." : wm.positions.map((p) => WM_LABELS[p]).join(", ")}</small>
+              <button className="btn" disabled={disabled || isDefault} onClick={() => set({ positions: [WM_DEFAULTS.position], position: WM_DEFAULTS.position, size: WM_DEFAULTS.size, opacity: WM_DEFAULTS.opacity })}>
                 YouTube default
               </button>
             </div>
           </div>
-          <label className="cs-slider">
-            <span>
-              Logo size <b>{Math.round(wm.size * 1080)} px at 1080p</b>
-            </span>
-            <input type="range" aria-label="Logo size" min="5" max="40" value={Math.round(wm.size * 100)} disabled={disabled} onChange={(e) => set({ size: Number(e.target.value) / 100 })} />
-          </label>
-          <Pct label="Logo opacity" value={wm.opacity} disabled={disabled} onChange={(v) => set({ opacity: Math.max(0.2, v) })} />
+          {hasEdge && (<>
+            <label className="cs-slider">
+              <span>
+                {hasCenter ? "Corner & edge size" : "Logo size"} <b>{Math.round(wm.size * 1080)} px at 1080p</b>
+              </span>
+              <input type="range" aria-label="Logo size" min="5" max="40" value={Math.round(wm.size * 100)} disabled={disabled} onChange={(e) => set({ size: Number(e.target.value) / 100 })} />
+            </label>
+            <Pct label={hasCenter ? "Corner & edge opacity" : "Logo opacity"} value={wm.opacity} disabled={disabled} onChange={(v) => set({ opacity: Math.max(0.2, v) })} />
+          </>)}
+          {hasCenter && (<>
+            <label className="cs-slider">
+              <span>
+                Centre size <b>{Math.round(wm.center_size * 1080)} px at 1080p</b>
+              </span>
+              <input type="range" aria-label="Centre logo size" min="5" max="90" value={Math.round(wm.center_size * 100)} disabled={disabled} onChange={(e) => set({ center_size: Number(e.target.value) / 100 })} />
+            </label>
+            <Pct label="Centre opacity" value={wm.center_opacity} disabled={disabled} onChange={(v) => set({ center_opacity: Math.max(0.1, v) })} />
+          </>)}
           <p className="micro-note block">
+            Tap spots on the frame to put your logo in several places; tap one again to take it away. The centre can be much bigger than
+            the corners (up to 972 px at 1080p) and has its own opacity, so a big logo in the middle can stay see-through.
             YouTube default: bottom right, 150 px wide at 1080p. Captions and name cards stay on top of the logo. Re-cut clips get it too.
           </p>
         </>
