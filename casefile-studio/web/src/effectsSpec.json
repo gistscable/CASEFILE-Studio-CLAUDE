@@ -335,7 +335,8 @@
         "bottom-right"
       ],
       "center_size": 0.4,
-      "center_opacity": 0.5
+      "center_opacity": 0.5,
+      "opacities": {}
     },
     "limits": {
       "size": [
@@ -356,7 +357,7 @@
       ]
     },
     "margin": 0.035,
-    "note": "size is the logo's width as a share of the frame's short side (0.14 = 150 px at 1080p, YouTube's 150x150 branding watermark); the height is capped at the same size. v0.4.90: the logo can sit in several spots at once (positions); the centre spot has its own size (center_size, up to 0.9) and opacity (center_opacity)."
+    "note": "size is the logo's width as a share of the frame's short side (0.14 = 150 px at 1080p, YouTube's 150x150 branding watermark); the height is capped at the same size. v0.4.90: the logo can sit in several spots at once (positions); the centre spot has its own size (center_size, up to 0.9) and opacity (center_opacity). Each picked spot has its own opacity (opacities, by spot; a new spot starts at opacity, or center_opacity for the centre)."
   },
   "picture": {
     "fits": [

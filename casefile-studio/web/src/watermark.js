@@ -8,7 +8,7 @@ export const WM_DEFAULTS = W.defaults;
 export function normaliseWatermark(v) {
   const o = v && typeof v === "object" ? v : {};
   const n = (x, [lo, hi], d) => (x !== null && x !== "" && Number.isFinite(Number(x)) ? Math.min(hi, Math.max(lo, Number(x))) : d);
-  return {
+  const out = {
     ...W.defaults,
     enabled: o.enabled === true,
     asset_id: o.asset_id || null,
@@ -20,6 +20,15 @@ export function normaliseWatermark(v) {
     center_size: n(o.center_size, W.limits.center_size, W.defaults.center_size),
     center_opacity: n(o.center_opacity, W.limits.center_opacity, W.defaults.center_opacity),
   };
+  // each picked spot's own opacity (a new spot starts at opacity, or center_opacity for the centre)
+  const given = o.opacities && typeof o.opacities === "object" ? o.opacities : {};
+  out.opacities = Object.fromEntries(
+    out.positions.map((p) => {
+      const key = p === "center" ? "center_opacity" : "opacity";
+      return [p, n(given[p], W.limits[key], out[key])];
+    }),
+  );
+  return out;
 }
 
 function spotsOf(o) {
@@ -29,9 +38,13 @@ function spotsOf(o) {
   return { positions, position: positions[0] };
 }
 
-// v0.4.90 [{position, size, opacity}] for every spot the logo is in (same as watermark.spots)
+// v0.4.90 [{position, size, opacity}] for every spot the logo is in (same as watermark.spots); each spot its own opacity
 export function watermarkSpots(wm) {
-  return wm.positions.map((p) => (p === "center" ? { position: p, size: wm.center_size, opacity: wm.center_opacity } : { position: p, size: wm.size, opacity: wm.opacity }));
+  const op = wm.opacities || {};
+  return wm.positions.map((p) => {
+    const c = p === "center";
+    return { position: p, size: c ? wm.center_size : wm.size, opacity: op[p] ?? (c ? wm.center_opacity : wm.opacity) };
+  });
 }
 
 // Tap a spot: add it, or take it away (one spot always stays)

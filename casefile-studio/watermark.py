@@ -10,7 +10,9 @@ v0.4.90: the logo can sit in several of the nine spots at once (`positions`;
 `position` is the first of them, as older projects have it). The centre spot has
 its own size (`center_size`, up to 0.9 of the short side, much bigger than the
 corners and edges) and its own opacity (`center_opacity`), so a big logo in the
-middle can stay see-through."""
+middle can stay see-through. Every picked spot also has its own opacity
+(`opacities`, by spot); a spot without one uses `opacity` (`center_opacity` for
+the centre)."""
 from __future__ import annotations
 
 import math
@@ -44,6 +46,17 @@ def normalise(value, images=None):
                 out[k] = round(min(hi, max(lo, n)), 3)
         except (TypeError, ValueError):
             pass
+    # v0.4.90 each picked spot's own opacity (the centre may go fainter than the corners)
+    given = v.get("opacities") if isinstance(v.get("opacities"), dict) else {}
+    out["opacities"] = {}
+    for p in out["positions"]:
+        key = "center_opacity" if p == "center" else "opacity"
+        lo, hi = SPEC["limits"][key]
+        try:
+            n = float(given.get(p, out[key]))
+        except (TypeError, ValueError):
+            n = out[key]
+        out["opacities"][p] = round(min(hi, max(lo, n if math.isfinite(n) else out[key])), 3)
     return out
 
 
@@ -65,8 +78,10 @@ def box(frame_w, frame_h, img_w, img_h, position, size):
 
 
 def spots(w):
-    """[(position, size, opacity)] for every spot the logo is in (the centre with its own size and opacity)."""
-    return [(p, w["center_size"], w["center_opacity"]) if p == "center" else (p, w["size"], w["opacity"]) for p in w["positions"]]
+    """[(position, size, opacity)] for every spot the logo is in (the centre with its own size; each spot its own opacity)."""
+    op = w.get("opacities") or {}
+    return [(p, w["center_size"] if p == "center" else w["size"], op.get(p, w["center_opacity"] if p == "center" else w["opacity"]))
+            for p in w["positions"]]
 
 
 def active(project):

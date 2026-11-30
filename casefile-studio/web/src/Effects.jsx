@@ -346,7 +346,13 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
   const boxes = logo ? spots.map((sp) => ({ ...sp, ...watermarkBox(fw, fh, logo.width || 1, logo.height || 1, sp.position, sp.size) })) : [];
   const hasCenter = wm.positions.includes("center");
   const hasEdge = wm.positions.some((p) => p !== "center");
-  const isDefault = wm.positions.length === 1 && wm.position === WM_DEFAULTS.position && wm.size === WM_DEFAULTS.size && wm.opacity === WM_DEFAULTS.opacity;
+  const isDefault = wm.positions.length === 1 && wm.position === WM_DEFAULTS.position && wm.size === WM_DEFAULTS.size && wm.opacities[wm.position] === WM_DEFAULTS.opacity;
+  // each spot you picked has its own opacity (the centre may go fainter: 10%, the others 20%)
+  // (and a spot you add next starts at the last opacity you set)
+  const setSpotOpacity = (p, v) => {
+    const o = Math.max(p === "center" ? 0.1 : 0.2, v);
+    set({ opacities: { ...wm.opacities, [p]: o }, [p === "center" ? "center_opacity" : "opacity"]: o });
+  };
   const setSpots = (positions) => set({ positions, position: positions[0] });
   return (
     <>
@@ -396,7 +402,7 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
             <div className="fx-wm-where">
               <b>{wm.positions.length === 1 ? WM_LABELS[wm.position] : `${wm.positions.length} places`}</b>
               <small>{wm.positions.length === 1 ? "Tap more spots to add them." : wm.positions.map((p) => WM_LABELS[p]).join(", ")}</small>
-              <button className="btn" disabled={disabled || isDefault} onClick={() => set({ positions: [WM_DEFAULTS.position], position: WM_DEFAULTS.position, size: WM_DEFAULTS.size, opacity: WM_DEFAULTS.opacity })}>
+              <button className="btn" disabled={disabled || isDefault} onClick={() => set({ positions: [WM_DEFAULTS.position], position: WM_DEFAULTS.position, size: WM_DEFAULTS.size, opacity: WM_DEFAULTS.opacity, opacities: {} })}>
                 YouTube default
               </button>
             </div>
@@ -408,7 +414,6 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
               </span>
               <input type="range" aria-label="Logo size" min="5" max="40" value={Math.round(wm.size * 100)} disabled={disabled} onChange={(e) => set({ size: Number(e.target.value) / 100 })} />
             </label>
-            <Pct label={hasCenter ? "Corner & edge opacity" : "Logo opacity"} value={wm.opacity} disabled={disabled} onChange={(v) => set({ opacity: Math.max(0.2, v) })} />
           </>)}
           {hasCenter && (<>
             <label className="cs-slider">
@@ -417,11 +422,15 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
               </span>
               <input type="range" aria-label="Centre logo size" min="5" max="90" value={Math.round(wm.center_size * 100)} disabled={disabled} onChange={(e) => set({ center_size: Number(e.target.value) / 100 })} />
             </label>
-            <Pct label="Centre opacity" value={wm.center_opacity} disabled={disabled} onChange={(v) => set({ center_opacity: Math.max(0.1, v) })} />
           </>)}
+          <div className="fx-wm-opacity">
+            {wm.positions.map((p) => (
+              <Pct key={p} label={wm.positions.length === 1 ? "Logo opacity" : `${WM_LABELS[p]} opacity`} value={wm.opacities[p]} disabled={disabled} onChange={(v) => setSpotOpacity(p, v)} />
+            ))}
+          </div>
           <p className="micro-note block">
             Tap spots on the frame to put your logo in several places; tap one again to take it away. The centre can be much bigger than
-            the corners (up to 972 px at 1080p) and has its own opacity, so a big logo in the middle can stay see-through.
+            the corners (up to 972 px at 1080p). Every spot has its own opacity, so a big logo in the middle can stay see-through while the corners stay solid.
             YouTube default: bottom right, 150 px wide at 1080p. Captions and name cards stay on top of the logo. Re-cut clips get it too.
           </p>
         </>

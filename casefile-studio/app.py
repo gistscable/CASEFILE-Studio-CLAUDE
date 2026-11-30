@@ -6,7 +6,7 @@ from typing import Literal
 from urllib.parse import urlparse
 import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
@@ -4603,4 +4603,12 @@ app.mount("/exports", StaticFiles(directory=DATA / "exports"), name="exports")
 def index(path: str):
     if path.startswith("api/"):
         raise HTTPException(404, "API endpoint not found.")
-    return FileResponse(ROOT / "web/index.html")
+    # v0.4.90 the app file's address carries a stamp of the build, so a browser never keeps an old copy after an
+    # update that keeps the same version number (the page itself is never cached)
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    stamps = {}
+    for name in ("app.js", "app.css"):
+        f = ROOT / "web/assets" / name
+        stamps[name] = int(f.stat().st_mtime) if f.exists() else 0
+    html = re.sub(r'/assets/(app\.(?:js|css))\?v=([^"]+)"', lambda m: f'/assets/{m.group(1)}?v={m.group(2)}.{stamps[m.group(1)]}"', html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})

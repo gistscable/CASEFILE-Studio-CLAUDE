@@ -46,3 +46,11 @@ test("tap a spot to add it, tap again to take it away; the last one stays", () =
   assert.deepEqual(toggleSpot(["top-left", "bottom-right"], "top-left"), ["bottom-right"]);
   assert.deepEqual(toggleSpot(["bottom-right"], "bottom-right"), ["bottom-right"]);
 });
+
+test("each spot you picked has its own opacity; a new spot starts at the default", () => {
+  const w = normaliseWatermark({ positions: ["center", "top-left"], opacity: 0.7, opacities: { "top-left": 0.05, center: 0.3, "top-right": 1 } });
+  assert.deepEqual(w.opacities, { "top-left": 0.2, center: 0.3 });
+  assert.deepEqual(watermarkSpots(w).map((s) => s.opacity), [0.2, 0.3]);
+  const more = normaliseWatermark({ ...w, positions: toggleSpot(w.positions, "bottom-right") });
+  assert.equal(more.opacities["bottom-right"], 0.7);
+});

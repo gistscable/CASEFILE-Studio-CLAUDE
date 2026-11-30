@@ -241,5 +241,32 @@ def test_export_has_the_logo_in_every_spot_and_the_centre_bigger(tmp_path):
 
 def test_the_built_app_has_the_multi_spot_logo():
     js = (Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js").read_text()
-    for s in ("Centre logo size", "Corner & edge size", "Tap more spots to add them.", "center_opacity"):
+    for s in ("Centre logo size", "Corner & edge size", "Tap more spots to add them.", "center_opacity", "opacities", "fx-wm-opacity"):
         assert s in js
+
+
+def test_each_spot_has_its_own_opacity():
+    w = watermark.normalise({"positions": ["center", "top-left", "bottom-right"], "opacity": 0.6, "center_opacity": 0.3,
+                             "opacities": {"top-left": 1, "center": 0.02, "bottom-right": "x", "top-right": 0.5}})
+    assert w["opacities"] == {"top-left": 1.0, "center": 0.1, "bottom-right": 0.6}  # only picked spots; limits; a bad value falls back
+    assert watermark.spots(w) == [("top-left", 0.14, 1.0), ("center", 0.4, 0.1), ("bottom-right", 0.14, 0.6)]
+    assert watermark.normalise({"position": "top-left", "opacity": 0.5})["opacities"] == {"top-left": 0.5}  # an older project
+
+
+def test_export_uses_each_spots_opacity(tmp_path):
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (100, 100), (255, 255, 255, 255)).save(logo)
+    p = {"watermark": {"enabled": True, "positions": ["top-left", "top-right"], "opacities": {"top-left": 1, "top-right": 0.25}}}
+    out = watermark.layer(p, logo, 640, 360, tmp_path / "wm.png")
+    im = Image.open(out)
+    a = lambda pos: im.getpixel(tuple(v + 10 for v in watermark.box(640, 360, 100, 100, pos, 0.14)[:2]))[3]  # noqa: E731
+    assert a("top-left") == 255 and 60 <= a("top-right") <= 68
+
+
+def test_the_page_stamps_the_app_file_so_an_update_is_never_stale(isolated):
+    client, _ = isolated
+    r = client.get("/")
+    assert r.headers["cache-control"] == "no-cache"
+    stamp = int((Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js").stat().st_mtime)
+    assert re.search(rf'/assets/app\.js\?v=\d+\.\d+\.\d+\.{stamp}"', r.text)
+    assert re.search(r'/assets/app\.css\?v=\d+\.\d+\.\d+\.\d+"', r.text)
