@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { nextTime, speechAt } from "./previewClock.js";
+import { savedSpeed, saveSpeed, stepSpeed, speedSound, speedNote, pictureSlack } from "./speed.js";
+import { SpeedButtons, SpeedVideo } from "./SpeedVideo.jsx";
 import { normaliseLayout, timelineHeight, fitEdit, rulerTicks, captionBlocks, zoomScroll, LIMITS, LAYOUT_DEFAULTS } from "./editLayout.js";
 import CaseDesk from "./CaseDesk.jsx";
 import Recut from "./Recut.jsx";
@@ -420,7 +422,14 @@ function App() {
     [selectedId, setSelectedId] = useState(null),
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
-    [muted, setMuted] = useState(false);
+    [muted, setMuted] = useState(false),
+    // v0.4.89 the edit preview's speed (1× 2× 3× 4× 6× 8×), remembered for next time
+    [previewRate, setPreviewRateState] = useState(() => savedSpeed("edit"));
+  const setPreviewRate = (r) => {
+    setPreviewRateState(r);
+    saveSpeed("edit", r);
+  };
+  const rateSound = speedSound(previewRate); // what is heard at this speed
   const [layout, setLayoutState] = useState(() => normaliseLayout(preference.get("casefile-edit-layout"))),
     [gridHeight, setGridHeight] = useState(600),
     // v0.4.71 the grid's width and how tall the timeline's tracks are, to fit the screen
@@ -587,8 +596,8 @@ function App() {
     if (sfxList.length && project?.id) sfxPreview.current.preload(project.id, sfxList);
   }, [sfxList]);
   useEffect(() => {
-    sfxPreview.current.tick(project?.id, sfxList, time, playing && soundOn && !sfxMute && !muted);
-  }, [time, playing, sfxList, soundOn, sfxMute, muted]);
+    sfxPreview.current.tick(project?.id, sfxList, time, playing && rateSound.sfx && soundOn && !sfxMute && !muted);
+  }, [time, playing, sfxList, soundOn, sfxMute, muted, previewRate]);
   useEffect(() => () => { sfxPreview.current?.stop(); sfxPreview.current?.stopAudition(); musicPreview.current?.stop(); }, []);
   // QA only: an automated check that defines window.__casefileQA beforehand can read the players
   useEffect(() => { if (window.__casefileQA) Object.assign(window.__casefileQA, { sfx: sfxPreview.current, music: musicPreview.current }); }, []);
@@ -686,8 +695,9 @@ function App() {
   useEffect(() => { musicPreview.current.setLayout(musicLay); }, [musicLay]);
   useEffect(() => { musicPreview.current.setVolume(Math.min(0.5, live.current.music ?? project?.music_volume ?? 0)); }, [project?.music_volume]);
   useEffect(() => {
-    musicPreview.current.tick(time, playing, muted || (sfxSolo && soundOn));
-  }, [time, playing, muted, sfxSolo, soundOn, musicLay]);
+    // v0.4.89 music runs on its own 1× clock: it pauses while the preview plays fast
+    musicPreview.current.tick(time, playing && rateSound.music, muted || (sfxSolo && soundOn));
+  }, [time, playing, muted, sfxSolo, soundOn, musicLay, previewRate]);
   const activeJob = jobs.find((j) => ["running", "queued"].includes(j.status));
   const locked = busy || !!activeJob;
   const notify = (message, tone = "success") => {
@@ -993,6 +1003,15 @@ function App() {
         e.preventDefault();
         setPlaying((v) => !v);
       }
+      // v0.4.89 Shift + > faster, Shift + < slower (as on YouTube)
+      if ((e.key === ">" || e.key === "<") && tab === "edit" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setPreviewRateState((r) => {
+          const n = stepSpeed(r, e.key === ">" ? 1 : -1);
+          saveSpeed("edit", n);
+          return n;
+        });
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
         flushSave().catch(report);
@@ -1006,11 +1025,13 @@ function App() {
     let id,
       last = performance.now();
     const tick = (now) => {
-      const dt = Math.min(0.15, (now - last) / 1000);
+      // v0.4.89 at 2×–8× the clock runs that much faster
+      const dt = Math.min(0.15, (now - last) / 1000) * previewRate;
       last = now;
       // v0.4.19: while the narration is speaking it is the master clock, so the
       // recording plays continuously and the picture follows it (no re-seeks).
-      const a = audioRef.current;
+      // (Above 4× the narration is silent, so the clock runs on its own.)
+      const a = speedSound(previewRate).narration ? audioRef.current : null;
       const snapshot = a
         ? {
             paused: a.paused,
@@ -1026,6 +1047,7 @@ function App() {
           t,
           dt,
           snapshot,
+          Math.max(1, previewRate / 2), // fast: the narration may run further ahead between frames
         );
         if (n >= duration) {
           setPlaying(false);
@@ -1037,7 +1059,7 @@ function App() {
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [playing, duration]);
+  }, [playing, duration, previewRate]);
   useEffect(() => {
     if (playing && activeScene) setSelectedId(activeScene.id);
   }, [activeScene?.id, playing]);
@@ -1049,6 +1071,7 @@ function App() {
     const isBreak = !!activeScene?.insert_audio;
     if (a) {
       a.muted = muted || (sfxSolo && soundOn);
+      if (a.playbackRate !== previewRate) a.playbackRate = previewRate; // v0.4.89 sped up, pitch kept
       sfxPreview.current.narration(a, live.current.narration ?? project?.narration_volume ?? 1); // v0.4.57: the narration level
       // Audio breaks (Mode O) pause the narration; it resumes at the same word.
       const inSpeech =
@@ -1059,18 +1082,20 @@ function App() {
       // playback never triggers this and the recording is never interrupted.
       if (
         inSpeech &&
+        (rateSound.narration || !playing) &&
         !a.seeking &&
-        Math.abs(a.currentTime - source) > (playing ? 0.5 : 0.3) &&
+        Math.abs(a.currentTime - source) > pictureSlack(playing ? 0.5 : 0.3, previewRate) &&
         Number.isFinite(source)
       )
         a.currentTime = Math.min(source, voice?.duration || source);
-      if (playing && inSpeech) a.play().catch(() => {});
+      if (playing && inSpeech && rateSound.narration) a.play().catch(() => {});
       else a.pause();
     }
     if (v) {
       // Source audio is muted, except a producer-cleared audio break.
-      v.muted = muted || !isBreak || (sfxSolo && soundOn);
+      v.muted = muted || !isBreak || (sfxSolo && soundOn) || !rateSound.narration;
       v.volume = 1;
+      if (v.playbackRate !== previewRate) v.playbackRate = previewRate; // v0.4.89
       const trimStart = activeScene?.trim_start || 0;
       const sceneDur = activeScene?.duration || 0;
       // Use the cue's original selected crop end when stored on the scene
@@ -1088,7 +1113,7 @@ function App() {
         const expected = trimStart + (local % cropDur);
         // Tolerate more drift while playing so picture re-seeks stay rare;
         // during an audio break the clip's own sound must not be interrupted.
-        const slack = trackRef.current ? 0.01 : playing ? (isBreak ? 0.6 : 0.45) : 0.3;
+        const slack = trackRef.current ? 0.01 : pictureSlack(playing ? (isBreak ? 0.6 : 0.45) : 0.3, playing ? previewRate : 1);
         if (
           Number.isFinite(expected) &&
           !v.seeking &&
@@ -1108,6 +1133,7 @@ function App() {
     tab,
     sfxSolo,
     soundOn,
+    previewRate,
   ]);
 
   function queueSave(fields) {
@@ -2729,7 +2755,7 @@ function App() {
     ["media", "Media", Images, [["scenes", "Scenes"], ["all", "All media"], ["video", "Videos"], ["image", "Photos"], ["audio", "Audio files"]]],
     ["audio", "Audio", Music2, [["music", "Music"], ["sfx", "Sound effects"], ["voice", "Narration"]]],
     ["text", "Text", Type, [["templates", "Templates"], ["titles", "Scene titles"], ["names", "Name cards"]]],
-    ["stickers", "Stickers", Sticker, [["mark", "Point & mark"], ["text", "Text templates"], ["subscribe", "Subscribe"], ["shapes", "Arrows & shapes"], ["yours", "Yours"], ["saved", "Saved"], ["placed", "On your video"]]],
+    ["stickers", "Stickers", Sticker, [["mark", "Point & mark"], ["text", "Text templates"], ["subscribe", "Subscribe"], ["shapes", "Arrows & shapes"], ["yours", "Yours"], ["favs", "★ Favourites"], ["saved", "Saved"], ["placed", "On your video"]]],
     ["effects", "Effects", WandSparkles, [["video", "Video effects"], ["logo", "Logo"], ["subscribe", "Subscribe"]]],
     ["transitions", "Transitions", ArrowLeftRight, null],
     ["captions", "Captions", Captions, [["styles", "Styles"], ["text", "Text"], ["box", "Box & position"]]],
@@ -4091,12 +4117,18 @@ function App() {
                       {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
                     </button>
                     <span className="full-time">{tc(time, true)} / {tc(duration, true)}</span>
+                    <SpeedButtons compact value={previewRate} onChange={setPreviewRate} label="Preview speed (full screen)" />
                     <input type="range" aria-label="Playhead (full screen)" min="0" max={duration || 0} step="0.04" value={Math.min(time, duration || 0)}
                       onChange={(e) => { setPlaying(false); setTime(+e.target.value); }} />
                     <button type="button" aria-label="Exit full screen" title="Exit full screen (Esc)" onClick={exitFull}>
                       <Minimize2 size={15} />
                     </button>
                   </div>
+                )}
+                {previewRate !== 1 && (
+                  <span className="speed-badge" role="status" title="Preview speed: the export is never changed">
+                    {speedNote(previewRate)}
+                  </span>
                 )}
                 <div
                   className={`video-frame look-${hoverLook || project.look} ${aspectOf(project) === "9:16" ? "tall" : ""} ${hoverLook && hoverLook !== project.look ? "look-trying" : ""}`}
@@ -4217,7 +4249,7 @@ function App() {
                     const banner = ev && assets.find((x) => x.id === cc.asset_id);
                     const file = ev && cc.source === "file" && assets.find((x) => x.id === cc.file_id);
                     return ev && (banner || file) ? (
-                      <CtaOverlay project={project} banner={banner} file={file} t={time - ev[0]} fade={ctaSpotAlpha(time, ev[0], ev[1], ev[2]?.natural ?? 1e9)} width={frameSize.width} height={frameSize.height} playing={playing} onNeedPreview={needPreview} />
+                      <CtaOverlay project={project} banner={banner} file={file} t={time - ev[0]} fade={ctaSpotAlpha(time, ev[0], ev[1], ev[2]?.natural ?? 1e9)} width={frameSize.width} height={frameSize.height} playing={playing} rate={previewRate} onNeedPreview={needPreview} />
                     ) : null;
                   })()}
                   <StickerLayer
@@ -4355,6 +4387,7 @@ function App() {
                   />
                 </div>
                 <div className="player-right">
+                  <SpeedButtons compact value={previewRate} onChange={setPreviewRate} label="Preview speed" />
                   <IconButton
                     icon={muted ? VolumeX : Volume2}
                     label={muted ? "Unmute preview" : "Mute preview"}
@@ -5619,7 +5652,7 @@ function App() {
                       <Pause size={13} /> Pause
                     </button>
                   </div>
-                  <video
+                  <SpeedVideo
                     aria-label="Rendered video preview"
                     src={project.exports[0].url}
                     controls
@@ -6165,7 +6198,7 @@ function App() {
                       {a.generated ? "AI-GENERATED" : a.kind.toUpperCase()}
                     </Badge>
                     {a.kind === "video" && (
-                      <video src={a.url} controls playsInline />
+                      <SpeedVideo src={a.url} controls playsInline />
                     )}
                     {a.kind === "audio" && <audio src={a.url} controls />}
                     {a.kind === "image" && (

@@ -5,6 +5,7 @@ import { packSounds, stingerStart } from "./nicheKit.js";
 import { SFX, PRESETS, KIND_LABEL, normaliseSound, withPreset, editItem, editItems, scopeItems, graphicOf, soundUrl, peaks } from "./sound.js";
 import { Step, clock } from "./Effects.jsx";
 import LiveRange from "./LiveRange.jsx";
+import { useFavourites, favouritesFirst, FavStar } from "./favourites.jsx";
 
 /** v0.4.58 A small waveform of a sound (its decoded peaks). */
 function Wave({ values }) {
@@ -34,6 +35,8 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
   const [browse, setBrowse] = React.useState(false);
   const [category, setCategory] = React.useState("all");
   const [query, setQuery] = React.useState("");
+  // v0.4.89 your starred sounds (built-in ones: your own imports belong to one project) come first
+  const fav = useFavourites("sfx");
   // v0.4.58 auditions: one at a time, never saved; what is known of each sound once loaded
   const [auditioning, setAuditioning] = React.useState(null);
   const [audVol, setAudVol] = React.useState(0.8);
@@ -90,9 +93,10 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
     // v0.4.84 the niche's sound pack: its stingers first, then the library sounds that suit it
     const all = category === "pack" ? packSounds(catalog.sounds, nicheOf(project, niches)) : [...own, ...catalog.sounds];
     const q = query.trim().toLowerCase();
-    return all.filter((x) => (category === "all" || category === "pack" || (category === "mine" ? x.mine : x.category === category)) &&
+    const got = all.filter((x) => (category === "all" || category === "pack" || (category === "favs" ? fav.has(x.id) : category === "mine" ? x.mine : x.category === category)) &&
       (!q || `${x.label} ${x.id} ${x.category} ${x.tags || ""}`.toLowerCase().includes(q)));
-  }, [catalog, category, query, project.assets, project.niche, niches]);
+    return favouritesFirst(got, (x) => x.id, fav);
+  }, [catalog, category, query, project.assets, project.niche, niches, fav.ids.join(",")]);
   const libKey = library.slice(0, 60).map((x) => x.id).join(",");
   React.useEffect(() => { if (browse && libKey) learn(libKey.split(",")); }, [browse, libKey]);
   const variationsOf = (it) => {
@@ -356,6 +360,11 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
               <label className="field mg-field">
                 Sound
                 <select aria-label="Sound" value={sel.sound} disabled={disabled} onChange={(e) => editScope({ sound: e.target.value }, soundTargets)}>
+                  {catalog && fav.ids.some((id) => catalog.byId[id]) && (
+                    <optgroup label="★ Your favourites">
+                      {fav.ids.filter((id) => catalog.byId[id]).map((id) => <option key={"fav:" + id} value={id}>{catalog.byId[id].label}</option>)}
+                    </optgroup>
+                  )}
                   {mine.length > 0 && (
                     <optgroup label="Your sounds">
                       {mine.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}</option>)}
@@ -440,6 +449,7 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
                 </label>
                 <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
                   <option value="all">All categories</option>
+                  <option value="favs">★ Favourites{fav.ids.length ? ` (${fav.ids.length})` : ""}</option>
                   {nicheOf(project, niches)?.sound?.pack?.length > 0 && <option value="pack">{nicheOf(project, niches).label} sound pack</option>}
                   {mine.length > 0 && <option value="mine">Your sounds</option>}
                   {catalog.categories.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -455,10 +465,11 @@ export default function SoundPanel({ project, plan, planError, time, playing, se
                     </button>
                     <Wave values={info[x.id]?.peaks} />
                     <span>{x.label}<small> · {x.mine ? "your sound" : x.category}{fmtSec(x.id) ? ` · ${fmtSec(x.id)}` : ""}{x.intensity ? ` · ${"•".repeat(x.intensity)}` : ""}</small></span>
+                    {!x.mine && <FavStar on={fav.has(x.id)} label={x.label} onToggle={() => fav.toggle(x.id)} />}
                     <button className="text-link" disabled={disabled} title={pin != null ? "Add it where you double-clicked on the Sound FX lane (this changes the project)" : "Add it at the playhead (this changes the project)"} onClick={() => addAt(x.id, x.label)}><Plus size={11} /> at {clock(addTime).slice(0, -2)}</button>
                   </div>
                 ))}
-                {!library.length && <p className="micro-note">No sound matches.</p>}
+                {!library.length && <p className="micro-note">{category === "favs" && !fav.ids.length ? "No favourites yet. Click the star (☆) beside a sound to keep it here, and first in the list, for next time." : "No sound matches."}</p>}
               </div>
               {category === "shutter" && <p className="micro-note mg-warn">A camera shutter can suggest a real police or press photograph. It is never placed automatically; use it only where that is not implied.</p>}
               <p className="micro-note">Listening never changes the project: only “+ at” adds a sound. Every built-in sound is made on this computer by Casefile (no downloads, no licences to track). Imported sounds are yours: use only sounds you have the right to use.</p>

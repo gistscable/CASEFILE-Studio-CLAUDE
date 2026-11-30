@@ -7,6 +7,7 @@ import { KeyframeList } from "./KeyframeUI.jsx";
 import { usePresets, savePreset, moveOnto } from "./presets.js";
 import { SavePresetForm, PresetRow } from "./PresetUI.jsx";
 import { normaliseWatermark, watermarkBox, WM_POSITIONS, WM_DEFAULTS } from "./watermark.js";
+import { useFavourites, favouritesFirst, FavCell } from "./favourites.jsx";
 
 // v0.4.26 Effects tab in the Edit inspector: the look of the whole video
 // (colour grade, grain, vignette, letterbox) and, for the selected scene, the
@@ -414,6 +415,10 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
   // v0.4.67 CapCut layout: each left-panel tab shows only its own part (Filters, Effects,
   // Transitions, Text …); without `only` every part shows, as before.
   const show = (k) => !only || only.includes(k);
+  // v0.4.89 your starred looks, effects and transitions come first, in every project
+  const favLook = useFavourites("look");
+  const favFx = useFavourites("effect");
+  const favTr = useFavourites("transition");
   React.useEffect(() => () => onHoverLook?.(null), []); // the player stops "trying" a look when this closes
   const fx = normaliseEffects(project.effects);
   const cta = normaliseCta(project.cta);
@@ -442,9 +447,9 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
       </div>
       <p className="micro-note block">Point at a look to see it on the player; click to use it.</p>
       <div className="fx-looks cc-tiles" onMouseLeave={() => onHoverLook?.(null)}>
-        {LOOKS.map((l) => (
+        {favouritesFirst(LOOKS, (l) => l.id, favLook).map((l) => (
+          <FavCell key={l.id} fav={favLook} id={l.id} label={`the ${l.label} look`}>
           <button
-            key={l.id}
             className={`fx-look cc-tile ${project.look === l.id ? "selected" : ""}`}
             aria-label={`Look ${l.label}`}
             aria-pressed={project.look === l.id}
@@ -462,6 +467,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
             </span>
             <span className="cc-tile-name">{l.label}</span>
           </button>
+          </FavCell>
         ))}
       </div>
       </>)}
@@ -470,11 +476,11 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
         <span>VIDEO EFFECTS · WHOLE VIDEO</span>
       </div>
       <div className="cc-tiles fx-tiles">
-        {FX_TILES.map(([k, label, on]) => {
+        {favouritesFirst(FX_TILES, (x) => x[0], favFx).map(([k, label, on]) => {
           const active = k === "letterbox" ? fx.letterbox : fx[k] > 0;
           return (
+            <FavCell key={k} fav={favFx} id={k} label={label}>
             <button
-              key={k}
               className={`cc-tile ${active ? "selected" : ""}`}
               aria-label={`${label} tile`}
               title={active ? `Click to turn ${label.toLowerCase()} off` : `Click to add ${label.toLowerCase()}`}
@@ -488,6 +494,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
               </span>
               <span className="cc-tile-name">{label}{k !== "letterbox" && active ? ` · ${Math.round(fx[k] * 100)}%` : ""}</span>
             </button>
+            </FavCell>
           );
         })}
       </div>
@@ -633,9 +640,9 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
           </div>
           {sceneIndex === 0 && <p className="micro-note block">The first scene has nothing before it; “Fade in and out” still works here.</p>}
           <div className="fx-trans cc-tiles">
-            {TRANSITIONS.map((t) => (
+            {favouritesFirst(TRANSITIONS, (t) => t.id, favTr).map((t) => (
+              <FavCell key={t.id} fav={favTr} id={t.id} label={`the ${t.label} transition`}>
               <TransitionTile
-                key={t.id}
                 t={t}
                 selected={trans === t.id}
                 disabled={disabled}
@@ -643,6 +650,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
                 thumb={thumb}
                 onPick={() => onScene({ transition: t.id, transition_duration: t.id === "none" ? 0 : scene.transition_duration || 0.5 })}
               />
+              </FavCell>
             ))}
           </div>
           {trans !== "none" && (
@@ -671,7 +679,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
               Use “{TRANSITIONS.find((t) => t.id === trans)?.label || "None"}” on every scene
             </button>
           )}
-          <p className="micro-note block">Transitions blend into the scene and never move it, so the narration stays in sync.</p>
+          <p className="micro-note block">Transitions blend into the scene and never move it, so the narration stays in sync. Star (☆) the ones you use most: they come first in every project.</p>
           </>)}
 
           {show("picture") && (<>

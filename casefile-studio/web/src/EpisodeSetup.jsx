@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { SpeedVideo } from "./SpeedVideo.jsx";
 import {
   Mic,
   Music2,
@@ -214,7 +215,7 @@ function SourceRow({
                 identity, context or reuse.
               </p>
               {file.kind === "video" ? (
-                <video
+                <SpeedVideo
                   aria-label={`Review source ${source.id}`}
                   src={file.url}
                   onError={() => setPreviewError(true)}

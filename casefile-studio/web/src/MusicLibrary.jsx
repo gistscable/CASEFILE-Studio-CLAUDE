@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { libraryFilter } from "./musicLibrary.js";
+import { useFavourites, onlyFavourites, FavStar } from "./favourites.jsx";
 import { Play, Pause, Download, Check, Trash2, Sparkles, RefreshCw, Search, Music2, ExternalLink } from "lucide-react";
 
 // v0.4.80 The music library (Edit › Audio › Music): original studio scores made here (the sports score from
@@ -11,6 +12,7 @@ const TABS = [
   ["picks", "For this niche"],
   ["studio", "Studio scores"],
   ["cc0", "Free (CC0)"],
+  ["favs", "★ Favourites"],
 ];
 const MOOD_LABEL = { lofi: "lo-fi", stinger: "jingles" };
 
@@ -47,7 +49,12 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
   useEffect(() => () => audio.current?.pause(), []);
 
   const tracks = data?.tracks || [];
-  const list = useMemo(() => libraryFilter(tracks, { tab, picks: data?.picks, mood, q }), [tracks, tab, data?.picks, mood, q]);
+  // v0.4.89 your starred tracks: their own tab (in the order you starred them), in every project
+  const fav = useFavourites("music");
+  const list = useMemo(() => {
+    const got = libraryFilter(tracks, { tab: tab === "favs" ? "all" : tab, picks: data?.picks, mood, q });
+    return tab === "favs" ? onlyFavourites(got, (t) => t.id, fav) : got;
+  }, [tracks, tab, data?.picks, mood, q, fav.ids.join(",")]);
   const moods = useMemo(() => {
     const seen = new Set(tracks.flatMap((t) => t.moods || []));
     return (data?.moods || []).filter((m) => seen.has(m));
@@ -107,6 +114,11 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
         ))}
       </div>
       {tab === "picks" && <p className="micro-note block">Picked for {nicheLabel}: the studio scores written for it first, then free tracks whose mood fits.</p>}
+      {tab === "favs" && (
+        <p className="micro-note block">
+          {fav.ids.length ? "The tracks you starred (☆), in every project." : "No favourites yet. Click the star (☆) beside any track to keep it here for next time."}
+        </p>
+      )}
       {tab === "studio" && (
         <p className="micro-note block">
           Original music made here (synthesised, nothing sampled): free to use, no credit needed. “Use” writes the score to the length of your
@@ -195,6 +207,7 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
               {t.note && <small className="mlib-note">{t.note}</small>}
             </div>
             <div className="mlib-act">
+              <FavStar on={fav.has(t.id)} label={t.title} onToggle={() => fav.toggle(t.id)} />
               {current === t.id ? (
                 <span className="mlib-in"><Check size={12} /> Your music</span>
               ) : (
@@ -222,7 +235,7 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
         </button>
       )}
       {!list.length && data && (
-        <p className="micro-note block">{tab === "cc0" && !loaded.length ? "Load the free catalogues to browse them." : "Nothing matches."}</p>
+        <p className="micro-note block">{tab === "cc0" && !loaded.length ? "Load the free catalogues to browse them." : tab === "favs" && !fav.ids.length ? "" : "Nothing matches."}</p>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React from "react";
 import { X, Upload, Plus } from "lucide-react";
 import { ST } from "./stickers.js";
 import { nicheFirst } from "./nicheKit.js";
+import { useFavourites, favouritesFirst, onlyFavourites, FavCell } from "./favourites.jsx";
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
@@ -13,6 +14,12 @@ export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "stic
   const all = assets.filter((a) => a.kind === "image");
   const [showAll, setShowAll] = React.useState(false);
   const mine = showAll ? all : yours;
+  // v0.4.89 your starred stickers and text templates come first; "favs" shows only them (every tab)
+  const fav = useFavourites("sticker");
+  const builtIn =
+    tab === "favs"
+      ? onlyFavourites(ST.catalog, (c) => c.id, fav)
+      : favouritesFirst(nicheFirst(ST.catalog.filter((c) => c.tab === tab), (c) => !!niche && c.niche === niche), (c) => c.id, fav);
   return (
     <>
       {tab === "text" && (
@@ -25,18 +32,24 @@ export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "stic
           Point at, box, blur or spotlight anything. Add one, drag it onto the face or object, then “Click what to follow” keeps it there while it moves.
         </p>
       )}
+      {tab === "favs" && !builtIn.length && (
+        <p className="micro-note block st-mark-note">
+          No favourites yet. Point at any sticker or text template and click its star (☆): it shows here and comes first in its own tab, in every project.
+        </p>
+      )}
       <div className={grid}>
         {tab !== "yours" &&
-          // v0.4.84 the project's niche's chapter card comes first, marked
-          nicheFirst(ST.catalog.filter((c) => c.tab === tab), (c) => !!niche && c.niche === niche)
-            .map((c) => (
-              <button key={c.id} className="sticker-card" aria-label={`Add sticker ${c.label}`} title={`Add “${c.label}” at the playhead`} onClick={() => onAdd(c.id)}>
+          // v0.4.84 the project's niche's chapter card comes first, marked (v0.4.89 after your favourites)
+          builtIn.map((c) => (
+              <FavCell key={c.id} fav={fav} id={c.id} label={c.label} corner="right">
+              <button className="sticker-card" aria-label={`Add sticker ${c.label}`} title={`Add “${c.label}” at the playhead`} onClick={() => onAdd(c.id)}>
                 {c.niche && c.niche === niche ? <span className="sticker-badge niche">Your niche</span> : c.animated && <span className="sticker-badge">Animated</span>}
                 <img src={`/api/stickers/${c.id}/${c.once ? Math.round(c.cycle * 24) - 1 : c.animated ? Math.round(c.cycle * 24 * 0.6) : 0}.png`} alt="" draggable={false}
                   style={{ maxWidth: c.aspect >= 1.5 ? "86%" : "56%" }} />
                 <span>{c.label}</span>
                 <i className="tile-add" aria-hidden="true"><Plus size={13} /></i>
               </button>
+              </FavCell>
             ))}
         {tab === "yours" && (
           <>
@@ -82,7 +95,7 @@ export default function StickerDialog({ time, assets = [], onAdd, onUpload, onCl
           </button>
         </header>
         <div className="sticker-tabs" role="tablist">
-          {ST.tabs.map((t) => (
+          {[...ST.tabs, { id: "favs", label: "★ Favourites" }].map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
               {t.label}
             </button>

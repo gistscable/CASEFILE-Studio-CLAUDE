@@ -44,7 +44,7 @@ function FramesCta({ frames, t, style }) {
 }
 
 // v0.4.35 Your own animation file (.mov/.webm with transparency, or .gif), kept in step with the preview clock.
-function FileCta({ file, c, t, width, height, playing, onNeedPreview, fade = 1 }) {
+function FileCta({ file, c, t, width, height, playing, onNeedPreview, fade = 1, rate = 1 }) {
   const ref = React.useRef(null);
   const [failed, setFailed] = React.useState(false);
   const seconds = ctaFileSeconds(file);
@@ -63,10 +63,11 @@ function FileCta({ file, c, t, width, height, playing, onNeedPreview, fade = 1 }
   React.useEffect(() => {
     const v = ref.current;
     if (!v || v.tagName !== "VIDEO" || v.readyState < 1) return;
-    if (Math.abs(v.currentTime - t) > 0.25) v.currentTime = Math.max(0, t);
+    if (v.playbackRate !== rate) v.playbackRate = rate; // v0.4.89 the preview's speed (2×–8×)
+    if (Math.abs(v.currentTime - t) > 0.25 * Math.max(1, rate / 2)) v.currentTime = Math.max(0, t);
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-  }, [t, playing]);
+  }, [t, playing, rate]);
   const w = Math.round(width * c.size);
   const ratio = (file.height || 1080) / (file.width || 1920);
   const h = w * ratio;
@@ -115,11 +116,11 @@ function FileCta({ file, c, t, width, height, playing, onNeedPreview, fade = 1 }
 
 // v0.4.29 The subscribe animation drawn over the preview, `t` seconds in.
 // `fade`: 1, or less while a place cut short fades out (v0.4.49).
-export default function CtaOverlay({ project, banner, file, t, width, height, playing, onNeedPreview, fade = 1 }) {
+export default function CtaOverlay({ project, banner, file, t, width, height, playing, onNeedPreview, fade = 1, rate = 1 }) {
   const c = normaliseCta(project.cta);
   if (c.source === "file") {
     if (!file || t < 0 || t >= ctaFileSeconds(file)) return null;
-    return <FileCta file={file} c={c} t={t} width={width} height={height} playing={playing} onNeedPreview={onNeedPreview} fade={fade} />;
+    return <FileCta file={file} c={c} t={t} width={width} height={height} playing={playing} onNeedPreview={onNeedPreview} fade={fade} rate={rate} />;
   }
   if (!banner || t < 0 || t >= c.seconds) return null;
   const st = ctaState(t, c.seconds);

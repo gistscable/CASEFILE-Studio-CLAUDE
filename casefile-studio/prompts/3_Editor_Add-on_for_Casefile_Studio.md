@@ -1,8 +1,8 @@
-# Editor Add-on for Casefile Studio (v0.4.88)
+# Editor Add-on for Casefile Studio (v0.4.89)
 
 *How Casefile Studio reads an editing guide, written down so a new film loads cleanly the first time. Attach this file to the GUIDE chat and to the REVIEWER chat, next to the Guide-Writer prompt.*
 
-The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). If the editor is updated, run the test in section 3 again before trusting a rule.
+The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). v0.4.89 adds fast playback and favourites only; nothing in how a guide is read changed. If the editor is updated, run the test in section 3 again before trusting a rule.
 
 ## 1. Your part (producer)
 
