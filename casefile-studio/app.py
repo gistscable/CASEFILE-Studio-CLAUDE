@@ -41,7 +41,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.89", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.90", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -1274,6 +1274,33 @@ async def motion_draft(id: str, request: Request):
         others = motiongfx.normalise(p.get("motion"))["items"]
         item = motiongfx.vary_layout(item, others, motiongfx._is_tall(p))
     return {"item": item}
+
+
+@app.post("/api/projects/{id}/motion/try")
+async def motion_try(id: str, request: Request):
+    """v0.4.90 A type of graphic to preview before adding it (nothing is saved): the passage you chose, else the
+    passage of your narration nearest the playhead (`near`) it can be made from, else a labelled made-up example."""
+    import motiontry
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    p = project_or_404(id)
+    template = body.get("template")
+    if template == "sports" and not sportsedit.eligible(p):
+        raise HTTPException(422, "Sports graphics are for football, boxing & MMA and wrestling projects.")
+    try:
+        start = float(body["start"]) if body.get("start") is not None else None
+        end = float(body["end"]) if body.get("end") is not None else None
+        near = float(body.get("near") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Choose a passage of the narration.")
+    try:
+        return motiontry.sample(p, str(template or ""), body.get("collection") or niches.collection(p),
+                                str(body.get("category") or "auto"), str(body.get("family") or "auto"), start, end, near)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 @app.post("/api/projects/{id}/motion/suggest")

@@ -1,4 +1,5 @@
 import React from "react";
+import { tryClock } from "./motion.js";
 
 // v0.4.52 A motion graphic over the preview: the frames the export makes (drawn by the server,
 // smaller, as WebP), at 24 fps. Each graphic's frames are loaded ahead while it plays; a frame that
@@ -100,5 +101,34 @@ export default function MotionLayer({ projectId, item, look, time, width, height
       style={{ width, height }}
       aria-label="Motion graphic"
     />
+  );
+}
+
+// v0.4.90 A type you are trying (Graphics tab, before you add it): it plays over the picture where the graphic would
+// go, from its start, over and over, on its own clock (your playhead does not move). "Example" when the words are the
+// built-in made-up example (your narration has no passage for this type); never saved, never exported.
+export function MotionTry({ projectId, item, look, origin, width, height }) {
+  const [elapsed, setElapsed] = React.useState(0);
+  const [status, setStatus] = React.useState("preparing");
+  const json = JSON.stringify(item);
+  React.useEffect(() => {
+    if (status !== "ready") return undefined;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now) => {
+      setElapsed((now - t0) / 1000);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [json, status]);
+  React.useEffect(() => setElapsed(0), [json]);
+  return (
+    <div className="motion-wrap motion-try">
+      <MotionLayer projectId={projectId} item={item} look={look} time={tryClock(item, elapsed)} width={width} height={height} playing onStatus={setStatus} />
+      <span className={`motion-draft-tag try-tag ${origin === "example" ? "example" : ""}`}>
+        {status === "preparing" ? "Preparing the preview…" : status === "error" ? "This preview could not be drawn" : origin === "example" ? "Example · made-up words, not your narration" : "Preview · not on your timeline yet"}
+      </span>
+    </div>
   );
 }

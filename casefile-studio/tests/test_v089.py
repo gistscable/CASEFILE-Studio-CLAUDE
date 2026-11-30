@@ -141,9 +141,9 @@ def test_the_players_and_pickers_are_wired_in():
     assert "/api/favourites" in built and "casefile-edit-speed" in built
 
 
-def test_version_is_0_4_89():
+def test_version_is_the_same_everywhere():  # v0.4.90: no longer pinned to 0.4.89 (test_v090.py pins the current one)
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.89"
+    assert tuple(int(x) for x in v.split(".")) >= (0, 4, 89)
     import app as server
     assert server.app.version == v
     html = (APP / "web" / "index.html").read_text()

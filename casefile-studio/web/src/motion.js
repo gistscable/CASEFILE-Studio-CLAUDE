@@ -153,3 +153,38 @@ export const optionLabel = (opts, id) => {
   const o = opts.find((x) => (Array.isArray(x) ? x[0] : x) === id);
   return Array.isArray(o) ? o[1] : id;
 };
+
+// v0.4.90 Trying a type before adding it (motiontry.py). The preview plays on its own, over and over: the whole
+// graphic, then a short pause. It never moves your playhead and is never saved.
+export const TRY_PAUSE = 0.8;
+export function tryClock(item, elapsed) {
+  const it = normaliseItem(item);
+  if (!it) return 0;
+  const len = Math.max(0.5, it.end - it.start);
+  const cycle = len + TRY_PAUSE;
+  const e = ((elapsed % cycle) + cycle) % cycle;
+  return it.start + Math.min(e, len);
+}
+
+// What to ask the server for: the type you picked, the sentences you clicked (if any), and the playhead (the passage
+// of your narration nearest it is used when you have not clicked any).
+export function tryRequest(pick, collection, sentences, near) {
+  const body = { template: pick.template, near: Math.round((+near || 0) * 1000) / 1000 };
+  if (pick.template === "cinematic") Object.assign(body, { collection, category: pick.category || "auto" });
+  if (pick.template === "sports") body.family = pick.family || "auto";
+  if (pick.from !== null && pick.from !== undefined) {
+    const lo = Math.min(pick.from, pick.to ?? pick.from), hi = Math.max(pick.from, pick.to ?? pick.from);
+    if (sentences[lo] && sentences[hi]) Object.assign(body, { start: sentences[lo].start, end: sentences[hi].end });
+  }
+  return body;
+}
+
+// "Add this graphic": the draft that makes exactly what the preview showed. Never an example (null): only a graphic
+// made from your own narration can be added.
+export function addFromTry(res, collection) {
+  if (!res || !res.item || !res.passage || (res.origin !== "yours" && res.origin !== "chosen")) return null;
+  const ps = res.passage, it = res.item;
+  if (it.template === "cinematic") return { template: "cinematic", collection, category: ps.category || it.category, start: ps.start, end: ps.end, ...(ps.window ? { window: ps.window } : {}) };
+  if (it.template === "sports") return { template: "sports", family: ps.family || it.family, start: ps.start, end: ps.end };
+  return { template: it.template, start: ps.start, end: ps.end };
+}
