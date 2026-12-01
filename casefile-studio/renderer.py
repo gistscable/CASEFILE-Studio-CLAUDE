@@ -15,6 +15,7 @@ import motion as motiongfx
 import sportsgfx
 import sound as sfx
 import music as musiclib
+import soundbites as soundbite_rules
 
 # v0.4.56: the limiter after the effects mix. level=disabled: no automatic make-up gain (the
 # default lifts everything ~0.45 dB); latency=1: the 5 ms look-ahead is compensated. So turning
@@ -965,7 +966,10 @@ def voice_graph(project, scenes, total, voice_index, insert_inputs, stems=False,
         and (project.get("episode") or {}).get("guide")
     ):
         # Narration pauses for each audio break and resumes at the same word.
+        # v0.4.91 a soundbite from the Edit page may also skip the narrator's words between
+        # its narration point and its resume point (the plan records each skip).
         fmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+        skips = soundbite_rules.plan_skips(project)
         segments, span, ncur = [], None, 0.0
         for i, scene in enumerate(scenes):
             length = round(float(scene["duration"]) * FPS) / FPS
@@ -975,6 +979,12 @@ def voice_graph(project, scenes, total, voice_index, insert_inputs, stems=False,
                     span = None
                 segments.append(("i", i, length))
             else:
+                resume = skips.get(round(ncur * FPS))
+                if resume is not None:
+                    if span:
+                        segments.append(("n", span[0], span[1]))
+                        span = None
+                    ncur = resume / FPS
                 if span is None:
                     span = [ncur, 0.0]
                 span[1] += length
@@ -1187,6 +1197,13 @@ def render(
             behind_ok = sports_matte.available()
         scene_start = 0.0
         name_cards = effects.effective_lower_thirds(project)
+        # v0.4.91 the picture cutaways of the Edit page's soundbites (the speaker's sound plays on)
+        bite_cuts = {}
+        if any(s.get("soundbite_id") for s in scenes):
+            try:
+                bite_cuts = {k: v["cutaways"] for k, v in soundbite_rules.cutaway_plan(project, asset_path).items()}
+            except (ValueError, OSError, KeyError, TypeError) as e:
+                warnings.append(f"The soundbite cutaways were left out: {e}")
         clips = []
         # v0.4.48: every scene's FFmpeg commands are prepared first, then run
         # several scenes at a time (run_scenes). A scene with a transition
@@ -1445,7 +1462,24 @@ def render(
                 filters += ";[pic1]split[pic][lastpic]"
             else:
                 filters += ";[pic1]null[pic]"
-            filters += f";[pic][1:v]overlay={ov_at[0]}:{ov_at[1]}:format={OVERLAY_FORMAT}"
+            under = "pic"
+            for j, c in enumerate(bite_cuts.get(scene.get("soundbite_id")) or []):
+                ca, cb = float(c["from"]), min(float(c["to"]), frames / FPS)
+                if cb - ca < 1 / FPS or not Path(c["path"]).is_file():
+                    continue
+                k = command.count("-i")
+                if c["kind"] == "image":
+                    command += ["-loop", "1", "-framerate", str(FPS), "-t", f"{cb - ca + 0.2:.3f}", "-i", str(c["path"])]
+                    zw, zh = round(width * 1.08 / 2) * 2, round(height * 1.08 / 2) * 2
+                    cut_f = (f"scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={zw}:{zh},"
+                             f"crop={width}:{height}:x='({zw}-{width})/2*min(1,t/{cb - ca:.3f})':y='({zh}-{height})/2*min(1,t/{cb - ca:.3f})',fps={FPS}")
+                else:
+                    command += ["-reinit_filter", "0", "-ss", f"{float(c.get('start') or 0):.3f}", "-t", f"{cb - ca + 0.2:.3f}", "-i", str(c["path"])]
+                    cut_f = f"fps={FPS},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+                filters += (f";[{k}:v]{cut_f},setsar=1,format=yuv420p,setpts=PTS-STARTPTS+{ca:.3f}/TB[cw{j}]"
+                            f";[{under}][cw{j}]overlay=0:0:enable='between(t,{ca:.3f},{cb - 0.001:.3f})':eof_action=pass[cwo{j}]")
+                under = f"cwo{j}"
+            filters += f";[{under}][1:v]overlay={ov_at[0]}:{ov_at[1]}:format={OVERLAY_FORMAT}"
             if title_png:
                 k = command.count("-i")
                 command += ["-i", str(title_png)]

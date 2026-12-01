@@ -135,3 +135,10 @@ speaking, and a judge or lawyer got a courtroom picture: a courtroom over a cour
 Cutaway rows in your list still always win, and you can still change any picture or switch one off.
 The prompts now ask for the verbatim words (not a count) and say a cutaway shows what the words are
 about, never C / court under someone filmed in court.
+
+## Soundbites on the Edit page (v0.4.91)
+
+The same re-cut list can now be loaded on the Edit page, so the real voices go into the one export
+(see `SOUNDBITES.md`). The Re-cut page stays for videos finished elsewhere. When the project already
+plays soundbites from the Edit page, the Re-cut page warns that re-cutting a video rendered here
+would add them twice.
