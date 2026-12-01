@@ -12,6 +12,7 @@ from dataclasses import dataclass, asdict
 from typing import Callable
 import ai
 import editorial
+import soundbites
 import storage as store
 
 
@@ -547,16 +548,7 @@ def _run(
         check()
         p = load()
         if not p.get("narration_id") and audio:
-            scenes = copy.deepcopy(p.get("scenes", []))
-            cursor = 0.0
-            for scene in scenes:
-                scene.update(
-                    audio_start=round(cursor, 3),
-                    audio_duration=scene["duration"],
-                    timing="estimated",
-                    captions=[],
-                )
-                cursor += scene["duration"]
+            scenes = soundbites.retime_for_new_voice(copy.deepcopy(p.get("scenes", [])), soundbites.stored(p))
             p = save(
                 "narration",
                 "Reusing your selected recording",

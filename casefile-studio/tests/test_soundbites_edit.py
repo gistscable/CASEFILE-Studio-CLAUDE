@@ -439,7 +439,7 @@ def test_the_editor_add_on_explains_both_ways_and_warns_against_doing_both():
 
 def test_version_is_0_4_91():
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.91"
+    assert v >= "0.4.91"  # v0.4.92 pins the exact version in test_v092.py
     assert server.app.version == v
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html

@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.91", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.92", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -797,15 +797,8 @@ async def update_project(id: str, request: Request):
                 if value != p.get(field):
                     p[field] = value
                     if field == "narration_id" and value:
-                        cursor = 0
-                        for s in p["scenes"]:
-                            s.update(
-                                audio_start=round(cursor, 3),
-                                audio_duration=s["duration"],
-                                timing="estimated",
-                                captions=[],
-                            )
-                            cursor += s["duration"]
+                        # v0.4.92 a soundbite keeps its place: the narration does not run on under it
+                        soundbites.retime_for_new_voice(p["scenes"], soundbites.stored(p))
                     p["review"]["picture"] = False
         if "review" in changes:
             p["review"] = {
