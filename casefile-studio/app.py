@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.91", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.92", docs_url="/api/docs")
 
 
 @app.middleware("http")

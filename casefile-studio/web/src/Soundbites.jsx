@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SpeedVideo } from "./SpeedVideo.jsx";
 import { splitWho } from "./effects.js";
-import { AlertTriangle, CheckCircle2, Info, MessageSquareQuote, Play, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, MessageSquareQuote, Play, Plus, Scissors, Trash2, Upload, X } from "lucide-react";
 
 // v0.4.91 Soundbites on the Edit page. A soundbite is a clip that plays with its own sound inside
 // the edit: at "narration stops at" the narration stops, the clip plays, and the narration
@@ -144,6 +144,139 @@ function ClipPreview({ asset, start, end }) {
 const blank = (at) => ({ id: "", asset_id: null, source_id: "", in: 0, out: 5, narr_at: at, narr_resume: at, who: "", name_card: false, card_name: "", card_role: "",
   words: "", captions: "own", audio_cleared: false, enabled: true, origin: "hand", cutaways: { auto: true, rows: [], off: [], pick: {} } });
 const newId = () => [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+
+const SOURCE_ID = /^([A-Z]{1,3}\d{1,3})(?![A-Za-z0-9])/;
+
+/** v0.4.92 Split the narration at one moment and insert a clip that plays with its own picture
+ * and sound (CapCut's split + insert). The narration stops there, the clip plays, and the
+ * narration carries on where it stopped; everything after moves later by the clip's length. */
+export function SplitInsert({ project, api, at, onProject, onClose, onSeek, onMore, onError, onNotify }) {
+  const videos = (project?.assets || []).filter((a) => a.kind === "video" && !String(a.name).toUpperCase().startsWith("BASE-"));
+  const [assetId, setAssetId] = useState(() => (videos.find((a) => a.has_audio) || videos[0])?.id || "");
+  const asset = videos.find((a) => a.id === assetId);
+  const [from, setFrom] = useState(0);
+  const [to, setTo] = useState(() => Math.min(10, asset?.duration || 10));
+  const [who, setWho] = useState("");
+  const [words, setWords] = useState("");
+  const [cleared, setCleared] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setFrom(0);
+    setTo(Math.min(10, asset?.duration || 10));
+  }, [assetId]);
+  useEffect(() => {
+    const key = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  });
+  const length = to - from;
+  const problem = !asset
+    ? "Choose the video the clip comes from."
+    : !asset.has_audio
+      ? "This video has no sound. Choose one with sound."
+      : length < 0.5
+        ? "The clip must be at least 0.5 s long."
+        : length > 90
+          ? "A clip can be at most 90 s long."
+          : asset.duration && to > asset.duration + 0.001
+            ? `The video is only ${showTime(asset.duration)} long.`
+            : "";
+
+  async function insert(more) {
+    if (problem) return;
+    setBusy(true);
+    const b = {
+      ...blank(Math.round(at * 1000) / 1000), id: newId(), asset_id: asset.id, source_id: (asset.name.match(SOURCE_ID) || [])[1] || "",
+      in: from, out: to, who: who.trim(), words: words.trim(), name_card: !!who.trim(), audio_cleared: cleared,
+    };
+    try {
+      const r = await api(`/api/projects/${project.id}/soundbites`, "PUT", { soundbites: [...(project.episode?.soundbites || []), b] });
+      onProject(r.project);
+      if (more) return onMore(b.id);
+      let t = 0;
+      for (const s of r.project.scenes || []) {
+        if (s.soundbite_id === b.id) {
+          onSeek(t);
+          break;
+        }
+        t += s.duration;
+      }
+      onNotify(
+        cleared
+          ? `Split at narration ${showTime(at)}. The clip (${showTime(length)}) is in with its own picture and sound; everything after it moved later.`
+          : "Added, but it stays out of the video until you tick “I may play this clip’s original audio” (click the soundbite to open it).",
+      );
+      onClose();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className="modal sb-split" role="dialog" aria-modal="true" aria-label="Split and insert a soundbite">
+        <header className="modal-header">
+          <h2><Scissors size={16} /> Split the narration at {showTime(at)} and insert a clip</h2>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button>
+        </header>
+        <div className="sb-split-map" aria-hidden="true">
+          <span className="narr">Narration</span>
+          <Scissors size={13} />
+          <span className="clip">The clip: its own picture and sound</span>
+          <Scissors size={13} />
+          <span className="narr">Narration continues</span>
+        </div>
+        {videos.length ? (
+          <>
+            <label className="sb-field">
+              Video
+              <select aria-label="The video the clip comes from" value={assetId} onChange={(e) => setAssetId(e.target.value)}>
+                {videos.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}{a.has_audio ? "" : " (no sound)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <ClipPreview asset={asset} start={from} end={to} />
+            <div className="rc-row">
+              <label className="sb-field">Clip from <Time label="Clip from" value={from} onChange={setFrom} /></label>
+              <label className="sb-field">to <Time label="Clip to" value={to} onChange={setTo} /></label>
+              <span className="rc-note">{length > 0 ? `${showTime(length)} long` : ""}</span>
+            </div>
+            <label className="sb-field">
+              Who speaks (optional, shown as a name card)
+              <input aria-label="Who speaks" value={who} placeholder="Dana Rivers (mother)" onChange={(e) => setWho(e.target.value)} />
+            </label>
+            <label className="sb-field">
+              Their words (optional, shown as captions)
+              <textarea aria-label="Their words" rows={2} value={words} onChange={(e) => setWords(e.target.value)} />
+            </label>
+            <label className="rc-check sb-all">
+              <input type="checkbox" aria-label="I may play this clip's original audio" checked={cleared} onChange={(e) => setCleared(e.target.checked)} />
+              I may play this clip’s original audio (needed before it plays in the video)
+            </label>
+            <p className="rc-note">
+              The narration carries on where it stopped. To skip some narration, or to change the clip’s length, drag the edges on the timeline afterwards.
+            </p>
+            {problem && <p className="rc-warn">{problem}</p>}
+          </>
+        ) : (
+          <p className="rc-warn">There is no video in the project yet. Fetch it from the guide or upload it (Media), then come back.</p>
+        )}
+        <footer className="modal-footer">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn" disabled={busy || !!problem} onClick={() => insert(true)}>More settings…</button>
+          <button className="btn primary" disabled={busy || !!problem} aria-label="Split and insert" onClick={() => insert(false)}>
+            <Scissors size={13} /> Split and insert
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}
 
 /** The Soundbites window: load a re-cut list, add soundbites by hand, and set each one. */
 export function SoundbiteDialog({ project, api, locked, request, onProject, onClose, onSeek, onError, onNotify }) {

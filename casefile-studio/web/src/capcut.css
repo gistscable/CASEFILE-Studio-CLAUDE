@@ -2224,3 +2224,165 @@
   color: #8b9299;
   font-size: 10px;
 }
+
+/* v0.4.92 Soundbites as a real split: the clip on the picture track, a gap on the narration track */
+.timeline-content > .sb-seam {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  width: 0;
+  border-left: 2px dashed #e0b450b0;
+  pointer-events: none;
+  z-index: 5;
+}
+.visual-lane .clip.sb-scene {
+  border: 2px solid #e0b450;
+  box-shadow: inset 0 0 0 1px #00000055;
+}
+.clip .sb-own {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #e0b450;
+  color: #1c1608;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 9px;
+}
+.sb-handle,
+.gap-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background: #e0b450;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 6;
+  opacity: 0.85;
+}
+.sb-handle:hover,
+.gap-handle:hover {
+  opacity: 1;
+  background: #ffd36e;
+}
+.sb-handle.left,
+.gap-handle.stop {
+  left: -1px;
+  border-radius: 3px 0 0 3px;
+}
+.sb-handle.right,
+.gap-handle.resume {
+  right: -1px;
+  border-radius: 0 3px 3px 0;
+}
+.sb-handle::after,
+.gap-handle::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 30%;
+  bottom: 30%;
+  width: 2px;
+  background: #1c1608aa;
+  border-radius: 1px;
+}
+.voice-gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border: 1px solid #e0b450;
+  border-radius: 3px;
+  background: repeating-linear-gradient(135deg, #2a241a 0 6px, #221d15 6px 12px);
+  cursor: pointer;
+  z-index: 2;
+}
+.voice-gap .gap-wave {
+  position: absolute;
+  inset: 2px 10px;
+  opacity: 0.75;
+}
+.voice-gap .gap-wave .wave {
+  width: 100%;
+  height: 100%;
+}
+.voice-gap .gap-text {
+  position: absolute;
+  left: 12px;
+  top: 2px;
+  right: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #f1d48c;
+  font-size: 9px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.sb-drag-tip {
+  position: fixed;
+  z-index: 9999;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #1c1608;
+  border: 1px solid #e0b450;
+  color: #f1d48c;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sb-tool {
+  color: #e0b450;
+}
+.sb-split {
+  width: min(560px, 94vw);
+}
+.sb-split .modal-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.sb-split > *:not(.modal-header):not(.modal-footer) {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+.sb-split .sb-field {
+  margin-top: 8px;
+}
+.sb-split textarea,
+.sb-split input:not([type="checkbox"]),
+.sb-split select {
+  width: 100%;
+}
+.sb-split .rc-row .sb-field input {
+  width: 90px;
+}
+.sb-split-map {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #e0b450;
+}
+.sb-split-map span {
+  padding: 5px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.sb-split-map .narr {
+  background: #1f3a33;
+  color: #a9d6c8;
+}
+.sb-split-map .clip {
+  position: static;
+  height: auto;
+  flex: 1;
+  border: 2px solid #e0b450;
+  background: #2a241a;
+  color: #f1d48c;
+  text-align: center;
+}

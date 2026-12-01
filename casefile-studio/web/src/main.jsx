@@ -6,7 +6,8 @@ import { SpeedButtons, SpeedVideo } from "./SpeedVideo.jsx";
 import { normaliseLayout, timelineHeight, fitEdit, rulerTicks, captionBlocks, zoomScroll, LIMITS, LAYOUT_DEFAULTS } from "./editLayout.js";
 import CaseDesk from "./CaseDesk.jsx";
 import Recut from "./Recut.jsx";
-import { SoundbiteLane, SoundbiteDialog, narrationAt, showTime as sbTime } from "./Soundbites.jsx";
+import { SoundbiteLane, SoundbiteDialog, SplitInsert, narrationAt, showTime as sbTime } from "./Soundbites.jsx";
+import { dragged as biteDragged, unchanged as biteUnchanged, dragNote as biteDragNote, gapNote as biteGapNote } from "./soundbiteEdit.js";
 import SportsEdit, { SPORTS_NICHES } from "./SportsEdit.jsx";
 import CaptionStyles from "./CaptionStyles.jsx";
 import Effects from "./Effects.jsx";
@@ -440,7 +441,9 @@ function App() {
     [laneWidth, setLaneWidth] = useState(800),
     // v0.4.91 the Soundbites window ({} / {id} / {addAt: narration seconds}) and the right-click menu
     [bitesReq, setBitesReq] = useState(null),
-    [sbMenu, setSbMenu] = useState(null);
+    [sbMenu, setSbMenu] = useState(null),
+    [splitReq, setSplitReq] = useState(null), // v0.4.92 split the narration and insert a soundbite
+    [biteDrag, setBiteDrag] = useState(null); // v0.4.92 an edge of a soundbite being dragged
   const setLayout = (patch) =>
     setLayoutState((cur) => {
       const next = normaliseLayout({ ...cur, ...(typeof patch === "function" ? patch(cur) : patch) });
@@ -731,6 +734,47 @@ function App() {
     if (e.status === 412) setModal("settings");
     notify(e.message || String(e), "error");
   };
+  // v0.4.92 Drag an edge of a soundbite on the timeline: the clip's start or end (picture track),
+  // or where the narration stops / continues (the gap on the narration track). Saved on release;
+  // the edit is rebuilt so everything after it moves.
+  const biteById = (id) => (project?.episode?.soundbites || []).find((b) => b.id === id);
+  function dragBite(e, s, field) {
+    const bite = biteById(s.soundbite_id);
+    if (locked || !bite || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const content = timelineRef.current?.querySelector(".timeline-content");
+    const perSec = (content?.getBoundingClientRect().width || 1) / Math.max(0.001, duration);
+    const clip = assets.find((a) => a.id === s.asset_id);
+    const x0 = e.clientX;
+    let next = null;
+    setPlaying(false);
+    let frame = 0;
+    const move = (ev) => {
+      next = biteDragged(bite, field, (ev.clientX - x0) / perSec, clip?.duration);
+      const shown = { id: bite.id, field, px: ev.clientX - x0, x: ev.clientX, y: ev.clientY, bite: next };
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setBiteDrag(shown)); // one redraw per screen frame
+    };
+    const up = async () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (!next || biteUnchanged(bite, next)) return setBiteDrag(null);
+      try {
+        const list = (project.episode.soundbites || []).map((b) => (b.id === bite.id ? next : b));
+        const r = await api(`/api/projects/${project.id}/soundbites`, "PUT", { soundbites: list });
+        setProject(r.project);
+        notify(biteDragNote(next, field) + ". Everything after it has moved.");
+      } catch (err) {
+        report(err);
+      } finally {
+        setBiteDrag(null);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
   const acceptProject = (p) => {
     rememberSetup(p)
       .then(setBackupStatus)
@@ -3993,14 +4037,36 @@ function App() {
             onOpenEdit={() => { setTab("edit"); openLeft("graphics"); }}
           />
         )}
+        {biteDrag && (
+          <div className="sb-drag-tip" style={{ left: biteDrag.x + 12, top: biteDrag.y - 34 }}>
+            {biteDragNote(biteDrag.bite, biteDrag.field)}
+          </div>
+        )}
         {sbMenu && (
           <div className="sb-menu-backdrop" onMouseDown={() => setSbMenu(null)} onContextMenu={(e) => { e.preventDefault(); setSbMenu(null); }}>
             <div className="sb-menu" role="menu" style={{ left: sbMenu.x, top: sbMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
-              <button role="menuitem" onClick={() => { setBitesReq({ addAt: sbMenu.at }); setSbMenu(null); }}>
-                <MessageSquareQuote size={13} /> Add soundbite here <small>narration {sbTime(sbMenu.at)}</small>
+              <button role="menuitem" onClick={() => { setSplitReq({ at: sbMenu.at }); setSbMenu(null); }}>
+                <Scissors size={13} /> Split here and insert a soundbite <small>narration {sbTime(sbMenu.at)}</small>
+              </button>
+              <button role="menuitem" onClick={() => { setBitesReq({}); setSbMenu(null); }}>
+                <MessageSquareQuote size={13} /> Open the soundbites
               </button>
             </div>
           </div>
+        )}
+        {splitReq && project && (
+          <SplitInsert
+            key={"split" + project.id + splitReq.at}
+            project={project}
+            api={api}
+            at={splitReq.at}
+            onProject={setProject}
+            onClose={() => setSplitReq(null)}
+            onSeek={(t) => { setTab("edit"); setPlaying(false); setTime(t + 0.001); }}
+            onMore={(id) => { setSplitReq(null); setBitesReq({ id }); }}
+            onError={report}
+            onNotify={notify}
+          />
         )}
         {bitesReq && project && (
           <SoundbiteDialog
@@ -4517,6 +4583,18 @@ function App() {
                     <Scissors size={13} />
                     <span>Split</span>
                   </button>
+                  {bitesOn && (
+                    <button
+                      className="timeline-tool cc-tool sb-tool"
+                      title="Split the narration at the playhead and insert a clip that plays with its own picture and sound"
+                      aria-label="Split and insert a soundbite at the playhead"
+                      onClick={() => setSplitReq({ at: narrationAt(scenes, offsets, time) })}
+                      disabled={locked || !!activeScene?.insert_audio}
+                    >
+                      <MessageSquareQuote size={13} />
+                      <span>Soundbite</span>
+                    </button>
+                  )}
                   <IconButton icon={Plus} label="Add scene" onClick={addScene} disabled={locked} />
                   <span className="toolbar-sep" />
                   <div className="track-tools">
@@ -4707,6 +4785,15 @@ function App() {
                         );
                       })()}
                     </div>
+                    {/* v0.4.92 where the narration is split for a soundbite, across every track */}
+                    {scenes.map((s, i) =>
+                      s.insert_audio ? (
+                        <React.Fragment key={"seam" + s.id}>
+                          <i className="sb-seam" style={{ left: `${(offsets[i] / duration) * 100}%` }} />
+                          <i className="sb-seam" style={{ left: `${((offsets[i] + s.duration) / duration) * 100}%` }} />
+                        </React.Fragment>
+                      ) : null,
+                    )}
                     {overlayOn && (
                       <div className="overlay-lane">
                         {/* v0.4.67 graphics, stickers and the subscribe animation as clips on their own track (CapCut's effects track) */}
@@ -4744,7 +4831,8 @@ function App() {
                         onOpen={(req) => {
                           if (locked) return;
                           if (req.addAt != null) setSbMenu(null);
-                          setBitesReq(req.addAt != null ? { addAt: narrationAt(scenes, offsets, req.addAt) } : req);
+                          if (req.addAt != null) setSplitReq({ at: narrationAt(scenes, offsets, req.addAt) });
+                          else setBitesReq(req);
                         }}
                         onSeek={(t) => { setPlaying(false); setTime(t); }}
                       />
@@ -4792,10 +4880,21 @@ function App() {
                     <div className="visual-lane">
                       {scenes.map((s, i) => {
                         const a = assets.find((a) => a.id === s.asset_id);
+                        const bite = s.soundbite_id ? biteById(s.soundbite_id) : null;
+                        const dragging = biteDrag && bite && biteDrag.id === bite.id ? biteDrag : null;
                         return (
                           <button
-                            className={`clip ${selected?.id === s.id ? "selected" : ""}`}
+                            className={`clip ${selected?.id === s.id ? "selected" : ""} ${s.insert_audio ? "sb-scene" : ""}`}
                             key={s.id}
+                            title={s.insert_audio ? `${s.title} · plays with its own picture and sound · drag its edges to change where the clip starts or ends` : undefined}
+                            onContextMenu={(e) => {
+                              if (!bitesOn || locked || s.insert_audio) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              const t = offsets[i] + ((e.clientX - r.left) / Math.max(1, r.width)) * s.duration;
+                              setSbMenu({ x: e.clientX, y: e.clientY, at: narrationAt(scenes, offsets, t) });
+                            }}
                             style={{
                               left: `${(offsets[i] / duration) * 100}%`,
                               width: `${(s.duration / duration) * 100}%`,
@@ -4810,7 +4909,18 @@ function App() {
                           >
                             <span>
                               {String(i + 1).padStart(2, "0")} <i>{s.title}</i>
+                              {s.insert_audio && <em className="sb-own">own sound</em>}
                             </span>
+                            {bite && !locked && (
+                              <>
+                                <b className="sb-handle left" title="Drag: where the clip starts" aria-label="Drag where the clip starts"
+                                  style={dragging?.field === "in" ? { transform: `translateX(${dragging.px}px)` } : undefined}
+                                  onPointerDown={(e) => dragBite(e, s, "in")} onClick={(e) => e.stopPropagation()} />
+                                <b className="sb-handle right" title="Drag: where the clip ends" aria-label="Drag where the clip ends"
+                                  style={dragging?.field === "out" ? { transform: `translateX(${dragging.px}px)` } : undefined}
+                                  onPointerDown={(e) => dragBite(e, s, "out")} onClick={(e) => e.stopPropagation()} />
+                              </>
+                            )}
                             {i > 0 && transitionId(s.transition) !== "none" && (
                               <em
                                 className="tr-marker"
@@ -4822,7 +4932,7 @@ function App() {
                                 }}
                               />
                             )}
-                            {selected?.id === s.id && (
+                            {selected?.id === s.id && !s.insert_audio && (
                               <>
                                 <b
                                   className="trim-handle left"
@@ -4848,6 +4958,39 @@ function App() {
                       {voice ? (
                         <>
                           {scenes.map((s, i) => {
+                            if (s.insert_audio) {
+                              // v0.4.92 the narration is split here: a gap with the clip's own sound in it
+                              const bite = s.soundbite_id ? biteById(s.soundbite_id) : null;
+                              const clip = assets.find((a) => a.id === s.asset_id);
+                              const wf = clip?.waveform || [];
+                              const cd = clip?.duration || 1;
+                              const w0 = Math.floor(((s.trim_start || 0) / cd) * wf.length);
+                              const w1 = Math.ceil((((s.trim_start || 0) + s.duration) / cd) * wf.length);
+                              const dragging = biteDrag && bite && biteDrag.id === bite.id ? biteDrag : null;
+                              const who = bite?.who || bite?.card_name || "";
+                              return (
+                                <div
+                                  className="voice-gap"
+                                  key={s.id}
+                                  title={`${biteGapNote(bite, who)}${bite ? ` · narration stops at ${sbTime(bite.narr_at)}, continues from ${sbTime(bite.narr_resume)} · drag the edges to change them` : " (set in the editing guide)"}`}
+                                  style={{ left: `${(offsets[i] / duration) * 100}%`, width: `${(s.duration / duration) * 100}%` }}
+                                  onClick={(e) => { e.stopPropagation(); setPlaying(false); setTime(offsets[i] + 0.001); }}
+                                >
+                                  <span className="gap-wave"><Wave values={wf.slice(w0, Math.max(w0 + 1, w1))} color="#e0b450" /></span>
+                                  <span className="gap-text">{biteGapNote(bite, who)}</span>
+                                  {bite && !locked && (
+                                    <>
+                                      <b className="gap-handle stop" title="Drag: where the narration stops" aria-label="Drag where the narration stops"
+                                        style={dragging?.field === "stop" ? { transform: `translateX(${dragging.px}px)` } : undefined}
+                                        onPointerDown={(e) => dragBite(e, s, "stop")} onClick={(e) => e.stopPropagation()} />
+                                      <b className="gap-handle resume" title="Drag: where the narration continues (later = skip some narration)" aria-label="Drag where the narration continues"
+                                        style={dragging?.field === "resume" ? { transform: `translateX(${dragging.px}px)` } : undefined}
+                                        onPointerDown={(e) => dragBite(e, s, "resume")} onClick={(e) => e.stopPropagation()} />
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            }
                             const peaks = voice.waveform || [],
                               start = Math.floor(
                                 ((s.audio_start || 0) / (voice.duration || 1)) *

@@ -20,8 +20,22 @@ The **Soundbites** lane on the Edit timeline, under Overlays (guide projects onl
 who speaks. A guide "Audio break:" shows in the same lane with a dashed edge (it is set in the guide).
 A red marker shows a soundbite that is switched on but left out; click it to see why.
 
-Open the Soundbites window with **+** on the lane, by clicking a block, or by right-clicking a
-caption or the narration and choosing **Add soundbite here**.
+Open the Soundbites window with **+** on the lane or by clicking a block.
+
+## What the split looks like (v0.4.92)
+
+A soundbite splits the edit, as in CapCut. At the split (gold dashed lines across every track):
+
+- the **picture track** shows the clip itself, with a gold edge and "own sound";
+- the **narration track** shows a gap: the narrator is paused, and the clip's own sound wave is drawn
+  in it ("Narration paused · Dana Rivers's own sound");
+- after the clip, the narration joins again and everything after it has moved later.
+
+**Drag the gold edges** to change it (the new time shows as you drag; it saves when you let go):
+
+- on the picture track: the left edge = where the clip starts, the right edge = where it ends;
+- on the narration track: the left edge of the gap = where the narration stops, the right edge =
+  where it continues (drag it later to skip some narration).
 
 ## Ways to add them
 
@@ -35,7 +49,11 @@ caption or the narration and choosing **Add soundbite here**.
 2. **Load my re-cut list** (optional). A separate `recut_list.md`, or a guide file, can still be loaded
    in the Soundbites window. A clip already in from the guide is not added twice.
 3. **Guide audio breaks** appear in the lane by themselves.
-4. **By hand:** **Add a soundbite**, or right-click a caption or the narration.
+4. **By hand: Split and insert.** Put the playhead where the narrator should stop and press
+   **Soundbite** in the timeline tools, or right-click the narration, a picture or a caption and choose
+   **Split here and insert a soundbite**. Choose the video and the clip's from/to times (a preview
+   plays it), optionally who speaks and their words, tick "I may play this clip's original audio", and
+   press **Split and insert**. The gap opens there. **More settings…** opens the full Soundbites window.
 
 Then tick "I may play this clip's original audio" on each one you clear, or use the one tick for all
 the soundbites that are on. Nothing plays until it is ticked.
