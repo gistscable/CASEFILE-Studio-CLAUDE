@@ -4,7 +4,7 @@
 
 - `0_Gate_Reviewer_Prompt.md` — a second chat that checks every gate.
 - `1_Script_Workflow_Prompts_A_B_and_C.md` — research, footage & soundbite map, script with Re-cut slots, locked package (incl. `recut_plan.md`).
-- `2_Guide-Writer_Prompt_for_Casefile_Studio.md` — editing guide + `recut_list.md` in the format `recut.parse` reads.
+- `2_Guide-Writer_Prompt_for_Casefile_Studio.md` — editing guide with its `## Soundbites` section, in the format `recut.parse` reads (a separate `recut_list.md` only on request).
 - `6_SRT_JSON_Prompt.md` — Prompt 1: correct CapCut's SRT and JSON against the locked script, words only. After it comes the Guide-Writer prompt (there is no Prompt 2).
 
 v3: soundbite-rich films. The producer sets the finished minutes and a soundbite share

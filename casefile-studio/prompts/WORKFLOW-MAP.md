@@ -5,9 +5,9 @@ hand instead of the Case desk page. The Case desk fills in the prompts and runs 
 for you; here you do those yourself, with the small sums and checklists below.
 
 ```
- 1 SCRIPT          2 RECORD        3 CAPTIONS       4 GUIDE           5 CASEFILE         6 RE-CUT
- WRITER chat   →   your voice  →   CAPTIONS chat →  GUIDE chat    →   load + render  →   real voices in
- + REVIEWER        SRT + JSON      Prompt 1         Guide-Writer      final video        download
+ 1 SCRIPT          2 RECORD        3 CAPTIONS       4 GUIDE           5 CASEFILE         6 SOUNDBITES
+ WRITER chat   →   your voice  →   CAPTIONS chat →  GUIDE chat    →   load the guide →   tick each clip,
+ + REVIEWER        SRT + JSON      Prompt 1         Guide-Writer      (soundbites in)    one final video
  Prompt A, B, C                                     + REVIEWER
 ```
 
@@ -20,7 +20,7 @@ for you; here you do those yourself, with the small sums and checklists below.
 | **WRITER** | Research and script (stage 1) | Prompt A (`1_Script_Workflow_Prompts_A_B_and_C.md`) |
 | **REVIEWER** | Checks every gate, stages 1 and 4 | The Gate Reviewer prompt (`0_Gate_Reviewer_Prompt.md`). It answers "Ready. Which gate?" |
 | **CAPTIONS** | Corrects CapCut's SRT and JSON (stage 3) | Prompt 1 (`6_SRT_JSON_Prompt.md`) |
-| **GUIDE** | Editing guide and `recut_list.md` (stage 4) | The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) |
+| **GUIDE** | Editing guide, with its Soundbites section (stage 4) | The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) |
 
 Paste only the text inside the grey prompt box of each file, not the notes around it.
 
@@ -144,17 +144,17 @@ Paste the **Guide-Writer prompt**, then run the gate loop for each phase:
 | Gate | GUIDE does | Check these yourself |
 |---|---|---|
 | **GV1 Inventory** | Timed beats, safe windows per source, the no-go windows around each clip | Coverage sums are shown. |
-| **GV2 Base list + re-cut list** | Base picture table, then `recut_list.md` with Cut from / Cut to read from the JSON | **The re-cut list check below.** |
+| **GV2 Base list + soundbites** | Base picture table, then the guide's `## Soundbites` section with Cut from / Cut to read from the JSON | **The soundbites check below.** |
 | **GV3 Cards** | One chapter of cards at a time | No suspect picture under a victim or family line. |
 | **GV4 Assemble + audit** | The whole guide, checked in code | No `Audio break:` lines anywhere. |
 
-**Ask at GV4 for the hand-over:** the guide (`editing_guide.md`), `recut_list.md`, the script for
+**Ask at GV4 for the hand-over:** the guide (`editing_guide.md`, with its Soundbites section), the script for
 the editor, the base pictures named and in one zip, and the download list (which YouTube video
 to save under which name).
 
-### The re-cut list check (GV2)
+### The soundbites check (GV2)
 
-Put `recut_list.md` next to your locked `recut_plan.md`:
+Put the guide's `## Soundbites` section next to your locked `recut_plan.md`:
 - the same RC numbers, nothing missing, nothing added (a dropped clip needs your yes);
 - the same clip (S-ID) and the same window for each RC;
 - Words holds the spoken words, never a number like "39";
@@ -179,16 +179,22 @@ covers the moment before the first word itself. Doing it anyway does no harm.
 **Things that undo a step:** any upload, Reshuffle or guide load after the sign-off needs a
 new sign-off. Do the sign-off last.
 
-## Stage 6: the real voices (Re-cut page)
+## Stage 6: the real voices (Edit page, before the final video)
 
-1. Open the **Re-cut** tab and choose the video you just rendered.
-2. **Load my re-cut list** → choose `recut_list.md`.
-3. If clips are missing, press **Fetch these clips** (or upload them named `S05.mp4` and so on).
-4. On each insert, tick **I may play this clip's original audio**. That is your decision,
-   clip by clip.
-5. **Make the re-cut.** Play the result at every insert. If a word is clipped, move "stops at"
-   or "continue from" by a few tenths of a second and make it again.
-6. **Download the re-cut.** That is the finished film.
+Do this before step 6 of stage 5 (the sign-off and **Make final video**).
+
+1. Loading the guide already put its soundbites in the **Soundbites** lane of the Edit page
+   (optional ones switched off). Episode setup says how many came in.
+2. If a clip is missing, use **Fetch from guide** (or upload it named `S05.mp4` and so on).
+3. Open **Soundbites**. On each one, tick **I may play this clip's original audio** (or the one
+   tick for all that are on). That is your decision.
+4. Press **Hear it in the edit** at each one. If a word is clipped, move "stops at" or
+   "continues from" by a few tenths of a second.
+5. Then sign off and **Make final video**. The real voices are in it: one export.
+
+**Re-cut page (optional):** only for a video finished somewhere else, such as a CapCut export.
+Ask the GUIDE chat for a separate `recut_list.md`, load it on the Re-cut tab, tick each insert,
+make the re-cut and download. Never use both ways for the same video, or each clip plays twice.
 
 ## Hand-over checklist
 
@@ -197,5 +203,5 @@ new sign-off. Do the sign-off last.
 | Stage 1 (gate 8) | Stage 2, 4, 5 | The locked package + the script for the editor |
 | Stage 2 | Stage 3 | CapCut SRT + JSON (originals) |
 | Stage 3 | Stage 4, 5 | Corrected SRT + corrected JSON |
-| Stage 4 (GV4) | Stage 5, 6 | `editing_guide.md`, `recut_list.md`, base pictures zip, download list |
-| Stage 5 | Stage 6 | The final video |
+| Stage 4 (GV4) | Stage 5, 6 | `editing_guide.md` (with its Soundbites section), base pictures zip, download list |
+| Stage 6 | You | The final video, real voices in it |

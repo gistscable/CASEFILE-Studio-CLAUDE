@@ -559,3 +559,13 @@ def test_a_guide_soundbite_you_already_added_by_hand_is_not_added_twice():
     got = soundbites.merge(hand, recut.parse(LIST.replace("Y07", "S03")), "guide")
     assert [(b["origin"], b["narr_at"]) for b in got] == [("hand", 3.0), ("guide", 12.0)]
     assert got[0]["audio_cleared"]
+
+
+def test_the_example_guide_shows_the_soundbites_section():
+    raw = (APP / "examples" / "base-fill" / "editing-guide-example.md").read_text()
+    g = episode.parse_guide(raw)
+    assert len(g["cues"]) == 5 and [s["id"] for s in g["sources"]] == ["S01", "S02"]
+    got = [(b["rc"], b["at"], b["until"], b["start"], b["end"], b["source_id"], b["optional"]) for b in g["soundbites"]]
+    assert got == [("RC-01", 24.0, 24.4, 65.0, 79.0, "S02", False), ("RC-02", 41.2, 41.6, 130.0, 136.0, "S02", True)]
+    assert g["soundbites"][0]["cutaways"][0]["from"] == 5.0
+    assert "**Audio break:**" not in raw

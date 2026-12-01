@@ -1,6 +1,6 @@
 # Example production guide (fictional demo of the base-image format)
 
-**Standing boundaries:** Fictional example. Keep narration unchanged; mute source audio; label archive images honestly.
+**Standing boundaries:** Fictional example. Keep narration unchanged; mute source audio on footage cards; real voices come only from the Soundbites section below; label archive images honestly.
 
 ## Project setup
 
@@ -53,12 +53,44 @@
 **Fill:** S / court
 **Show:** No courtroom footage available; court base images of the suspect stand in.
 
+## Soundbites
+
+The real voices. Casefile reads this section when the guide is loaded and puts each soundbite on
+the Edit page: the narration stops at "Cut from", the clip plays with its own picture and sound,
+and the narration carries on from "Cut to". Cut from / Cut to are times on the recorded narration
+(fictional here). "(optional)" in the Chapter cell = it comes in switched off.
+
+| RC | Chapter | Cut from | Cut to | Length | Captions |
+|---|---|---|---|---|---|
+| RC-01 | 1 | 00:24.00 | 00:24.40 | 14.0 s | delete |
+| RC-02 | 1 (optional) | 00:41.20 | 00:41.60 | 6.0 s | delete |
+
+### The clips that will play
+
+| RC | Chapter | Who | Clip | Window | Words |
+|---|---|---|---|---|---|
+| RC-01 | 1 | Dana Rivers (mother) | [Harbor Vale News](https://example.org/family-appeal) (`S02`) | 1:05.00–1:19.00 | "We just want to know what happened to our son that night. Someone out there knows." |
+| RC-02 | 1 | Officer Lane (police spokesperson) | [Harbor Vale News](https://example.org/family-appeal) (`S02`) | 2:10.00–2:16.00 | "The investigation remains open." |
+
+### Cutaways
+
+Times are inside the clip (0:00 = the clip's first frame). The speaker is on screen first and last.
+
+| RC | From | To | Show | Words |
+|---|---|---|---|---|
+| RC-01 | 0:05.00 | 0:09.00 | `BASE-V--portrait--01.jpg` | "what happened to our son" |
+
 ## Source library
 
 ### S01 — Harbor Vale News: street report
 - Uploader: Harbor Vale News · Upload: 2024-06-02
 - YouTube: https://example.org/news-report
 - Save as: `S01.mp4` · Window: 0:10–0:14
+
+### S02 — Harbor Vale News: family appeal
+- Uploader: Harbor Vale News · Upload: 2024-06-05
+- YouTube: https://example.org/family-appeal
+- Save as: `S02.mp4` · Soundbites only (RC-01 1:05–1:19, RC-02 2:10–2:16); no footage card uses these windows
 
 ## Base clips
 
@@ -80,4 +112,5 @@ for any stretch of narration with no matching clip, with relevant tags and varie
 | Save as | Type | Where to get it | Window |
 |---|---|---|---|
 | `S01.mp4` | footage | https://example.org/news-report | 0:10–0:14 |
+| `S02.mp4` | soundbites (full video, not trimmed) | https://example.org/family-appeal | 1:05–1:19, 2:10–2:16 |
 | every `BASE-` file above | base images | see the table above | n/a |
