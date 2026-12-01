@@ -8,6 +8,8 @@ import {
   ExternalLink,
 } from "lucide-react";
 import DownloadRows, { useFetchJob } from "./DownloadRows.jsx";
+import YouTubeSignIn from "./YouTubeSignIn.jsx";
+import { blockedCount } from "./ytblock.js";
 
 // v0.4.19 "Fetch from guide": downloads the guide's YouTube sources and base
 // clips/frames, saves them under the guide's exact names and adds them to
@@ -228,6 +230,9 @@ export default function FetchPanel({
           {status.detail}
         </p>
       )}
+      {backend === "yt-dlp" && !blockedCount(Object.values(fetchJob.job?.files || {})) && (
+        <YouTubeSignIn api={api} disabled={disabled} onError={onError} onNotify={onNotify} />
+      )}
       {!plan?.acknowledged && (
         <label className="ep-checkbox ep-fetch-notice">
           <input
@@ -263,6 +268,7 @@ export default function FetchPanel({
         disabled={disabled || starting || !acknowledged || (backend === "apify" ? needsToken : !status?.ready)}
         onRetry={(ids) => start(ids)}
         onStop={() => fetchJob.job && api(`/api/jobs/${fetchJob.job.id}/cancel`, "POST").catch(onError)}
+        blockedHelp={backend === "yt-dlp" && <YouTubeSignIn api={api} disabled={disabled} onError={onError} onNotify={onNotify} open />}
       />
       {items.length > 0 && (
         <details className="ep-fetch-list">

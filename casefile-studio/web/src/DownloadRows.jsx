@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CheckCircle2, AlertTriangle, RefreshCw, X, LoaderCircle } from "lucide-react";
+import { CheckCircle2, AlertTriangle, RefreshCw, X, LoaderCircle, ShieldAlert } from "lucide-react";
+import { blockedCount, blockedText } from "./ytblock.js";
 
 // v0.4.27 One row per file while fetching: its own bar, percentage, speed and
 // size, a "stalled" warning when nothing moves, and Retry for that file only.
@@ -34,7 +35,7 @@ export function describe(f) {
     text = bits.join(" · ") || "Starting";
   } else if (f.status === "saving") text = "Saving into the project";
   else if (f.status === "done") text = "Done";
-  else if (f.status === "failed") text = f.error || "Failed";
+  else if (f.status === "failed") text = blockedText(f) || f.error || "Failed";
   else if (f.status === "stopped") text = "Stopped before it finished";
   return { pct, stalled, text };
 }
@@ -89,12 +90,14 @@ export function useFetchJob(api, projectId, onFinished, kind = "fetch") {
   return { job, running: !!follow, follow: setFollow };
 }
 
-export default function DownloadRows({ job, running, onRetry, onStop, disabled }) {
+export default function DownloadRows({ job, running, onRetry, onStop, disabled, blockedHelp }) {
   const files = job?.files ? Object.entries(job.files) : [];
   if (!files.length) return null;
   const failed = files.filter(([, f]) => ["failed", "stopped"].includes(f.status));
   const doneCount = files.filter(([, f]) => f.status === "done").length;
   const anyStalled = files.some(([, f]) => describe(f).stalled);
+  // v0.4.91 YouTube's bot check: explain it once, above the list, with the fix
+  const blocked = blockedCount(files.map(([, f]) => f));
   return (
     <div className="dl" aria-label="Downloads">
       <div className="dl-head">
@@ -113,6 +116,20 @@ export default function DownloadRows({ job, running, onRetry, onStop, disabled }
           </button>
         )}
       </div>
+      {blocked > 0 && (
+        <div className="dl-blocked" role="alert">
+          <p>
+            <ShieldAlert size={14} /> <b>YouTube is blocking downloads from your internet connection right now.</b> It asked to "confirm you're not a
+            bot", which YouTube does for a few hours after many downloads in a row. It isn't the guide or the app: the links are fine. The
+            fetch stopped at the first block so the block doesn't get longer.
+          </p>
+          <p>
+            <b>Fix:</b> add your YouTube sign-in (cookies.txt) below, then press Retry. Or wait a few hours and retry, or switch the Downloader to
+            Apify.
+          </p>
+          {blockedHelp}
+        </div>
+      )}
       {anyStalled && (
         <p className="dl-stall-note">
           <AlertTriangle size={12} /> A download has not moved for {STALL_SECONDS}+ seconds. Give it a minute (YouTube sometimes pauses), or press Stop and retry that file.

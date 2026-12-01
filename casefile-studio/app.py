@@ -41,7 +41,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.90", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.91", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -2878,6 +2878,41 @@ class FileProgress:
             return copy.deepcopy(self.files)
 
 
+# v0.4.91 your YouTube sign-in for yt-dlp (a cookies.txt from your browser). It stays on
+# this computer, in the data folder (never in git), readable only by the app.
+def youtube_cookies_path():
+    return DATA / "private" / fetcher.COOKIES_NAME
+
+
+@app.get("/api/fetch/cookies")
+def youtube_cookies_status():
+    f = youtube_cookies_path()
+    return {"saved": f.is_file(), "saved_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime)) if f.is_file() else None,
+            "from_env": bool(os.environ.get("CASEFILE_YTDLP_COOKIES"))}
+
+
+@app.post("/api/fetch/cookies")
+async def youtube_cookies_save(request: Request):
+    body = await request.json()
+    text = str((body or {}).get("text") or "")
+    ok, message, _ = fetcher.cookies_check(text)
+    if not ok:
+        raise HTTPException(422, message)
+    f = youtube_cookies_path()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(f)
+    return {**youtube_cookies_status(), "message": message}
+
+
+@app.delete("/api/fetch/cookies")
+def youtube_cookies_remove():
+    youtube_cookies_path().unlink(missing_ok=True)
+    return youtube_cookies_status()
+
+
 def fetch_downloaders(request, body=None):
     body = body or {}
     cfg = SESSIONS.setdefault(request.state.session, {})
@@ -2890,7 +2925,7 @@ def fetch_downloaders(request, body=None):
     except (TypeError, ValueError):
         height = fetcher.DEFAULT_HEIGHT
     return {
-        "yt-dlp": fetcher.YtDlp(max_height=height),
+        "yt-dlp": fetcher.YtDlp(max_height=height, cookies=youtube_cookies_path()),
         "apify": fetcher.Apify(cfg.get("apify_token"), cfg.get("apify_actor")),
     }
 

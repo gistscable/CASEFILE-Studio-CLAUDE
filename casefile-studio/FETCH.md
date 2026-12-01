@@ -52,3 +52,28 @@ marked **stalled**. **Stop** ends the run; **Retry** on a row downloads only tha
 (**Retry all** when several failed). The failure reason is shown on the row.
 When yt-dlp cuts a section through ffmpeg it gives no percentage; the row then shows the size
 downloaded so far with a moving bar.
+
+## "Sign in to confirm you're not a bot" (v0.4.91)
+
+This message comes from YouTube, not from the guide or the app. After many
+downloads in a row, YouTube can refuse every request from your internet
+connection for a few hours. Before v0.4.91 the app kept trying every file, which
+made the block last longer and filled the list with the same long error.
+
+Now:
+
+- **The fetch stops at the first refusal.** That file says "Blocked by YouTube
+  (bot check)". The rest say "Not tried". One plain explanation shows above the list.
+- **YouTube sign-in.** Under the Downloader (and in the blocked box, also in
+  Re-cut), press **Add cookies.txt** and pick a cookies.txt exported from
+  youtube.com while signed in. In Chrome, use the free "Get cookies.txt LOCALLY"
+  extension and choose Export. yt-dlp then sends your sign-in with each request.
+  Press Retry.
+- The file stays on your computer, in `data/private/youtube-cookies.txt`. It is
+  never committed to git and never copied into the Docker image, and only the app
+  can read it. **Remove** deletes it. A spare Google account is safest. If YouTube
+  blocks again weeks later, export a fresh file.
+- For Docker or servers, you can point `CASEFILE_YTDLP_COOKIES` at a cookies file
+  instead. A file added in the app takes priority.
+- Other ways round it: wait a few hours, use the Apify downloader, or rebuild the
+  image to get the newest yt-dlp (`docker compose build --no-cache`).

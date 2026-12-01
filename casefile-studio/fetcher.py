@@ -57,6 +57,41 @@ _BASE_NAME = re.compile(
 _URL = re.compile(r"https?://[^\s)<>|\]`\"']+")
 
 
+# v0.4.91 YouTube's bot check. When YouTube decides an internet connection is
+# downloading too much it answers every request with "Sign in to confirm you're
+# not a bot" for hours. Retrying makes it worse, so a fetch stops at the first one
+# and says so plainly. The way through is your own YouTube sign-in: a
+# cookies.txt exported from your browser, which yt-dlp sends with each request.
+BOT_CHECK = re.compile(r"confirm you(?:'|\u2019|’)?re not a bot|sign in to confirm your age|HTTP Error 429", re.I)
+BOT_MESSAGE = (
+    "YouTube blocked this download: it asked to confirm you're not a bot. This is YouTube limiting your internet "
+    "connection for a while (usually after many downloads in a row), not a problem with the guide or the app. "
+    "Fix: add your YouTube sign-in (cookies.txt) under Downloader, then Retry. Or wait a few hours, or use the Apify downloader."
+)
+NOT_TRIED = "Not tried: YouTube is blocking downloads from this connection right now (see the first failed file). Retry after adding your YouTube sign-in."
+COOKIES_NAME = "youtube-cookies.txt"
+
+
+def bot_check(text):
+    """True when a download failed because YouTube wants proof you're not a bot."""
+    return bool(BOT_CHECK.search(str(text or "")))
+
+
+def cookies_check(text):
+    """(ok, message, lines) for a pasted or uploaded cookies.txt (the Netscape format browsers' exporters write)."""
+    text = str(text or "")
+    if len(text) > 2_000_000:
+        return False, "That file is too big to be a cookies.txt.", 0
+    rows = [ln.split("\t") for ln in text.splitlines() if ln.strip() and (not ln.startswith("#") or ln.startswith("#HttpOnly_"))]
+    good = [r for r in rows if len(r) == 7]
+    yt = [r for r in good if "youtube.com" in r[0] or "google.com" in r[0]]
+    if not good:
+        return False, "This isn't a cookies.txt file. Export it with a 'cookies.txt' browser extension while signed in to YouTube.", 0
+    if not yt:
+        return False, "This cookies.txt has no YouTube cookies. Open youtube.com, sign in, then export again.", 0
+    return True, f"Saved your YouTube sign-in ({len(yt)} cookies).", len(yt)
+
+
 class FetchError(RuntimeError):
     pass
 
@@ -379,10 +414,13 @@ def parse_progress(line):
 class YtDlp:
     name = "yt-dlp"
 
-    def __init__(self, binary=None, max_height=DEFAULT_HEIGHT, timeout=1800):
+    def __init__(self, binary=None, max_height=DEFAULT_HEIGHT, timeout=1800, cookies=None):
         self.binary = binary or os.environ.get("CASEFILE_YTDLP") or shutil.which("yt-dlp")
         self.max_height = int(max_height)
         self.timeout = timeout
+        # v0.4.91 your YouTube sign-in (a cookies.txt), when you've added one
+        found = [Path(c) for c in (cookies, os.environ.get("CASEFILE_YTDLP_COOKIES")) if c and Path(c).is_file()]
+        self.cookies = found[0] if found else None
 
     def status(self):
         if not self.binary:
@@ -394,7 +432,8 @@ class YtDlp:
         js = next((r for r in ("deno", "node", "bun") if shutil.which(r)), None)
         detail = f"yt-dlp {v or '?'}"
         detail += f", JavaScript runtime: {js}" if js else ", no JavaScript runtime (YouTube may fail)"
-        return {"ready": True, "detail": detail, "version": v, "js_runtime": js}
+        detail += ", using your YouTube sign-in" if self.cookies else ""
+        return {"ready": True, "detail": detail, "version": v, "js_runtime": js, "signed_in": bool(self.cookies)}
 
     def download(self, vid, need, folder, cancelled, report=None):
         folder = Path(folder)
@@ -418,6 +457,11 @@ class YtDlp:
             cmd += ["--js-runtimes", js]  # yt-dlp enables only deno by default
         if need != "full" and need is not None:
             cmd += ["--download-sections", f"*0-{int(need) + 1}"]
+        if self.cookies:
+            # yt-dlp writes the cookies back when it finishes, so it gets its own copy
+            own = folder / "cookies.txt"
+            shutil.copyfile(self.cookies, own)
+            cmd += ["--cookies", str(own)]
         cmd.append(watch_url(vid))
         # Progress: yt-dlp's own numbers when it gives them; otherwise (cut
         # sections go through ffmpeg) the growing size of the file on disk.
@@ -449,9 +493,13 @@ class YtDlp:
 
         code, out, err = _run(cmd, cancelled, self.timeout, on_line, on_tick, on_err)
         files = [p for p in folder.glob(vid + ".*") if p.suffix.lower() in VIDEO_EXT]
+        (folder / "cookies.txt").unlink(missing_ok=True)
         if code or not files:
             tail = (err or out or "").strip().splitlines()[-3:]
-            raise FetchError("yt-dlp: " + (" ".join(tail) or f"exit code {code}")[:500])
+            said = " ".join(tail) or f"exit code {code}"
+            if bot_check(said):
+                raise FetchError(BOT_MESSAGE)
+            raise FetchError("yt-dlp: " + said[:500])
         info = {}
         meta = folder / f"{vid}.info.json"
         if meta.exists():
@@ -546,7 +594,7 @@ class Apify:
 def backend(name, **kw):
     if name == "apify":
         return Apify(kw.get("token"), kw.get("actor"), **({"base": kw["base"]} if kw.get("base") else {}))
-    return YtDlp(kw.get("binary"), kw.get("max_height") or DEFAULT_HEIGHT)
+    return YtDlp(kw.get("binary"), kw.get("max_height") or DEFAULT_HEIGHT, cookies=kw.get("cookies"))
 
 
 # --------------------------------------------------------------------------
@@ -621,9 +669,16 @@ def run(items, downloader, work_dir, on_file, progress=lambda *a: None, cancelle
         groups.setdefault(item["video_id"], []).append(item)
     results, done = [], 0
     total = max(1, len(items))
+    blocked = False
     for vid, group in groups.items():
         if cancelled():
             break
+        if blocked:  # v0.4.91 YouTube is blocking this connection: don't make it worse
+            for item in group:
+                done += 1
+                results.append({"id": item["id"], "save_as": item["save_as"], "ok": False, "error": NOT_TRIED, "blocked": True})
+                on_status(item["id"], status="failed", error=NOT_TRIED)
+            continue
         need = "full" if any(i.get("need") in ("full", None) and i["kind"] != "base-frame" for i in group) else max(
             float(i["need"]) for i in group if i.get("need") not in ("full", None)
         )
@@ -646,11 +701,15 @@ def run(items, downloader, work_dir, on_file, progress=lambda *a: None, cancelle
                 error = str(e)
                 if cancelled() or "Cancelled" in error:
                     break
+                if bot_check(error) or error == BOT_MESSAGE:
+                    error, blocked = BOT_MESSAGE, True
+                    break
                 time.sleep(min(5, 1 + attempt * 2))
         for item in group:
             done += 1
             if video is None:
-                results.append({"id": item["id"], "save_as": item["save_as"], "ok": False, "error": error or "Download failed."})
+                results.append({"id": item["id"], "save_as": item["save_as"], "ok": False, "error": error or "Download failed.",
+                                **({"blocked": True} if blocked else {})})
                 on_status(item["id"], status="failed", error=error or "Download failed.")
                 continue
             try:

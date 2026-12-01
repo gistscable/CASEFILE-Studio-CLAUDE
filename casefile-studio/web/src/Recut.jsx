@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import DownloadRows, { useFetchJob } from "./DownloadRows.jsx";
+import YouTubeSignIn from "./YouTubeSignIn.jsx";
 import { SpeedVideo } from "./SpeedVideo.jsx";
 import { splitWho } from "./effects.js";
 import { Scissors, Upload, Download, CheckCircle2, AlertTriangle, Info, ExternalLink, Plus, Trash2 } from "lucide-react";
@@ -404,6 +405,7 @@ export default function Recut({ project, api, locked, onProject, onError, onNoti
           disabled={off}
           onRetry={(ids) => fetchClips(ids)}
           onStop={() => fetchJob.job && api(`/api/jobs/${fetchJob.job.id}/cancel`, "POST").catch(onError)}
+          blockedHelp={<YouTubeSignIn api={api} disabled={off} onError={onError} onNotify={onNotify} open />}
         />
         {rows.length > 0 && (
           <label className="rc-check rc-cards">

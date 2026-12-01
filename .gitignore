@@ -24,6 +24,8 @@ casefile-studio/data/media/
 casefile-studio/data/browser-sessions/
 casefile-studio/data/recovery-backups/
 casefile-studio/data/fetch-work/
+# v0.4.91 your YouTube sign-in (cookies.txt) for downloads: private, never committed
+casefile-studio/data/private/
 casefile-studio/data/cache/
 casefile-studio/data/history/
 

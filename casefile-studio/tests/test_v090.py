@@ -168,9 +168,9 @@ def test_the_picker_and_the_screen_are_wired_in():
     assert "/motion/try" in built and "made-up words, not your narration" in built
 
 
-def test_version_is_0_4_90():
+def test_version_is_the_same_everywhere():  # v0.4.91: no longer pinned to 0.4.90 (test_v091.py pins the current one)
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.90"
+    assert tuple(int(x) for x in v.split(".")) >= (0, 4, 90)
     import app as server
     assert server.app.version == v
     html = (APP / "web" / "index.html").read_text()
