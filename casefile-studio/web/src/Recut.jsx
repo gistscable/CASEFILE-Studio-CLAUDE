@@ -315,6 +315,13 @@ export default function Recut({ project, api, locked, onProject, onError, onNoti
           </p>
         </div>
       </header>
+      {view.edit_soundbites > 0 && (
+        <p className="rc-warn sb-recut" role="note">
+          <AlertTriangle size={12} /> This project already plays {view.edit_soundbites} soundbite{view.edit_soundbites === 1 ? "" : "s"} from the Edit page, so a video you render here has
+          them in it already. Re-cut is for a video finished somewhere else (a CapCut export, for example). Re-cutting a video rendered here would add those
+          clips twice.
+        </p>
+      )}
 
       <section className="rc-card">
         <h3>1 · The video to re-cut</h3>

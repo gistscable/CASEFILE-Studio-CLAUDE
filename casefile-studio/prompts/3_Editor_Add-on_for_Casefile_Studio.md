@@ -1,17 +1,16 @@
-# Editor Add-on for Casefile Studio (v0.4.90)
+# Editor Add-on for Casefile Studio (v0.4.91)
 
 *How Casefile Studio reads an editing guide, written down so a new film loads cleanly the first time. Attach this file to the GUIDE chat and to the REVIEWER chat, next to the Guide-Writer prompt.*
 
-The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). v0.4.89 (fast playback, favourites) and v0.4.90 (a graphic type previews on the screen before you add it) change nothing in how a guide is read. If the editor is updated, run the test in section 3 again before trusting a rule.
+The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). v0.4.89 (fast playback, favourites) and v0.4.90 (a graphic type previews on the screen before you add it) change nothing in how a guide is read. v0.4.91 adds soundbites on the Edit page: the guide's own `## Soundbites` section (the re-cut tables) is read when the guide is loaded, so the real voices go into the one final export (step 10). The rest of the guide is read the same way, and no other table in it is read as a soundbite. If the editor is updated, run the test in section 3 again before trusting a rule.
 
 ## 1. Your part (producer)
 
 1. Run the pipeline: Script Workflow, record, correct the captions, Guide-Writer, with the Gate Reviewer at every gate. Lock the script before you record.
-2. Real voices come from the Re-cut list; a Re-cut guide has no Audio break lines.
+2. Real voices come from the guide's `## Soundbites` section; a guide with soundbites has no Audio break lines.
 3. In CapCut keep a draft with the narration only: one audio clip that starts at 0:00, untrimmed, at normal speed. Export the SRT and JSON from it and correct their words (Case desk → After recording, or Prompt 1 in `6_SRT_JSON_Prompt.md`). Timing never changes.
 4. At the last guide gate (GV4) ask for the hand-over package:
-   - the guide;
-   - `recut_list.md`;
+   - the guide (with its `## Soundbites` section);
    - the script for the editor (narration only);
    - the base pictures, already named, in one zip;
    - the download list (which YouTube video to save under which name);
@@ -21,7 +20,7 @@ The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the 
 7. Read the Base images panel. It must show no warning line. If it shows one, paste the panel and the Issues list to the reviewer. Do not add or rename pictures to silence a message.
 8. Open "Review & export", then "Advanced: final publication checks and session cleanup". Press "Producer sign-off — skip the itemized review", then "Make final video".
 9. Judge the downloaded file only. The player inside the app skips and breaks the sound; the file does not.
-10. Open the Re-cut page: load `recut_list.md`, fetch the missing clips, tick "I may play this clip's original audio" on each insert you use, make the re-cut and download it.
+10. Real voices, before step 8 (v0.4.91): loading the guide in step 6 already put its soundbites in the Edit page's Soundbites lane (optional ones switched off). Get any clip that is not in the project yet with Fetch from guide, or upload it named like `S16.mp4`. Open **Soundbites**, tick "I may play this clip's original audio" on each one you use (or the one tick for all that are on), press **Hear it in the edit** to check, and save. The final video then has them in it. Do not load the same soundbites on the Re-cut page as well, or each clip plays twice. The Re-cut page (and a separate `recut_list.md`) is optional: only for a video finished somewhere else, such as a CapCut export.
 
 The first placement no longer needs setting to 0:00 by hand (the old step 8): since v0.4.87 the editor covers the moment before the first word itself.
 

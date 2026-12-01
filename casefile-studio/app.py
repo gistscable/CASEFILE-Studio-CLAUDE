@@ -21,6 +21,7 @@ import sportsedit
 import sound as sfxplan
 import music as musiclib
 import musicbank
+import soundbites
 from storage import (
     ROOT,
     DATA,
@@ -41,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.90", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.91", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -304,6 +305,8 @@ def sanitize_scene(scene, asset_ids):
             out[field] = scene[field] is True
     if scene.get("insert_audio") is True:
         out["insert_audio"] = True
+        if re.fullmatch(r"[a-f0-9]{12}", str(scene.get("soundbite_id") or "")):
+            out["soundbite_id"] = scene["soundbite_id"]  # v0.4.91 a soundbite from the Edit page
     if isinstance(scene.get("base_fill"), dict):
         fill = scene["base_fill"]
         out["base_fill"] = {
@@ -3592,6 +3595,7 @@ def recut_view(id):
         "fetch_notice": FETCH_NOTICE,
         "fetch_acknowledged": bool((p.get("episode") or {}).get("fetch_ack") or desk.get("fetch_ack")),
         "recuts": [{**r, "url": f"/api/projects/{id}/recut/file/{r['id']}"} for r in desk["recuts"]],
+        "edit_soundbites": recut_overlap(p),  # v0.4.91 soundbites the Edit page already plays
     }
 
 
@@ -3892,6 +3896,96 @@ def rebuild_guide(p):
             episode.build(p, allow_placeholders=True, inspection=mode == "inspection")
         except (ValueError, TypeError, KeyError):
             pass
+
+
+# v0.4.91 Soundbites on the Edit page (soundbites.py): clips that play with their own sound inside
+# the edit, built into the guide timeline like audio breaks, with the narrator's version skipped.
+def soundbite_cutaways(p):
+    try:
+        plan = soundbites.cutaway_plan(p, renderer.asset_path)
+    except (ValueError, OSError, KeyError, TypeError):
+        return {}
+    return {k: {**v, "cutaways": [{x: c[x] for x in ("n", "from", "to", "label", "name", "kind", "asset_id") if x in c} for c in v["cutaways"]]}
+            for k, v in plan.items()}
+
+
+def soundbite_result(p):
+    out = episode_result(p)
+    out["cutaways"] = soundbite_cutaways(p)
+    return out
+
+
+def soundbites_rebuild(p):
+    """Rebuild the guide timeline in the mode it was built in, so the change plays straight away."""
+    e = p.get("episode") or {}
+    if not (e.get("guide") and e.get("script")):
+        raise HTTPException(422, "Soundbites on the Edit page need the narration script and editing guide imported first (Episode setup).")
+    if not p.get("scenes"):
+        return
+    mode = (e.get("plan") or {}).get("mode") or "inspection"
+    try:
+        episode.build(p, allow_placeholders=True, inspection=mode == "inspection")
+    except (ValueError, TypeError, KeyError) as err:
+        raise HTTPException(422, str(err))
+
+
+@app.get("/api/projects/{id}/soundbites")
+def soundbites_view(id: str):
+    p = project_or_404(id)
+    plan = (p.get("episode") or {}).get("plan") or {}
+    return {"soundbites": soundbites.stored(p), "planned": plan.get("soundbites") or [],
+            "skipped": plan.get("soundbites_skipped") or [], "cutaways": soundbite_cutaways(p),
+            "sources": [{"id": sid, "asset_id": a["id"], "name": a["name"]} for sid, a in sorted(soundbites.sources_map(p).items())],
+            "recut_soundbites": recut_overlap(p)}
+
+
+@app.put("/api/projects/{id}/soundbites")
+async def soundbites_save(id: str, request: Request):
+    body = await episode_json(request)
+    items = body.get("soundbites") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise HTTPException(422, "Send the list of soundbites.")
+    with LOCK:
+        p = project_or_404(id)
+        if not (p.get("episode") or {}).get("guide"):
+            raise HTTPException(422, "Soundbites on the Edit page need the narration script and editing guide imported first (Episode setup).")
+        checkpoint(p, "Soundbites")
+        p["episode"]["soundbites"] = soundbites.normalise_all(items, {a["id"] for a in p.get("assets", [])})
+        soundbites_rebuild(p)
+        return soundbite_result(p)
+
+
+@app.post("/api/projects/{id}/soundbites/list")
+async def soundbites_list(id: str, request: Request):
+    """Read a re-cut list (the same Markdown the Re-cut page reads) into Edit soundbites. Only the
+    clips the list marks as required come in switched on; optional ones come in switched off. The
+    original-audio tick is never set here. Reloading keeps your ticks and times on clips already in."""
+    body = await episode_json(request)
+    text = str((body or {}).get("text") or "")[:500000]  # a whole editing guide may be loaded too
+    try:
+        inserts = recut.parse(text) if text.strip() else []
+    except (ValueError, TypeError, KeyError):
+        inserts = []
+    if not inserts:
+        raise HTTPException(422, "No soundbites could be read from that list. It needs a table of cut points and a table of clips with their windows.")
+    with LOCK:
+        p = project_or_404(id)
+        if not (p.get("episode") or {}).get("guide"):
+            raise HTTPException(422, "Soundbites on the Edit page need the narration script and editing guide imported first (Episode setup).")
+        checkpoint(p, "Load soundbites")
+        sources = soundbites.sources_map(p)
+        p["episode"]["soundbites"] = soundbites.merge(soundbites.stored(p), inserts, "list", sources, {a["id"] for a in p.get("assets", [])})
+        soundbites_rebuild(p)
+        result = soundbite_result(p)
+        result["read"] = len(inserts)
+        result["missing"] = sorted({i["source_id"] for i in inserts if i["source_id"] not in sources})
+        return result
+
+
+def recut_overlap(p):
+    """How many soundbites the Edit page already plays (the Re-cut page warns before adding them twice)."""
+    plan = (p.get("episode") or {}).get("plan") or {}
+    return len(plan.get("soundbites") or [])
 
 
 @app.get("/api/projects/{id}/sportsedit")

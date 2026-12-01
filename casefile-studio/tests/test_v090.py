@@ -170,7 +170,7 @@ def test_the_picker_and_the_screen_are_wired_in():
 
 def test_version_is_0_4_90():
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.90"
+    assert v >= "0.4.90"  # v0.4.91 pins the exact version in test_soundbites_edit.py
     import app as server
     assert server.app.version == v
     html = (APP / "web" / "index.html").read_text()

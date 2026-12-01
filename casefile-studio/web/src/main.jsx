@@ -6,6 +6,7 @@ import { SpeedButtons, SpeedVideo } from "./SpeedVideo.jsx";
 import { normaliseLayout, timelineHeight, fitEdit, rulerTicks, captionBlocks, zoomScroll, LIMITS, LAYOUT_DEFAULTS } from "./editLayout.js";
 import CaseDesk from "./CaseDesk.jsx";
 import Recut from "./Recut.jsx";
+import { SoundbiteLane, SoundbiteDialog, narrationAt, showTime as sbTime } from "./Soundbites.jsx";
 import SportsEdit, { SPORTS_NICHES } from "./SportsEdit.jsx";
 import CaptionStyles from "./CaptionStyles.jsx";
 import Effects from "./Effects.jsx";
@@ -95,6 +96,7 @@ import {
   BookOpen,
   FileJson,
   MessageSquareText,
+  MessageSquareQuote,
   PanelRight,
   Circle,
   RefreshCw,
@@ -435,7 +437,10 @@ function App() {
     // v0.4.71 the grid's width and how tall the timeline's tracks are, to fit the screen
     [gridWidth, setGridWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth)),
     [tlNeed, setTlNeed] = useState(0),
-    [laneWidth, setLaneWidth] = useState(800);
+    [laneWidth, setLaneWidth] = useState(800),
+    // v0.4.91 the Soundbites window ({} / {id} / {addAt: narration seconds}) and the right-click menu
+    [bitesReq, setBitesReq] = useState(null),
+    [sbMenu, setSbMenu] = useState(null);
   const setLayout = (patch) =>
     setLayoutState((cur) => {
       const next = normaliseLayout({ ...cur, ...(typeof patch === "function" ? patch(cur) : patch) });
@@ -560,6 +565,8 @@ function App() {
   const overlayGraphics = project ? normaliseMotion(project.motion).items : [];
   const overlayStickers = project ? normaliseStickers(project.stickers, project.assets) : [];
   const overlayOn = !!(overlayGraphics.length || overlayStickers.length || ctaEvents.length);
+  // v0.4.91 the Soundbites lane: guide projects (the soundbites are built into the guide timeline)
+  const bitesOn = !!project?.episode?.guide;
   // v0.4.71 what the Edit grid draws on this screen (the saved layout is kept as you left it)
   const fit = fitEdit(layout, { width: gridWidth, gridHeight, need: tlNeed, pad: GRID_PAD });
   const sfxPreview = useRef(null);
@@ -976,7 +983,7 @@ function App() {
       ro.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [tab, project?.id, layout.compact, overlayOn, soundOn]);
+  }, [tab, project?.id, layout.compact, overlayOn, soundOn, bitesOn]);
   // Keep the playhead in view while playing (CapCut follows it the same way).
   useEffect(() => {
     const el = timelineRef.current;
@@ -3986,6 +3993,29 @@ function App() {
             onOpenEdit={() => { setTab("edit"); openLeft("graphics"); }}
           />
         )}
+        {sbMenu && (
+          <div className="sb-menu-backdrop" onMouseDown={() => setSbMenu(null)} onContextMenu={(e) => { e.preventDefault(); setSbMenu(null); }}>
+            <div className="sb-menu" role="menu" style={{ left: sbMenu.x, top: sbMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+              <button role="menuitem" onClick={() => { setBitesReq({ addAt: sbMenu.at }); setSbMenu(null); }}>
+                <MessageSquareQuote size={13} /> Add soundbite here <small>narration {sbTime(sbMenu.at)}</small>
+              </button>
+            </div>
+          </div>
+        )}
+        {bitesReq && project && (
+          <SoundbiteDialog
+            key={"sb" + project.id}
+            project={project}
+            api={api}
+            locked={locked}
+            request={bitesReq}
+            onProject={setProject}
+            onClose={() => setBitesReq(null)}
+            onSeek={(t, play) => { setTab("edit"); setTime(t); setPlaying(!!play); }}
+            onError={report}
+            onNotify={notify}
+          />
+        )}
         {tab === "recut" && (
           <Recut
             key={"recut" + project.id}
@@ -4590,6 +4620,21 @@ function App() {
                       <span>Overlays</span>
                     </div>
                   )}
+                  {bitesOn && (
+                    <div className="track-label bites" title="Clips that play with their own sound: the real voices">
+                      <MessageSquareQuote size={13} />
+                      <span>Soundbites</span>
+                      <button
+                        className="cc-track-btn"
+                        aria-label="Open the soundbites"
+                        title="Add or change soundbites (or right-click a caption: Add soundbite here)"
+                        disabled={locked}
+                        onClick={() => setBitesReq({})}
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  )}
                   <div className="track-label captions">
                     <Captions size={13} />
                     <span>Captions</span>
@@ -4689,6 +4734,21 @@ function App() {
                         ))}
                       </div>
                     )}
+                    {bitesOn && (
+                      <SoundbiteLane
+                        project={project}
+                        scenes={scenes}
+                        offsets={offsets}
+                        duration={duration}
+                        time={time}
+                        onOpen={(req) => {
+                          if (locked) return;
+                          if (req.addAt != null) setSbMenu(null);
+                          setBitesReq(req.addAt != null ? { addAt: narrationAt(scenes, offsets, req.addAt) } : req);
+                        }}
+                        onSeek={(t) => { setPlaying(false); setTime(t); }}
+                      />
+                    )}
                     <div className="caption-lane">
                       {project.captions ? (
                         scenes.flatMap((s, i) =>
@@ -4714,6 +4774,12 @@ function App() {
                               setSelectedId(c.sceneId);
                               setPlaying(false);
                               focusRight("caption", { cap: c }); // v0.4.70 this caption's words and style on the right
+                            }}
+                            onContextMenu={(e) => {
+                              if (!bitesOn || locked) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setSbMenu({ x: e.clientX, y: e.clientY, at: narrationAt(scenes, offsets, c.start) });
                             }}
                           >
                             {c.text}
@@ -4810,6 +4876,14 @@ function App() {
                                   setSelectedTrack({ kind: "narration", sceneId: s.id });
                                   setInspectorTab("audio");
                                   setAudioSub("voice");
+                                }}
+                                onContextMenu={(e) => {
+                                  if (!bitesOn || locked || s.insert_audio) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const r = e.currentTarget.getBoundingClientRect();
+                                  const t = offsets[i] + ((e.clientX - r.left) / Math.max(1, r.width)) * s.duration;
+                                  setSbMenu({ x: e.clientX, y: e.clientY, at: narrationAt(scenes, offsets, t) });
                                 }}
                               >
                                 <Wave

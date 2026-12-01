@@ -18,6 +18,8 @@ import timing_io
 import guide_rules
 import basefill
 import audiobreak
+import soundbites
+import recut
 
 FPS = 24
 WORD = re.compile(r"\b[\w’'-]+\b", re.UNICODE)
@@ -559,8 +561,22 @@ def parse_guide(raw, filename="editing-guide.md"):
         "setup": basefill.parse_setup(raw, chapter_key),
         "base_files": basefill.parse_base_files(raw),
         "base_windows": basefill.parse_base_windows(raw),
+        # v0.4.91 the guide's "## Soundbites" section (the re-cut tables): played in the edit
+        **_guide_soundbites(raw),
         "hash": digest(raw),
     }
+
+
+def _guide_soundbites(raw):
+    section = recut.soundbite_section(raw)
+    if not section.strip():
+        return {}
+    try:
+        found = recut.parse(section)
+    except (ValueError, TypeError, KeyError, IndexError):
+        found = []
+    keep = ("at", "until", "source_id", "video_id", "start", "end", "who", "words", "optional", "approximate", "rc", "cutaways")
+    return {"soundbite_section": True, "soundbites": [{k: x.get(k) for k in keep} for x in found]}
 
 
 def parse_timings(raw, filename):
@@ -682,6 +698,13 @@ def import_document(project, role, raw, filename):
             e["reviews"] = {}
             e["choices"] = {}
         e["guide"] = parsed
+        # v0.4.91 the guide's soundbites join the Edit page's (your ticks and changes are kept)
+        e["soundbites"] = soundbites.merge(
+            e.get("soundbites") or [], parsed.get("soundbites") or [], "guide",
+            soundbites.sources_map(project), {a["id"] for a in project.get("assets", [])},
+        )
+        if not e["soundbites"]:
+            e.pop("soundbites", None)
         # Import as unreviewed reference records, not independently checked facts or licenses.
         existing = {s["id"]: s for s in project.get("sources", [])}
         for source in parsed["sources"]:
@@ -757,6 +780,7 @@ def input_digest(project):
             "duration": (voice or {}).get("duration"),
             "bindings": e.get("bindings", {}),
             "reviews": e.get("reviews", {}),
+            **({"soundbites": e["soundbites"]} if e.get("soundbites") else {}),
             **_base_inputs(project),
             "linked_files": [
                 {
@@ -1758,6 +1782,32 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
     min_fill_frames = 10
     audio_breaks = []
     audio_skipped = []
+    # v0.4.91 soundbites placed on the Edit page: the narration stops at each one's
+    # narration point, the clip plays, and the narration continues from its resume point
+    # (skipping the narrator's version of the quote when the two differ).
+    bites, bites_skipped = soundbites.plan(project, target)
+    skips = soundbites.skip_ranges(bites)
+    split_frames = sorted({f for b in bites for f in (b["at"], b["resume"]) if 0 < f < target})
+
+    def scene_captions(cursor, stop):
+        out = []
+        for c in (e.get("timings") or {}).get("captions", []):
+            if not (c["start"] < stop / FPS and c["end"] > cursor / FPS):
+                continue
+            text = c["text"]
+            if skips and soundbites.overlaps(c, skips):
+                # the narrator's skipped words leave the caption too
+                text = soundbites.trim_caption(c, cursor / FPS, stop / FPS, skips)
+                if not text:
+                    continue
+            out.append(
+                {
+                    "start": max(c["start"], cursor / FPS) - cursor / FPS,
+                    "end": min(c["end"], stop / FPS) - cursor / FPS,
+                    "text": text,
+                }
+            )
+        return out
 
     def push(
         start,
@@ -1777,7 +1827,11 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
             return
         cursor = start
         while cursor < end:
-            stop = min(end, cursor + 30 * FPS)
+            stop = min(
+                end,
+                cursor + 30 * FPS,
+                next((f for f in split_frames if f > cursor), end),
+            )
             indices = [i for i, t in enumerate(clock) if cursor / FPS <= t < stop / FPS]
             if indices:
                 a, b = indices[0], indices[-1]
@@ -1839,15 +1893,7 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
                 if (e.get("timings") or {}).get("captions")
                 else "estimated",
                 "captions_exact": bool((e.get("timings") or {}).get("captions")),
-                "captions": [
-                    {
-                        "start": max(c["start"], cursor / FPS) - cursor / FPS,
-                        "end": min(c["end"], stop / FPS) - cursor / FPS,
-                        "text": c["text"],
-                    }
-                    for c in (e.get("timings") or {}).get("captions", [])
-                    if c["start"] < stop / FPS and c["end"] > cursor / FPS
-                ],
+                "captions": scene_captions(cursor, stop),
                 "guide_cue_id": cue["id"] if cue else None,
                 "guide_source_id": None
                 if chosen
@@ -1957,6 +2003,65 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
                 "seconds": seconds,
             }
         )
+
+    def place_soundbites(scenes):
+        """Drop the narration each soundbite skips and put the soundbite scene in its place."""
+        labels = {}
+        for c in (e.get("guide") or {}).get("cues", []):
+            labels.setdefault(c.get("source_id"), c.get("label", ""))
+        frame = lambda s: round(float(s.get("audio_start", 0)) * FPS)
+        for bite in bites:
+            at, resume = bite["at"], bite["resume"]
+            kept = []
+            for s in scenes:
+                f = frame(s)
+                inside = at <= f < resume if not s.get("insert_audio") else at < f < resume
+                if not inside:
+                    kept.append(s)
+                elif s.get("insert_audio") and not s.get("soundbite_id"):
+                    # a guide audio break inside the skipped narration goes with it
+                    for brk in [b for b in audio_breaks if b["cue"] == s.get("guide_cue_id") and round(b["at"] * FPS) == f]:
+                        audio_breaks.remove(brk)
+                        audio_skipped.append({"cue": brk["cue"], "reason": f"It falls inside the narration the soundbite {soundbites.label(bite)} skips."})
+            scenes = kept
+            index = next((k for k, s in enumerate(scenes) if frame(s) >= resume), len(scenes))
+            before = scenes[index - 1] if index else None
+            seconds = bite["frames"] / FPS
+            asset = bite["asset"]
+            scene = {
+                "id": store.uid(),
+                "title": "Soundbite · " + soundbites.label(bite),
+                "chapter": before["chapter"] if before else script["sections"][0]["title"],
+                "narration": "",
+                "source_ids": [],
+                "duration": seconds,
+                "audio_start": at / FPS,
+                "audio_duration": seconds,
+                "asset_id": asset["id"],
+                "trim_start": bite["in"],
+                "motion": "none",
+                "transition": "cut",
+                "show_title": False,
+                "timing": "imported-captions"
+                if (e.get("timings") or {}).get("captions")
+                else "estimated",
+                "captions_exact": False,
+                "captions": soundbites.own_captions(bite["words"], seconds)
+                if bite["captions"] == "own"
+                else [],
+                "guide_cue_id": None,
+                "guide_source_id": None,
+                "guide_gap": False,
+                "source_label": labels.get(bite["source_id"], "") if bite["source_id"] else "",
+                "source_crop_end": bite["in"] + seconds,
+                "insert_audio": True,
+                "soundbite_id": bite["id"],
+            }
+            lower = soundbites.card(bite, project.get("name_cards"))
+            if lower:
+                scene["lower_third"] = lower
+            scenes.insert(index, scene)
+        return scenes
 
     for start, end in zip(boundaries, boundaries[1:]):
         event = events[start]
@@ -2072,6 +2177,8 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
                 s.update(crop)
     # Loop-filled spans are not gaps: only spans with no usable crop at all
     # count toward gap_seconds and require marked-gap consent.
+    if bites:
+        scenes = place_soundbites(scenes)
     gap_frames = sum(
         round(s["duration"] * FPS) for s in scenes if not s.get("asset_id")
     )
@@ -2082,12 +2189,13 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
         raise ValueError(
             "This plan exceeds 400 scenes. Shorten the material or revise the guide."
         )
+    skipped_frames = sum(b - a for a, b in skips)
     assert (
         sum(round(s["duration"] * FPS) for s in scenes if not s.get("insert_audio"))
-        == target
+        == target - skipped_frames
     )
     if [t[3] for t in tokens(" ".join(s["narration"] for s in scenes))] != [
-        t[3] for t in ts
+        t[3] for i, t in enumerate(ts) if not soundbites.is_skipped(clock[i], skips)
     ]:
         raise ValueError(
             "The planned captions do not preserve every narration word in order. Review the cue timings."
@@ -2125,6 +2233,19 @@ def build(project, allow_placeholders=False, inspection=False, _fill_boost=0):
         plan["audio_break_notes"] = audiobreak.notes(audio_breaks)
         if audio_breaks:
             plan["source_audio"] = "muted except producer-cleared audio breaks"
+    if bites or bites_skipped:
+        plan.update(soundbites.summary(bites, bites_skipped))
+        plan["narration_skipped_seconds"] = skipped_frames / FPS
+        plan["soundbite_seconds"] = sum(b["frames"] for b in bites) / FPS
+        plan["total_duration"] = (
+            (target - skipped_frames) / FPS
+            + plan.get("insert_seconds", 0)
+            + plan["soundbite_seconds"]
+        )
+        if bites:
+            plan["source_audio"] = "muted except producer-cleared soundbites" + (
+                " and audio breaks" if audio_breaks else ""
+            )
     if planner is not None:
         plan["base_fill"] = planner.summary(int(e.get("base_seed") or 1))
         plan["base_fill"]["hold"] = fill_hold
@@ -2145,7 +2266,10 @@ OVERRIDE_FIELDS = (
 
 
 def scene_key(scene):
-    """Stable across rebuilds: the guide card and where the scene starts in the narration."""
+    """Stable across rebuilds: the guide card and where the scene starts in the narration.
+    v0.4.91 a soundbite scene is known by its soundbite, wherever it moves."""
+    if scene.get("soundbite_id"):
+        return "sb|" + str(scene["soundbite_id"])
     return "|".join((
         str(scene.get("guide_cue_id") or ""),
         str(round(float(scene.get("audio_start", 0) or 0) * FPS)),
@@ -2241,6 +2365,7 @@ def timeline_digest(scenes):
             "guide_primary_source_id",
             "guide_alternative",
             "insert_audio",
+            "soundbite_id",
         ):
             if key in scene:
                 item[key] = scene[key]
@@ -2324,9 +2449,13 @@ def issues(project):
         )
     cursor = 0.0
     continuous = bool(project.get("scenes"))
+    skips = soundbites.plan_skips(project)  # v0.4.91 narration a soundbite replaces
     for scene in project.get("scenes", []):
         if scene.get("insert_audio"):
             continue  # an audio break pauses the narration; it never consumes it
+        resume = skips.get(round(cursor * FPS))
+        if resume is not None:
+            cursor = resume / FPS
         duration = round(float(scene["duration"]) * FPS) / FPS
         continuous = (
             continuous
@@ -2334,6 +2463,8 @@ def issues(project):
             and abs(float(scene.get("audio_duration", 0)) - duration) < 0.003
         )
         cursor += duration
+    if skips and round(cursor * FPS) in skips:
+        cursor = skips[round(cursor * FPS)] / FPS  # a soundbite that skips the last words
     if report["has_voice"] and (
         not continuous
         or cursor < report["duration"] - 0.001
@@ -2395,8 +2526,37 @@ def issues(project):
         )
     cue_map = {c["id"]: c for c in e["guide"]["cues"]}
     asset_map = {a["id"]: a for a in project.get("assets", [])}
+    bite_map = {b.get("id"): b for b in soundbites.stored(project)}
+    planned = {b["id"]: b for b in (e.get("plan") or {}).get("soundbites") or []}
     for scene in project.get("scenes", []):
         if not scene.get("insert_audio"):
+            continue
+        if scene.get("soundbite_id"):
+            bite = bite_map.get(scene["soundbite_id"])
+            bad = None
+            if not bite or bite.get("enabled") is False or scene["soundbite_id"] not in planned:
+                bad = "this soundbite is no longer on the Edit page"
+            elif bite.get("audio_cleared") is not True:
+                bad = "the right to play the original audio is not ticked"
+            else:
+                bite = soundbites.normalise(bite)
+                asset = asset_map.get(scene.get("asset_id"))
+                if asset is not soundbites.resolve_asset(project, bite):
+                    bad = "the file differs from the soundbite's file"
+                else:
+                    bad = soundbites.window_error(asset, bite)
+                    if not bad and (
+                        abs(float(scene.get("trim_start", 0)) - bite["in"]) > 0.01
+                        or float(scene.get("source_crop_end") or 0) > bite["out"] + 0.05
+                    ):
+                        bad = "the clip times differ from the soundbite"
+            if bad:
+                add(
+                    "episode_soundbite_invalid",
+                    "A soundbite is not valid",
+                    f"{scene.get('title', 'Soundbite')}: {bad}. Rebuild the plan.",
+                    True,
+                )
             continue
         cue = cue_map.get(scene.get("guide_cue_id"))
         binding = (e.get("bindings") or {}).get((cue or {}).get("source_id"), {})
@@ -2429,6 +2589,20 @@ def issues(project):
             "Audio break left out",
             f"{item['cue']}: {item['reason']} The video plays without it until this is resolved; "
             "confirm it on the source, or remove the audio break from the guide.",
+        )
+    if (e.get("guide") or {}).get("soundbite_section") and not (e.get("guide") or {}).get("soundbites"):
+        add(
+            "episode_soundbites_unread",
+            "The guide's Soundbites section could not be read",
+            "It needs the two re-cut tables (RC | Chapter | Cut from | Cut to … and RC | Chapter | Who | Clip | Window | Words). "
+            "Send the section to the guide writer to fix; no soundbite from it is in the video.",
+        )
+    for item in (e.get("plan") or {}).get("soundbites_skipped", []):
+        add(
+            "episode_soundbite_waiting",
+            "Soundbite left out",
+            f"{item['label']}: {item['reason']} The video plays without it until this is fixed; "
+            "fix it in the Soundbites lane on the Edit page, or switch the soundbite off.",
         )
     for finding in basefill.pool_warnings(basefill.pool(project)):
         add(
