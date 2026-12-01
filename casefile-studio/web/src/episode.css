@@ -3672,3 +3672,23 @@
     max-height: 30vh;
   }
 }
+.sb-side {
+  border-right: 1px solid #2d3035;
+  min-width: 0;
+}
+.sb-side .sb-list {
+  border-right: 0;
+}
+.sb-all {
+  margin: 0 8px 8px 2px;
+  padding: 6px 8px;
+  border: 1px solid #5a4a2c;
+  border-radius: 5px;
+  background: #2a241a;
+  font-size: 11px;
+}
+@media (max-width: 760px) {
+  .sb-side {
+    border-right: 0;
+  }
+}

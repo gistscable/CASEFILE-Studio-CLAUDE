@@ -181,7 +181,12 @@ export function SoundbiteDialog({ project, api, locked, request, onProject, onCl
     setItems((xs) => xs.map((b) => (b.id === current ? { ...b, ...patch } : b)));
     setDirty(true);
   };
-  const asset = cur && (project.assets || []).find((a) => a.id === cur.asset_id);
+  // a soundbite from the guide or a list finds its file by its source ID (S16 → S16.mp4), as the export does
+  const fileFor = (b) =>
+    (project.assets || []).find((a) => a.id === b?.asset_id) ||
+    (b?.source_id ? videos.find((a) => (a.name.match(/^([A-Z]{1,3}\d{1,3})(?![A-Za-z0-9])/) || [])[1] === b.source_id) : null);
+  const asset = cur && fileFor(cur);
+  const switchedOn = items.filter((b) => b.enabled);
 
   async function save(list = items, quiet = false) {
     setBusy(true);
@@ -277,9 +282,23 @@ export function SoundbiteDialog({ project, api, locked, request, onProject, onCl
           }}>
             <Plus size={13} /> Add a soundbite
           </button>
-          <span className="rc-note">Tip: right-click a caption or the narration on the timeline and choose “Add soundbite here”.</span>
+          <span className="rc-note">Soundbites in your editing guide’s “## Soundbites” section come in by themselves when you load the guide. To add one, right-click a caption or the narration and choose “Add soundbite here”.</span>
         </div>
         <div className="sb-body">
+          <div className="sb-side">
+          {switchedOn.length > 0 && (
+            <label className="rc-check sb-all">
+              <input type="checkbox" aria-label="I may play the original audio of every soundbite that is on" disabled={off}
+                checked={switchedOn.every((b) => b.audio_cleared)}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  const list = items.map((b) => (b.enabled ? { ...b, audio_cleared: on } : b));
+                  setItems(list);
+                  save(list, true).then((p) => p && onNotify(on ? `Ticked for all ${switchedOn.length} soundbites that are on. They are in the edit now.` : "Unticked. Those soundbites are left out until you tick them."));
+                }} />
+              I may play the original audio of all {switchedOn.length} that are on
+            </label>
+          )}
           <ul className="sb-list" aria-label="Your soundbites">
             {sorted.length === 0 && <li className="rc-note">No soundbites yet. Load the re-cut list your guide writer gave you, or add one by hand.</li>}
             {sorted.map((b, n) => (
@@ -292,12 +311,14 @@ export function SoundbiteDialog({ project, api, locked, request, onProject, onCl
                     narration {showTime(b.narr_at)}
                     {b.narr_resume > b.narr_at ? `–${showTime(b.narr_resume)}` : ""} · clip {showTime(b.in)}–{showTime(b.out)}
                     {b.optional ? " · optional" : ""}
+                    {b.origin === "guide" ? " · from the guide" : b.origin === "list" ? " · from a list" : ""}
                   </small>
                   {!dirty && b.enabled && (playing.has(b.id) ? <small className="ok"><CheckCircle2 size={10} /> in the edit</small> : skipped[b.id] ? <small className="warn"><AlertTriangle size={10} /> {skipped[b.id]}</small> : null)}
                 </button>
               </li>
             ))}
           </ul>
+          </div>
           {cur ? (
             <div className="sb-edit">
               <div className="rc-fields">
@@ -319,12 +340,12 @@ export function SoundbiteDialog({ project, api, locked, request, onProject, onCl
               <div className="rc-fields">
                 <label>
                   <span>Play this clip</span>
-                  <select aria-label="Soundbite clip file" value={cur.asset_id || ""} disabled={off} onChange={(e) => {
+                  <select aria-label="Soundbite clip file" value={cur.asset_id || asset?.id || ""} disabled={off} onChange={(e) => {
                     const a = videos.find((x) => x.id === e.target.value);
                     const sid = (a?.name.match(/^([A-Z]{1,3}\d{1,3})(?![A-Za-z0-9])/) || [])[1];
                     set({ asset_id: e.target.value || null, ...(sid ? { source_id: sid } : {}) });
                   }}>
-                    <option value="">{cur.source_id ? `${cur.source_id} (find its file)` : "Choose a video"}</option>
+                    <option value="">{cur.source_id ? `${cur.source_id} (not in the project yet)` : "Choose a video"}</option>
                     {videos.map((a) => (
                       <option key={a.id} value={a.id} disabled={!a.has_audio}>
                         {a.name}
@@ -431,11 +452,15 @@ export function SoundbiteDialog({ project, api, locked, request, onProject, onCl
               )}
               <div className="rc-row">
                 <button className="btn" disabled={off} aria-label="Hear it in the edit" onClick={hear}><Play size={12} /> Hear it in the edit</button>
-                <button className="btn rc-remove" disabled={off} aria-label="Remove this soundbite" onClick={() => {
-                  setItems((xs) => xs.filter((b) => b.id !== cur.id));
-                  setCurrent(null);
-                  setDirty(true);
-                }}><Trash2 size={12} /> Remove</button>
+                {cur.origin === "guide" ? (
+                  <span className="rc-note">From your editing guide. To leave it out, untick it in the list (it would come back if removed and the guide loaded again).</span>
+                ) : (
+                  <button className="btn rc-remove" disabled={off} aria-label="Remove this soundbite" onClick={() => {
+                    setItems((xs) => xs.filter((b) => b.id !== cur.id));
+                    setCurrent(null);
+                    setDirty(true);
+                  }}><Trash2 size={12} /> Remove</button>
+                )}
               </div>
             </div>
           ) : (

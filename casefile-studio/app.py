@@ -3961,7 +3961,7 @@ async def soundbites_list(id: str, request: Request):
     clips the list marks as required come in switched on; optional ones come in switched off. The
     original-audio tick is never set here. Reloading keeps your ticks and times on clips already in."""
     body = await episode_json(request)
-    text = str((body or {}).get("text") or "")[:100000]
+    text = str((body or {}).get("text") or "")[:500000]  # a whole editing guide may be loaded too
     try:
         inserts = recut.parse(text) if text.strip() else []
     except (ValueError, TypeError, KeyError):
@@ -3974,28 +3974,7 @@ async def soundbites_list(id: str, request: Request):
             raise HTTPException(422, "Soundbites on the Edit page need the narration script and editing guide imported first (Episode setup).")
         checkpoint(p, "Load soundbites")
         sources = soundbites.sources_map(p)
-        old = soundbites.stored(p)
-        key = lambda b: (b.get("rc") or "", b.get("source_id") or "", round(float(b.get("narr_at") or 0), 1)) if not b.get("rc") else ("rc", b["rc"])
-        before = {key(b): b for b in old if b.get("origin") == "list"}
-        out, carded = [b for b in old if b.get("origin") != "list"], set()
-        for ins in inserts:
-            asset = sources.get(ins["source_id"])
-            first = ins["source_id"] not in carded
-            carded.add(ins["source_id"])
-            fresh = {
-                "asset_id": asset["id"] if asset else None, "source_id": ins["source_id"], "in": ins["start"], "out": ins["end"],
-                "narr_at": ins["at"], "narr_resume": ins.get("until", ins["at"]), "who": ins.get("who") or "",
-                "words": ins.get("words") or "", "name_card": bool(first and ins.get("who")), "captions": "own",
-                "audio_cleared": False, "enabled": not ins.get("optional"), "optional": bool(ins.get("optional")),
-                "origin": "list", "rc": ins.get("rc") or "",
-                "cutaways": {"auto": True, "rows": [{"from": c["from"], "to": c["to"], "show": c.get("label") or ""} for c in ins.get("cutaways") or []], "off": []},
-            }
-            prev = before.get(key(fresh))
-            if prev:  # keep what you set on it (times, ticks, card, cutaways)
-                fresh = {**fresh, **{k: prev[k] for k in ("id", "in", "out", "narr_at", "narr_resume", "audio_cleared", "enabled", "name_card",
-                                                         "card_name", "card_role", "captions", "words", "asset_id", "cutaways") if k in prev}}
-            out.append(fresh)
-        p["episode"]["soundbites"] = soundbites.normalise_all(out, {a["id"] for a in p.get("assets", [])})
+        p["episode"]["soundbites"] = soundbites.merge(soundbites.stored(p), inserts, "list", sources, {a["id"] for a in p.get("assets", [])})
         soundbites_rebuild(p)
         result = soundbite_result(p)
         result["read"] = len(inserts)

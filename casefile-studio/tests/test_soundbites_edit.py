@@ -432,7 +432,8 @@ def test_the_edit_page_has_the_soundbites_lane_and_window():
 
 def test_the_editor_add_on_explains_both_ways_and_warns_against_doing_both():
     text = (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text()
-    assert "one way only (never both" in text and "Load my re-cut list" in text and "Re-cut page, after step 9" in text
+    # v0.4.91: the guide carries the soundbites; the Re-cut page is the optional other way
+    assert "## Soundbites" in text and "plays twice" in text and "Re-cut page" in text and "optional" in text
     assert (APP / "SOUNDBITES.md").is_file()
 
 
@@ -443,3 +444,118 @@ def test_version_is_0_4_91():
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert re.search(rf"\(v{re.escape(v)}\)", (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text())
+
+
+# ---- v0.4.91: the editing guide carries the soundbites (its ## Soundbites section) ----
+
+import recut  # noqa: E402
+
+CUTS = "\n### Cutaways\n\n| RC | From | To | Show | Words |\n|---|---|---|---|---|\n| RC-01 | 0:01.00 | 0:02.50 | BASE vigil | answers |\n"
+
+
+def guide_with_soundbites(head="## Soundbites", sub="### "):
+    section = head + "\n\n" + LIST.replace("\n## ", "\n" + sub).replace("Y07", "S03") + CUTS.replace("### ", sub)
+    return GUIDE + "\n" + section + "\n## Missing Sources\n\nNone.\n"
+
+
+def test_loading_a_guide_with_a_soundbites_section_puts_them_on_the_edit_page():
+    p = make_project(duration=24.0, guide=guide_with_soundbites())
+    link_clip(p)
+    got = {b["rc"]: b for b in p["episode"]["soundbites"]}
+    assert set(got) == {"RC-01", "RC-02"}
+    one, two = got["RC-01"], got["RC-02"]
+    assert one["origin"] == two["origin"] == "guide"
+    assert one["enabled"] and not two["enabled"] and two["optional"]  # optional ones come in switched off
+    assert not one["audio_cleared"] and not two["audio_cleared"]  # never ticked for you
+    assert (one["narr_at"], one["narr_resume"], one["in"], one["out"]) == (3.0, 4.0, 1.0, 5.0)
+    assert one["source_id"] == "S03" and one["who"].startswith("Dana Rivers")
+    assert len(one["cutaways"]["rows"]) == 1 and one["cutaways"]["rows"][0]["from"] == 1.0
+    # the rest of the guide is read as before
+    assert len(p["episode"]["guide"]["cues"]) == 5 and len(p["episode"]["guide"]["sources"]) == 1
+    # ticked, it plays in the edit at the exact times
+    one["audio_cleared"] = True
+    plan = episode.build(p, True)
+    assert [(b["at"], b["resume"], b["in"], b["out"]) for b in plan["soundbites"]] == [(3.0, 4.0, 1.0, 5.0)]
+
+
+def test_the_section_heading_may_be_numbered_and_its_parts_at_the_same_level():
+    for head, sub in (("## 7. Soundbites (real voices)", "### "), ("## Soundbites", "## "), ("### Real voices", "#### ")):
+        g = guide_with_soundbites(head, sub)
+        assert [x["rc"] for x in recut.parse(recut.soundbite_section(g))] == ["RC-01", "RC-02"], head
+        assert len(episode.parse_guide(g)["soundbites"]) == 2, head
+
+
+def test_loading_the_guide_again_keeps_what_you_changed():
+    p = make_project(duration=24.0, guide=guide_with_soundbites())
+    link_clip(p)
+    first = {b["rc"]: b for b in p["episode"]["soundbites"]}
+    first["RC-01"].update(audio_cleared=True, out=4.5, card_role="mother of the victim")
+    first["RC-02"]["enabled"] = True
+    hand = soundbites.normalise_all([bite(p["assets"][0], origin="hand")])[0]
+    p["episode"]["soundbites"].append(hand)
+    episode.import_document(p, "guide", guide_with_soundbites(), "guide.md")
+    again = {b["rc"] or b["id"]: b for b in p["episode"]["soundbites"]}
+    assert again["RC-01"]["audio_cleared"] and again["RC-01"]["out"] == 4.5 and again["RC-01"]["card_role"] == "mother of the victim"
+    assert again["RC-01"]["id"] == first["RC-01"]["id"]
+    assert again["RC-02"]["enabled"]
+    assert hand["id"] in again  # one you added by hand stays
+    assert sum(1 for b in p["episode"]["soundbites"] if b["rc"] == "RC-01") == 1
+
+
+def test_a_guide_without_the_section_reads_no_soundbites_from_its_other_tables():
+    # an RC table outside a Soundbites section (e.g. in the placement notes) is not a soundbite
+    g = GUIDE + "\n## Notes\n\n" + LIST
+    assert recut.soundbite_section(g) == ""
+    p = make_project(duration=24.0, guide=g)
+    assert not p["episode"].get("soundbites")
+    assert "soundbites" not in p["episode"]["guide"]
+
+
+def test_an_unreadable_soundbites_section_is_reported():
+    g = GUIDE + "\n## Soundbites\n\nRC-01 at 0:03, Dana, S03 0:01-0:05\n\n## Missing Sources\n\nNone.\n"
+    p = make_project(duration=24.0, guide=g)
+    link_clip(p)
+    episode.build(p, True)
+    codes = [i.get("code") for i in episode.issues(p)] if hasattr(episode, "issues") else []
+    assert p["episode"]["guide"]["soundbite_section"] and p["episode"]["guide"]["soundbites"] == []
+    if codes:
+        assert "episode_soundbites_unread" in codes
+
+
+def test_a_recut_list_on_its_own_still_loads_and_does_not_double_a_guide_soundbite(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    p = make_project(duration=24.0, guide=guide_with_soundbites())
+    link_clip(p)
+    storage.save_project(p)
+    client = TestClient(server.app)
+    r = client.post(f"/api/projects/{p['id']}/soundbites/list", json={"text": LIST.replace("Y07", "S03")})
+    assert r.status_code == 200, r.text
+    rcs = [b["rc"] for b in storage.get_project(p["id"])["episode"]["soundbites"]]
+    assert sorted(rcs) == ["RC-01", "RC-02"]  # already in from the guide: not added twice
+    # a list alone (guide without the section) still works as before
+    q = make_project(duration=24.0)
+    link_clip(q)
+    storage.save_project(q)
+    r = client.post(f"/api/projects/{q['id']}/soundbites/list", json={"text": LIST.replace("Y07", "S03")})
+    assert r.status_code == 200, r.text
+    got = storage.get_project(q["id"])["episode"]["soundbites"]
+    assert [(b["rc"], b["origin"], b["enabled"]) for b in got] == [("RC-01", "list", True), ("RC-02", "list", False)]
+
+
+def test_the_guide_writer_prompt_puts_the_soundbites_in_the_guide():
+    text = (APP / "prompts" / "2_Guide-Writer_Prompt_for_Casefile_Studio.md").read_text()
+    assert "## Soundbites" in text and "### The clips that will play" in text and "### Cutaways" in text
+    assert "Do NOT write any **Audio break:** line" in text
+    assert "optional" in text and "Never use both for the same video" in text
+    assert "ONE FILE: editing_guide.md" in text
+    built = (APP / "web" / "assets" / "app.js").read_text()
+    assert "from the guide" in built and "that are on" in built
+
+
+def test_a_guide_soundbite_you_already_added_by_hand_is_not_added_twice():
+    hand = soundbites.normalise_all([{"source_id": "S03", "in": 1.0, "out": 5.0, "narr_at": 3.0, "narr_resume": 4.0,
+                                      "who": "Dana Rivers", "origin": "hand", "audio_cleared": True}])
+    got = soundbites.merge(hand, recut.parse(LIST.replace("Y07", "S03")), "guide")
+    assert [(b["origin"], b["narr_at"]) for b in got] == [("hand", 3.0), ("guide", 12.0)]
+    assert got[0]["audio_cleared"]

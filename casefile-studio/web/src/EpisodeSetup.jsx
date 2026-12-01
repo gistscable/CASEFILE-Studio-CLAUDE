@@ -1259,6 +1259,13 @@ export default function EpisodeSetup({
                   Use the specified source at the specified phrase. Missing
                   files stay marked—not replaced by generic stock.
                 </p>
+                {guide.soundbite_section && (
+                  <p className={guide.soundbites?.length ? "ep-matched" : "rc-warn"}>
+                    {guide.soundbites?.length
+                      ? `${guide.soundbites.length} soundbite${guide.soundbites.length === 1 ? "" : "s"} from the guide (${guide.soundbites.filter((b) => !b.optional).length} on, ${guide.soundbites.filter((b) => b.optional).length} optional). They play in the edit once you tick “I may play this clip’s original audio” (Edit page, Soundbites lane).`
+                      : "The guide has a Soundbites section, but no soundbite could be read from it. It needs the two re-cut tables."}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="ep-empty-asset">

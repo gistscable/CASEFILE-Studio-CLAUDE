@@ -85,9 +85,32 @@ def _key(cell):
     return m.group(0) if m else re.sub(r"\W+", "", (cell or "").lower())
 
 
+_SECTION = re.compile(r"^(#{1,3})[ \t]*(?:\d+[.)][ \t]*)?(?:Soundbites|Real voices)\b[^\n]*$", re.M | re.I)
+
+
+def soundbite_section(text):
+    """v0.4.91 The "## Soundbites" section of an editing guide (its re-cut tables), or "" when there is
+    none. It runs to the next heading of the same or a higher level."""
+    m = _SECTION.search(text or "")
+    if not m:
+        return ""
+    level = len(m.group(1))
+    heading = re.compile(rf"^#{{1,{level}}}[ \t]+([^\n]*)$", re.M)
+    # its own sub-parts ("The clips that will play", "Cutaways", "Seams") may use the same level
+    part = re.compile(r"clip|cutaway|seam|cut point|re-?cut|insert|soundbite|real voice", re.I)
+    pos = m.end()
+    while True:
+        nxt = heading.search(text, pos)
+        if not nxt or not part.search(nxt.group(1)):
+            return text[m.end(): nxt.start() if nxt else len(text)]
+        pos = nxt.end()
+
+
 def parse(text):
     """Inserts from a re-cut list: [{at, source_id, video_id, start, end, who,
-    words, optional, note}] in playing order."""
+    words, optional, note}] in playing order. v0.4.91: given a whole editing guide, only its
+    "## Soundbites" section is read (a guide's other tables are not soundbites)."""
+    text = soundbite_section(text) or text
     # v0.4.37: several inserts can share a chapter. They are matched by an
     # RC / ID column when both tables have one, otherwise the n-th cut of a
     # chapter goes with the n-th clip of that chapter.

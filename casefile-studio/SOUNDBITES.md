@@ -23,14 +23,22 @@ A red marker shows a soundbite that is switched on but left out; click it to see
 Open the Soundbites window with **+** on the lane, by clicking a block, or by right-clicking a
 caption or the narration and choosing **Add soundbite here**.
 
-## Three ways to add them
+## Ways to add them
 
-1. **Load my re-cut list.** The same Markdown file the Re-cut page reads (`recut_list.md`): "Cut from"
-   becomes "narration stops at", "Cut to" becomes "continues from", and each clip keeps its window,
-   speaker, words and planned cutaways. Clips the list marks as optional come in switched off.
-   Loading the list again keeps what you changed on clips already in.
-2. **Guide audio breaks** appear in the lane by themselves.
-3. **By hand:** **Add a soundbite**, or right-click a caption or the narration.
+1. **From the editing guide (the usual way).** The guide has a `## Soundbites` section holding the
+   re-cut tables (cut points, the clips that will play, cutaways). Load the guide in Episode setup and
+   its soundbites are in the lane: "Cut from" becomes "narration stops at", "Cut to" becomes
+   "continues from", and each clip keeps its window, speaker, words and planned cutaways. Clips marked
+   optional come in switched off. Loading the guide again keeps what you changed on soundbites already
+   in. No other table in the guide is read as a soundbite. If the section cannot be read, the Issues
+   list says so.
+2. **Load my re-cut list** (optional). A separate `recut_list.md`, or a guide file, can still be loaded
+   in the Soundbites window. A clip already in from the guide is not added twice.
+3. **Guide audio breaks** appear in the lane by themselves.
+4. **By hand:** **Add a soundbite**, or right-click a caption or the narration.
+
+Then tick "I may play this clip's original audio" on each one you clear, or use the one tick for all
+the soundbites that are on. Nothing plays until it is ticked.
 
 ## Each soundbite's settings
 

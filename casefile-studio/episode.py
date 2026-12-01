@@ -19,6 +19,7 @@ import guide_rules
 import basefill
 import audiobreak
 import soundbites
+import recut
 
 FPS = 24
 WORD = re.compile(r"\b[\w’'-]+\b", re.UNICODE)
@@ -560,8 +561,22 @@ def parse_guide(raw, filename="editing-guide.md"):
         "setup": basefill.parse_setup(raw, chapter_key),
         "base_files": basefill.parse_base_files(raw),
         "base_windows": basefill.parse_base_windows(raw),
+        # v0.4.91 the guide's "## Soundbites" section (the re-cut tables): played in the edit
+        **_guide_soundbites(raw),
         "hash": digest(raw),
     }
+
+
+def _guide_soundbites(raw):
+    section = recut.soundbite_section(raw)
+    if not section.strip():
+        return {}
+    try:
+        found = recut.parse(section)
+    except (ValueError, TypeError, KeyError, IndexError):
+        found = []
+    keep = ("at", "until", "source_id", "video_id", "start", "end", "who", "words", "optional", "approximate", "rc", "cutaways")
+    return {"soundbite_section": True, "soundbites": [{k: x.get(k) for k in keep} for x in found]}
 
 
 def parse_timings(raw, filename):
@@ -683,6 +698,13 @@ def import_document(project, role, raw, filename):
             e["reviews"] = {}
             e["choices"] = {}
         e["guide"] = parsed
+        # v0.4.91 the guide's soundbites join the Edit page's (your ticks and changes are kept)
+        e["soundbites"] = soundbites.merge(
+            e.get("soundbites") or [], parsed.get("soundbites") or [], "guide",
+            soundbites.sources_map(project), {a["id"] for a in project.get("assets", [])},
+        )
+        if not e["soundbites"]:
+            e.pop("soundbites", None)
         # Import as unreviewed reference records, not independently checked facts or licenses.
         existing = {s["id"]: s for s in project.get("sources", [])}
         for source in parsed["sources"]:
@@ -2567,6 +2589,13 @@ def issues(project):
             "Audio break left out",
             f"{item['cue']}: {item['reason']} The video plays without it until this is resolved; "
             "confirm it on the source, or remove the audio break from the guide.",
+        )
+    if (e.get("guide") or {}).get("soundbite_section") and not (e.get("guide") or {}).get("soundbites"):
+        add(
+            "episode_soundbites_unread",
+            "The guide's Soundbites section could not be read",
+            "It needs the two re-cut tables (RC | Chapter | Cut from | Cut to … and RC | Chapter | Who | Clip | Window | Words). "
+            "Send the section to the guide writer to fix; no soundbite from it is in the video.",
         )
     for item in (e.get("plan") or {}).get("soundbites_skipped", []):
         add(

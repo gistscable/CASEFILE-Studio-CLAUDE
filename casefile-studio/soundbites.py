@@ -368,3 +368,41 @@ def cutaway_plan(project, file_path, bites=None):
             "why": next((c["why"] for c in plan if c.get("why")), ""),
         }
     return out
+
+
+def merge(old, inserts, origin, sources=None, asset_ids=None):
+    """Soundbites read from a re-cut list or the guide's Soundbites section ("list" / "guide"),
+    replacing the earlier ones of that origin. Only the ones marked required come in switched on;
+    the original-audio tick is never set here. A soundbite already in (same RC, or same clip and
+    narration point) keeps what you set on it: times, ticks, name card, captions, file, cutaways."""
+    def key(b):
+        return ("rc", b["rc"]) if b.get("rc") else (b.get("source_id") or "", round(_num(b.get("narr_at")), 1))
+
+    before = {key(b): b for b in old if b.get("origin") == origin}
+    out, carded = [b for b in old if b.get("origin") != origin], set()
+    def spot(b):
+        return (b.get("source_id") or "", round(_num(b.get("narr_at")), 1))
+
+    # the same clip at the same narration point from another way in (hand, guide, list): kept once
+    others = {key(b) for b in out} | {spot(b) for b in out if b.get("source_id")}
+    for ins in inserts:
+        sid = str(ins.get("source_id") or "")
+        first = sid not in carded
+        carded.add(sid)
+        fresh = {
+            "asset_id": ((sources or {}).get(sid) or {}).get("id"), "source_id": sid, "in": ins.get("start"), "out": ins.get("end"),
+            "narr_at": ins.get("at"), "narr_resume": ins.get("until", ins.get("at")), "who": ins.get("who") or "",
+            "words": ins.get("words") or "", "name_card": bool(first and ins.get("who")), "captions": "own",
+            "audio_cleared": False, "enabled": not ins.get("optional"), "optional": bool(ins.get("optional")),
+            "origin": origin, "rc": ins.get("rc") or "",
+            "cutaways": {"auto": True, "rows": [{"from": c["from"], "to": c["to"], "show": c.get("label") or ""}
+                                                for c in ins.get("cutaways") or [] if isinstance(c, dict)], "off": []},
+        }
+        if key(fresh) in others or spot(fresh) in others:
+            continue
+        prev = before.get(key(fresh))
+        if prev:
+            fresh = {**fresh, **{k: prev[k] for k in ("id", "in", "out", "narr_at", "narr_resume", "audio_cleared", "enabled", "name_card",
+                                                     "card_name", "card_role", "captions", "words", "asset_id", "cutaways") if k in prev}}
+        out.append(fresh)
+    return normalise_all(out, asset_ids) if asset_ids is not None else normalise_all(out)
