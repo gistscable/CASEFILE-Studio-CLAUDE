@@ -406,3 +406,21 @@ def merge(old, inserts, origin, sources=None, asset_ids=None):
                                                      "card_name", "card_role", "captions", "words", "asset_id", "cutaways") if k in prev}}
         out.append(fresh)
     return normalise_all(out, asset_ids) if asset_ids is not None else normalise_all(out)
+
+
+def retime_for_new_voice(scenes, bites=None):
+    """A different narration recording was chosen: each narrated scene starts in the recording where
+    the one before it ended (estimated timing). A soundbite (or a guide audio break) plays its own
+    sound, so the narration does not move on under it; the narration a soundbite skips ("continues
+    from" − "stops at", from the soundbite itself) stays skipped, and its own captions stay.
+    Changes the scenes in place."""
+    skips = {b.get("id"): max(0.0, min(MAX_SKIP, _num(b.get("narr_resume")) - _num(b.get("narr_at")))) for b in bites or []}
+    cursor = 0.0
+    for s in scenes:
+        if s.get("insert_audio"):
+            s["audio_start"] = round(cursor, 3)
+            cursor += skips.get(s.get("soundbite_id"), 0.0)  # a guide audio break skips nothing
+            continue
+        s.update(audio_start=round(cursor, 3), audio_duration=s["duration"], timing="estimated", captions=[])
+        cursor += s["duration"]
+    return scenes

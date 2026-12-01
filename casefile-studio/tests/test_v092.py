@@ -110,3 +110,58 @@ def test_version_is_0_4_92():
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert re.search(rf"\(v{re.escape(v)}\)", (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text())
+
+
+# ---- choosing another narration recording keeps each soundbite's split (the bug in the preview:
+# the narration came back 9 s too late, past the end of a 16 s recording, so nothing played) ----
+
+
+def test_choosing_another_voice_keeps_the_narration_continuing_where_it_stopped():
+    p, _ = built([lambda c: {**split_insert_payload(c, 8.0, 4.0, 13.0), "who": "Dana Rivers", "words": "We want answers"}])
+    rows, _ = timeline(p)
+    i = next(k for k, (_, s) in enumerate(rows) if s.get("soundbite_id"))
+    own = list(rows[i][1]["captions"])
+    assert own
+    soundbites.retime_for_new_voice(p["scenes"], soundbites.stored(p))
+    rows, _ = timeline(p)
+    before, bite, after = rows[i - 1][1], rows[i][1], rows[i + 1][1]
+    assert abs(before["audio_start"] + before["duration"] - 8.0) < 0.01
+    assert abs(bite["audio_start"] - 8.0) < 0.01
+    assert abs(after["audio_start"] - 8.0) < 0.01  # not 17.0 (8 + the clip's 9 s)
+    assert bite["captions"] == own  # the soundbite's own captions stay
+
+
+def test_choosing_another_voice_keeps_skipped_narration_skipped():
+    p, _ = built([lambda c: {**split_insert_payload(c, 8.0, 4.0, 13.0), "narr_resume": 9.5}])
+    soundbites.retime_for_new_voice(p["scenes"], soundbites.stored(p))
+    rows, _ = timeline(p)
+    i = next(k for k, (_, s) in enumerate(rows) if s.get("soundbite_id"))
+    assert abs(rows[i + 1][1]["audio_start"] - 9.5) < 0.05
+
+
+def test_switching_the_narration_file_in_the_app_keeps_the_split(isolated):
+    import storage
+
+    c, _root = isolated
+    p, _ = built([lambda cl: split_insert_payload(cl, 8.0, 4.0, 13.0)])
+    other = add_asset(p, "Cloned Tampa.wav", "audio", 16.45)
+    other["has_audio"] = True
+    storage.save_project(p)
+    r = c.patch(f"/api/projects/{p['id']}", json={"narration_id": other["id"]})
+    assert r.status_code == 200, r.text
+    rows, _ = timeline(r.json())
+    i = next(k for k, (_, s) in enumerate(rows) if s.get("soundbite_id"))
+    after = rows[i + 1][1]
+    assert abs(after["audio_start"] - 8.0) < 0.01
+    assert after["audio_start"] < 16.45  # inside the new recording, so the narration plays on
+
+
+def test_a_project_already_saved_with_the_late_narration_is_repaired_by_choosing_the_voice_again():
+    p, _ = built([lambda c: split_insert_payload(c, 8.0, 4.0, 13.0)])
+    rows, _ = timeline(p)
+    i = next(k for k, (_, s) in enumerate(rows) if s.get("soundbite_id"))
+    for _, s in rows[i + 1:]:
+        s["audio_start"] += 9.0  # how the bug left it: 9 s (the clip) too late
+    soundbites.retime_for_new_voice(p["scenes"], soundbites.stored(p))
+    rows, _ = timeline(p)
+    assert abs(rows[i + 1][1]["audio_start"] - 8.0) < 0.01
