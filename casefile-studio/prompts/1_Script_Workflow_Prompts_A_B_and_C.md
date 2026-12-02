@@ -9,7 +9,7 @@
 3. In Phase 6, paste **Prompt B** once per chapter.
 4. At the end, paste **Prompt C**.
 5. Once the script is locked, record **`script_v1_1_narration.txt`** (the clips fill the gaps) in Casefile (05 Voice) or CapCut, and export the timings (SRT + JSON).
-6. Give the Guide-Writer the locked package. It returns the editing guide **and** the finished `recut_list.md` for Casefile's Re-cut page.
+6. Give the Guide-Writer the locked package. It returns the editing guide with the soundbites in its own `## Soundbites` section (since v0.4.91): load the guide and they are on the Edit page, one export. Base items come clips first, and Casefile cuts them itself (v0.4.93).
 
 **What the locked package contains (Phase 8):**
 
@@ -160,4 +160,4 @@ We are resuming a script project. Here are the locked artifacts: [paste Fact Led
 
 ## What comes next
 
-The Guide-Writer prompt (editing guide and `recut_list.md` for Casefile Studio) and the Gate Reviewer prompt are in their own docs, updated the same day with the same rules.
+The Guide-Writer prompt (the editing guide with its Soundbites section, for Casefile Studio) and the Gate Reviewer prompt are in their own docs, updated the same day with the same rules.
