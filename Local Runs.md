@@ -58,6 +58,10 @@ files under `data/projects/` will show up in `git status` — commit them or not
 
 ## With Docker
 
+On a Mac, double-click `casefile-studio/Start Casefile.command`: it builds from that folder and
+starts the app with your `casefile-data` projects, so it always shows that folder's version.
+`Clean Docker.command` (same folder) removes old builds and the build cache, never volumes. By hand:
+
 ```bash
 docker build -t casefile-studio . && docker run --rm -p 127.0.0.1:8000:8000 -v casefile-data:/app/data --entrypoint python casefile-studio -m uvicorn app:app --host 0.0.0.0 --port 8000
 ```

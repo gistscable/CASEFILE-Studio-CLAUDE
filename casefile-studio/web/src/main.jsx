@@ -117,6 +117,7 @@ import {
   Trophy,
 } from "lucide-react";
 import "./styles.css";
+import { version as PACKAGE_VERSION } from "../../package.json";
 import EpisodeSetup from "./EpisodeSetup.jsx";
 import NichePicker, { useNiches, DEFAULT_NICHE, NicheBrief } from "./NichePicker.jsx";
 import ThumbnailMaker from "./ThumbnailMaker.jsx";
@@ -178,7 +179,8 @@ const bytes = (n) =>
 const sum = (scenes) =>
   (scenes || []).reduce((n, s) => n + Number(s.duration || 0), 0);
 const referencePattern = /\[\s*(S\d+(?:(?:\s*[,;]\s*|\s+)S?\d+)*)\s*\]/gi;
-const APP_VERSION = "0.4.85";
+// v0.4.94 read from package.json at build time (it was typed in by hand and stayed at 0.4.85)
+const APP_VERSION = PACKAGE_VERSION;
 const TRANS_LABEL = Object.fromEntries(
   [["none", "None"], ["dissolve", "Dissolve"], ["dip-black", "Dip to black"], ["dip-white", "Flash white"], ["slide-left", "Slide"], ["slide-up", "Slide up"], ["wipe-left", "Wipe"], ["zoom", "Zoom in"], ["circle", "Circle open"], ["pixelize", "Pixelate"], ["fade", "Fade in and out"]],
 );
@@ -3759,6 +3761,11 @@ function App() {
           onCreate={() => setModal("new")}
           onOpen={(id) => (id === project.id ? setHome(false) : openProject(id))}
           onDelete={deleteProject}
+          onCleaned={(r) => {
+            // v0.4.94 a deleted render leaves this project's list of exports: reload it
+            refreshProjects();
+            if (r?.projects_changed?.includes(project.id)) openProject(project.id, { stay: true });
+          }}
           onTool={(t) => {
             setTab(t);
             setHome(false);
