@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
-import ai, renderer, editorial, production, episode, fetcher, casedesk, captionfix, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
+import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import motion as motiongfx
 import sfxlib
 import presets as presetlib
@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.93", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.94", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -4457,6 +4457,80 @@ async def delete_project(id: str, request: Request):
             except (OSError, ValueError):
                 pass
     return {"deleted": id, "freed": freed, "kept_shared_files": len(keep) // 2, "projects": projects()}
+
+
+# ---------------------------------------------------------------------------
+# Free up space (v0.4.94): cache, leftovers, old records, unused files, and the finished videos you tick.
+# ---------------------------------------------------------------------------
+
+
+def _busy_jobs():
+    return [j for j in JOBS.values() if j.get("status") in ("running", "queued")]
+
+
+@app.get("/api/cleanup")
+def cleanup_scan():
+    """What can go, and how much space each part takes. Read-only."""
+    busy = _busy_jobs()
+    out = cleanup.scan(DATA, {j["id"] for j in busy})
+    out["busy"] = [f"{j.get('kind', 'job')}" for j in busy]
+    return out
+
+
+@app.post("/api/cleanup")
+async def cleanup_run(request: Request):
+    body = await episode_json(request)
+    if _busy_jobs():
+        raise HTTPException(409, "Wait for the running job (a render, download or re-cut) to finish, then free up space.")
+    wanted = [c for c in (body.get("categories") or []) if c in cleanup.ORDER]
+    picked = {(str(v.get("kind")), str(v.get("project_id")), str(v.get("id"))) for v in (body.get("videos") or []) if isinstance(v, dict)}
+    if not wanted and not picked:
+        raise HTTPException(422, "Tick at least one thing to delete.")
+    freed, removed = {}, {}
+    with LOCK:
+        # 1. the finished videos you ticked (only ones the list offers: never the sample's, never a path from outside)
+        offered = {(v["kind"], v["project_id"], v["id"]): v for v in cleanup.videos(DATA)}
+        chosen = [offered[k] for k in picked if k in offered]
+        gone = []
+        for v in chosen:
+            freed["videos"] = freed.get("videos", 0) + cleanup.remove(DATA, cleanup.video_paths(DATA, v["kind"], v["project_id"], v["id"]))
+            gone.append(v)
+        for pid in {v["project_id"] for v in gone if v["kind"] == "render"}:
+            p = get_project(pid)
+            ids = {v["id"] for v in gone if v["kind"] == "render" and v["project_id"] == pid}
+            p["exports"] = [x for x in p.get("exports", []) if str(x.get("id")) not in ids]
+            save_project(p)
+        with DESK_LOCK:
+            for pid in {v["project_id"] for v in gone if v["kind"] == "recut"}:
+                state = casedesk.load(DATA, pid)
+                ids = {v["id"] for v in gone if v["kind"] == "recut" and v["project_id"] == pid}
+                state["recuts"] = [r for r in state.get("recuts", []) if str(r.get("id")) not in ids]
+                casedesk.save(DATA, pid, state)
+        removed["videos"] = len(gone)
+        # 2. the categories, "unused" last so it sees what the others removed
+        paths = cleanup.category_paths(DATA)
+        dropped = []
+        for key in [c for c in cleanup.ORDER if c in wanted and c != "unused"]:
+            freed[key] = cleanup.remove(DATA, paths[key])
+            removed[key] = len(paths[key])
+            dropped += paths[key]
+        if "jobs" in wanted:
+            names = {Path(f).stem for f in paths["jobs"]}
+            for jid in [k for k, j in JOBS.items() if k in names and j.get("status") not in ("running", "queued")]:
+                JOBS.pop(jid, None)
+        if "unused" in wanted:
+            unused = cleanup.category_paths(DATA, skip=dropped)["unused"]
+            freed["unused"] = cleanup.remove(DATA, unused)
+            removed["unused"] = len(unused)
+    total = sum(freed.values())
+    return {
+        "freed": total,
+        "freed_by": freed,
+        "removed": removed,
+        "projects_changed": sorted({v["project_id"] for v in gone}),
+        "summary": f"Freed {total / 1048576:,.1f} MB.",
+        "scan": cleanup.scan(DATA),
+    }
 
 
 @app.post("/api/projects/{id}/fetch")

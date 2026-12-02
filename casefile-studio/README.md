@@ -267,10 +267,30 @@ npm run build
 The frontend is React + Lucide icons, bundled by esbuild. Its font, CSS, scripts, and sample image are served locally; no CDN is needed at runtime.
 
 ### Docker (private local test)
+
+**On a Mac, double-click `Start Casefile.command`** in this folder (v0.4.94). It builds the app from
+this folder, stops any older Casefile that is still running, starts the new one with your projects
+(the `casefile-data` volume) and opens it in the browser. Because it builds every time, the app is
+always the version of the folder you double-clicked. The first build takes several minutes; later
+ones take seconds. If macOS says the file is from an unidentified developer, right-click it, choose
+**Open**, then **Open** again (only the first time).
+
+**`Clean Docker.command`** deletes Docker's old copies of the app (one is left behind after every
+update) and its build cache, and shows the space before and after. It never deletes volumes, so your
+projects stay; it checks that `casefile-data` is still there at the end. For the app's own cache and
+finished videos, use **Free up space** on the app's start page (beside the project count): cache,
+leftover work folders, old job records, old safety copies and files no project uses are ticked; the
+finished renders and re-cuts are listed with their size, and only the ones you tick are deleted.
+
+By hand:
+
 ```bash
 docker build -t casefile-studio .
-docker run --rm -p 127.0.0.1:8000:8000 -v casefile-data:/app/data casefile-studio
+docker run --rm -p 127.0.0.1:8000:8000 -e PORT=8000 -v casefile-data:/app/data casefile-studio
 ```
+
+Never run `docker system prune --volumes` or `docker volume prune`: they delete `casefile-data`,
+and every project with it.
 
 The Docker image excludes the workspace data. It creates the fictional demo on first run; render its sample export if you want one inside that installation.
 

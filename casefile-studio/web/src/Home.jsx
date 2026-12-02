@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard } from "lucide-react";
+import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard, HardDrive } from "lucide-react";
+import CleanUp from "./CleanUp.jsx";
 
 // v0.4.33 The start page: create a project, carry on where you left off,
 // jump to a tool, or pick any project from the grid.
@@ -33,8 +34,9 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 };
 
-export default function Home({ api, current, onCreate, onOpen, onDelete, onTool, version }) {
+export default function Home({ api, current, onCreate, onOpen, onDelete, onTool, onCleaned, version }) {
   const [list, setList] = useState(null);
+  const [cleaning, setCleaning] = useState(false); // v0.4.94 Free up space
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("recent");
   const load = () => api("/api/home").then((r) => setList(r.projects)).catch(() => setList([]));
@@ -100,6 +102,9 @@ export default function Home({ api, current, onCreate, onOpen, onDelete, onTool,
               {list.length} project{list.length === 1 ? "" : "s"} · {mb(total)} on this computer
             </span>
           )}
+          <button className="home-free" aria-label="Free up space" title="Delete cache, leftovers and the finished videos you pick" onClick={() => setCleaning(true)}>
+            <HardDrive size={13} /> Free up space
+          </button>
           <label className="home-search">
             <Search size={14} />
             <input aria-label="Search projects" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -147,6 +152,16 @@ export default function Home({ api, current, onCreate, onOpen, onDelete, onTool,
               </div>
             ))}
           </div>
+        )}
+        {cleaning && (
+          <CleanUp
+            api={api}
+            onClose={() => setCleaning(false)}
+            onDone={(r) => {
+              load();
+              onCleaned?.(r);
+            }}
+          />
         )}
         <p className="home-foot">
           <Film size={12} /> Casefile Studio v{version} · everything stays on this computer, in Docker’s casefile-data volume.

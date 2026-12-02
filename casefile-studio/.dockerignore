@@ -27,3 +27,6 @@ data/media/
 data/browser-sessions/
 data/recovery-backups/
 data/fetch-work/
+
+# v0.4.94 Mac double-click helpers run on the Mac, not in the image
+*.command

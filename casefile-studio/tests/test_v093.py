@@ -196,7 +196,7 @@ def test_version_is_0_4_93():
     import app as server
 
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.93" and server.app.version == v
+    assert tuple(map(int, v.split("."))) >= (0, 4, 93) and server.app.version == v
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert re.search(rf"\(v{re.escape(v)}\)", (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text())
