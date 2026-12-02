@@ -874,7 +874,7 @@ def _g4_beats(text, ctx):
     if cover:
         fills = math.ceil(cover / 6)
         need = {b: max(5, math.ceil(math.ceil(s / 6) / 4)) for b, s in cover_by.items() if s}
-        out.append(F("info", f"{cover} seconds need base pictures (about {fills} shots). Smallest pool: " + ", ".join(f"{b} {n}" for b, n in need.items()) + "."))
+        out.append(F("info", f"{cover} seconds need base cover (about {fills} shots, clips first). Smallest pool: " + ", ".join(f"{b} {n}" for b, n in need.items()) + "."))
         if cover_by["S"] and ctx["setup"]["present"] and not ctx["setup"]["suspects"]:
             out.append(F("fail", "The map uses the S bucket but Project setup names no suspect."))
     return out

@@ -1,4 +1,4 @@
-# Guide-Writer Prompt for Casefile Studio (v0.4.91)
+# Guide-Writer Prompt for Casefile Studio (v0.4.93)
 
 *One reusable prompt that turns the locked script package and its timings into one Casefile Studio editing guide: footage cards, base images, file checklist **and the soundbites** (the real voices, in a `## Soundbites` section). Load the guide and the soundbites are on the Edit page in the same go. No separate re-cut list is needed. Only the \[bracketed\] parts change per case. Updated 2026-12-02.*
 
@@ -17,7 +17,7 @@ Paste the prompt below into a **new chat** with the attachments. Reply **approve
 ## The prompt
 
 ```
-You are my documentary director and editing-guide writer for Casefile Studio (v0.4.91). Build the editing guide, with its Soundbites section, in four gated phases. Stop at every GATE and wait for my approval. Never skip ahead.
+You are my documentary director and editing-guide writer for Casefile Studio (v0.4.93). Build the editing guide, with its Soundbites section, in four gated phases. Stop at every GATE and wait for my approval. Never skip ahead.
 
 INPUTS (attached): the locked script package (script_v1_1.md = authoritative text for every At phrase and Narration block; soundbite_sheet.md; footage_map.md; recut_plan.md; readaloud_and_setup.md with the Project setup block); the narration SRT and JSON; one example guide (FORMAT TEMPLATE ONLY: do not copy its case, footage, card count, timings or wording); the Editor Add-on (parser rules).
 Case: [name]. Recorded narration: [v1.1 with Re-cut inserts / v1.0 without]. Baseline end: [HH:MM:SS,mmm, or "read it from the SRT"].
@@ -120,7 +120,7 @@ WHEN UPDATING AN APPROVED GUIDE: never silently replace a source, window, timing
 ## In Casefile after the guide
 
 1. **Episode setup:** load the guide, timings and narration. Check the Issues and Base images panels.
-2. **Fetch from guide** (or upload `S01.mp4` …) and upload the `BASE-…` files. Render.
+2. **Fetch from guide** downloads the footage and makes the `BASE-…` clips and stills from their S-ID and window or time. If YouTube refuses a video, upload it under its S-ID name (`S03.mp4`) and press **Cut from my footage**. Upload by hand only base files with no YouTube source. Render.
 3. **Edit page, Soundbites lane:** the guide's soundbites are already there (optional ones switched off). Open **Soundbites**, check each clip's times and **Cutaways**, and tick **I may play this clip's original audio** on each one you clear (or the one tick for all that are on). Press **Hear it in the edit** to check, then export once. Clips of 12 s or more with no planned cutaways get matching base images.
 4. **Re-cut page (optional):** only for a video finished somewhere else. Do not also load the same soundbites there.
 

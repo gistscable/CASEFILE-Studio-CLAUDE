@@ -144,13 +144,27 @@ Paste the **Guide-Writer prompt**, then run the gate loop for each phase:
 | Gate | GUIDE does | Check these yourself |
 |---|---|---|
 | **GV1 Inventory** | Timed beats, safe windows per source, the no-go windows around each clip | Coverage sums are shown. |
-| **GV2 Base list + soundbites** | Base picture table, then the guide's `## Soundbites` section with Cut from / Cut to read from the JSON | **The soundbites check below.** |
+| **GV2 Base list + soundbites** | Base table (clips first), then the guide's `## Soundbites` section with Cut from / Cut to read from the JSON | **The base check and the soundbites check below.** |
 | **GV3 Cards** | One chapter of cards at a time | No suspect picture under a victim or family line. |
 | **GV4 Assemble + audit** | The whole guide, checked in code | No `Audio break:` lines anywhere. |
 
 **Ask at GV4 for the hand-over:** the guide (`editing_guide.md`, with its Soundbites section), the script for
-the editor, the base pictures named and in one zip, and the download list (which YouTube video
-to save under which name).
+the editor, and the download list (which YouTube video to save under which name). No zip of base
+pictures: Casefile makes the base clips and stills itself from the S-ID and window or time on each
+row of the guide's Base clips table. Only a base file with no YouTube source (an official photo from
+a police or court website) is saved by hand, under the name the guide gives it.
+
+### The base check (GV2)
+
+Look at the guide's Base clips table:
+- **clips first:** wherever the real footage moves (the street, the courthouse, a press conference,
+  a vigil) the row is a clip (`.mp4`); a still (`.jpg`) only where a still is the real thing (an
+  official photo, a booking photo, a document);
+- the chat shows how many clips and stills each group (V, S, C) has, and gives a reason for any group
+  that is mostly stills;
+- every clip has an S-ID and a window of 8 to 20 seconds (shots run up to 8 s, and a clip shorter than
+  the shot is never used there);
+- no clip window overlaps a soundbite (RC) window.
 
 ### The soundbites check (GV2)
 
@@ -167,12 +181,17 @@ Put the guide's `## Soundbites` section next to your locked `recut_plan.md`:
    the corrected JSON and the recording. Upload at most 30 files at a time.
 3. **Footage:** use **Fetch from guide**, or download each video on the list complete (not
    trimmed) and upload it under its listed name, for example `S16.mp4`.
-4. Upload the **base pictures**.
+4. **Base clips and stills:** Fetch from guide makes them too: each clip cut to its window, each
+   still taken at its time, already named. If YouTube refused a download, upload that video under its
+   S-ID name (`S03.mp4`) and press **Cut from my footage** in the same panel: it makes every base file
+   that comes from a video already in the project. Upload by hand only the files with no YouTube
+   source, under the names the guide gives.
 5. Read the **Base images** panel: it must show no warning line. If it does, paste the panel
-   and the Issues list to the REVIEWER. Do not add or rename pictures to silence a message.
+   and the Issues list to the REVIEWER. Do not add or rename files to silence a message.
 6. **Review & export** → Advanced → **Producer sign-off** → **Make final video**.
 7. Judge the **downloaded** file, not the player inside the app.
 
+Since v0.4.93 base items are clips first, and you no longer cut, rename or zip base files yourself.
 Since v0.4.87 you no longer set the first placement to 0:00 (step 8 of the old v0.4.18 Add-on): the app
 covers the moment before the first word itself. Doing it anyway does no harm.
 
@@ -203,5 +222,5 @@ make the re-cut and download. Never use both ways for the same video, or each cl
 | Stage 1 (gate 8) | Stage 2, 4, 5 | The locked package + the script for the editor |
 | Stage 2 | Stage 3 | CapCut SRT + JSON (originals) |
 | Stage 3 | Stage 4, 5 | Corrected SRT + corrected JSON |
-| Stage 4 (GV4) | Stage 5, 6 | `editing_guide.md` (with its Soundbites section), base pictures zip, download list |
+| Stage 4 (GV4) | Stage 5, 6 | `editing_guide.md` (with its Soundbites section), download list, any base file with no YouTube source |
 | Stage 6 | You | The final video, real voices in it |

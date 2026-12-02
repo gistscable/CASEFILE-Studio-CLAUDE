@@ -210,3 +210,18 @@ def test_base_row_wins_over_an_earlier_mention():
     items = {i["save_as"]: i for i in fetcher.plan({"episode": {"guide": g}, "assets": []})["items"]}
     frame = items["BASE-V--portrait--01.jpg"]
     assert frame["at"] == 12 and "S02" in frame["title"]
+
+
+def test_workflow_docs_match_clips_first_and_soundbites_in_the_guide():
+    gate = read("0_Gate_Reviewer_Prompt.md")
+    assert "CASEFILE STUDIO FACTS (v0.4.93)" in gate and "SB SOUNDBITES LOAD" in gate
+    assert "### The clips that will play" in gate and "RC RE-CUT LOAD" not in gate
+    assert "recut_list.md has two tables" not in gate
+    wf = read("WORKFLOW-MAP.md")
+    assert "### The base check (GV2)" in wf and "Cut from my footage" in wf
+    assert "base pictures named and in one zip" not in wf and "Upload the **base pictures**" not in wf
+    script = read("1_Script_Workflow_Prompts_A_B_and_C.md")
+    assert "finished `recut_list.md` for Casefile's Re-cut page" not in script
+    guide = read("2_Guide-Writer_Prompt_for_Casefile_Studio.md")
+    assert guide.startswith("# Guide-Writer Prompt for Casefile Studio (v0.4.93)")
+    assert "and upload the `BASE-…` files" not in guide
