@@ -105,7 +105,7 @@ def test_version_is_0_4_92():
     import app as server
 
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.92"
+    assert tuple(map(int, v.split("."))) >= (0, 4, 92)
     assert server.app.version == v
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html

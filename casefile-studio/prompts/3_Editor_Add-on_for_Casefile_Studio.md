@@ -1,8 +1,8 @@
-# Editor Add-on for Casefile Studio (v0.4.92)
+# Editor Add-on for Casefile Studio (v0.4.93)
 
 *How Casefile Studio reads an editing guide, written down so a new film loads cleanly the first time. Attach this file to the GUIDE chat and to the REVIEWER chat, next to the Guide-Writer prompt.*
 
-The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). v0.4.89 (fast playback, favourites) and v0.4.90 (a graphic type previews on the screen before you add it) change nothing in how a guide is read. v0.4.91 adds soundbites on the Edit page: the guide's own `## Soundbites` section (the re-cut tables) is read when the guide is loaded, so the real voices go into the one final export (step 10). The rest of the guide is read the same way, and no other table in it is read as a soundbite. v0.4.92 (soundbites shown as a split on the picture and narration tracks, Split and insert, drag the edges) changes nothing in how a guide is read. If the editor is updated, run the test in section 3 again before trusting a rule.
+The Guide-Writer prompt (`2_Guide-Writer_Prompt_for_Casefile_Studio.md`) is the instruction. This file only explains how the editor reads what the prompt asks for. The rules were first found in the editor's own code, read and then run, on commit `6f38ce9` (v0.4.18, 11 November 2026). They were checked again on v0.4.88 (section 6). v0.4.89 (fast playback, favourites) and v0.4.90 (a graphic type previews on the screen before you add it) change nothing in how a guide is read. v0.4.91 adds soundbites on the Edit page: the guide's own `## Soundbites` section (the re-cut tables) is read when the guide is loaded, so the real voices go into the one final export (step 10). The rest of the guide is read the same way, and no other table in it is read as a soundbite. v0.4.92 (soundbites shown as a split on the picture and narration tracks, Split and insert, drag the edges) changes nothing in how a guide is read. v0.4.93 changes rule 26: base clips first (the editor already handled them; the old wording pushed stills), and "Cut from my footage" makes base clips and frames from an S-ID video already in the project. If the editor is updated, run the test in section 3 again before trusting a rule.
 
 ## 1. Your part (producer)
 
@@ -64,8 +64,8 @@ Any upload, Reshuffle or guide load after the sign-off needs a new sign-off. Do 
 23. A stretch of cover longer than 8 seconds is cut into shots of about 6 seconds, and each shot needs its own picture. The tail of a clip that is shorter than its card counts as a shot too.
 24. Each bucket needs at least one picture per four shots, and no picture is used more than four times.
 25. The base table lists exactly the files that are delivered. A listed file that is not uploaded is a blocker.
-26. Deliver base items as stills (`.jpg`), ready-named, in one zip. Base clips also work, but they cost the producer copying and renaming, and a clip longer than 45 seconds needs a window in the base table.
-27. If the assistant cannot download from YouTube, use YouTube's own preview pictures of the video, or ask the producer for screenshots.
+26. Base clips first. Where the real footage moves, a base item is a clip (`.mp4`) with an S-ID and a window of 8 to 20 seconds in the base table; a frame (`.jpg`) only where a still is the real thing (an official photo, a booking photo, a document). The editor plays a clip once, muted, from a different point inside its window each time it is used, and never uses a clip shorter than the shot. A clip over 45 seconds with no window gets a warning, because any part of it may be used.
+27. The producer does not cut or rename base files. Fetch from guide cuts each base clip to its window and captures each frame at its time. When YouTube refuses the download, the producer uploads the S-ID video (for example `S03.mp4`), and **Cut from my footage** in the same panel makes the base clips and frames from it. A row needs the S-ID (or the source's YouTube link) and its window or time for this to work.
 
 **The other files**
 
@@ -142,6 +142,6 @@ Confirmed on the producer's Mac: the first row, with the real footage and record
 | Guide v4, first word at 0.1 s (2 frames), 108 of its 111 Preview windows rewritten with decimals (`~1:26.60–1:31.60`), without step 8 | Every window read exactly as written (to 1 ms); no warning in 600 picture orders; sign-off ready; final render complete, 14,960 frames, picture and sound 623.333 s |
 | Guide v4, first word moved to 0.04 s (1 frame), without step 8 | Final render complete, 14,960 frames; no shot shorter than half a second |
 
-Read again in the v0.4.88 code, unchanged: the card heading rule (1), the limits (8), the 400-shot limit (15), the word-trap word list (19), 90 seconds between repeats and at most four uses (22, 24), the 45-second base clip rule (26).
+Read again in the v0.4.88 code, unchanged: the card heading rule (1), the limits (8), the 400-shot limit (15), the word-trap word list (19), 90 seconds between repeats and at most four uses (22, 24), the 45-second base clip rule (26; v0.4.93 adds clips first and the 8 s minimum window, which follows from the 8-second shot limit in 23).
 
 Not re-checked on v0.4.88: the 7-frame-short window (14) and the Base images warnings of guide v3 (19, 21, 22); they stand as tested on `6f38ce9`. Not tested anywhere: what any picture shows, and the buttons on the editor's page.

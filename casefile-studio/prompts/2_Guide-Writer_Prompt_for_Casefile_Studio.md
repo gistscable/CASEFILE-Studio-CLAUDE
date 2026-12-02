@@ -1,6 +1,6 @@
 # Guide-Writer Prompt for Casefile Studio (v0.4.91)
 
-*One reusable prompt that turns the locked script package and its timings into one Casefile Studio editing guide: footage cards, base images, file checklist **and the soundbites** (the real voices, in a `## Soundbites` section). Load the guide and the soundbites are on the Edit page in the same go. No separate re-cut list is needed. Only the \[bracketed\] parts change per case. Updated 2026-12-01.*
+*One reusable prompt that turns the locked script package and its timings into one Casefile Studio editing guide: footage cards, base images, file checklist **and the soundbites** (the real voices, in a `## Soundbites` section). Load the guide and the soundbites are on the Edit page in the same go. No separate re-cut list is needed. Only the \[bracketed\] parts change per case. Updated 2026-12-02.*
 
 ## What to attach
 
@@ -59,10 +59,13 @@ TIMING
 MENTION RULE (muted people clips)
 - When the narration names or refers to a person or event, show them within about 1 second of the word IF verified footage exists. Never show a person under a line about someone else.
 
-BASE IMAGES
-- Real photos or clips of the VICTIM (V), the SUSPECT (S) and the scene/location (C), captured from the S-ID sources; never stock, AI or lookalikes. Every base item relates to what the narration says where it is used.
+BASE IMAGES (CLIPS FIRST)
+- Real clips or photos of the VICTIM (V), the SUSPECT (S) and the scene/location (C), captured from the S-ID sources; never stock, AI or lookalikes. Every base item relates to what the narration says where it is used.
+- CLIPS FIRST. Wherever the real footage moves (the place, the street, the courthouse, a press conference, a vigil, police at work, the suspect walked into court), make the base item a CLIP (.mp4), not a frame: it plays real movement, and the editor takes a different part of its window each time it is used, so one clip gives several different shots. Use a FRAME (.jpg) only where a still is the real thing (an official or family photo, a booking photo, a document, a court sketch) or the footage does not move. Aim for at least half of the items in each bucket as clips when the sources allow, and say per bucket why any bucket is mostly frames.
+- A CLIP's window is 8–20 s (at least 8 s, so it fits any shot: cover is cut into shots of up to 8 s; a clip shorter than the shot it would cover is never used there). Pick a stretch with no cut inside it, no captions or channel graphics burned over the subject if avoidable, and nobody speaking to camera (it plays muted).
 - Filename: BASE-<V|S|C>--<tag>[+<tag>]--<NN>.<ext> (BASE-V--portrait--01.jpg a frame, BASE-C--location+police--03.jpg, BASE-S--court+2026--01.mp4 a clip). Tags: V portrait family memorial daily-life; S portrait court custody; C location day night police; add a year tag when the date matters.
-- A FRAME gets its S-ID, link and exact capture time (a still may come from inside an RC window: no sound is used). A CLIP gets a crop window in the Base clips table and must not overlap an RC window.
+- A FRAME gets its S-ID, link and exact capture time (a still may come from inside an RC window: no sound is used). A CLIP gets its S-ID, link and crop window in the Base clips table and must not overlap an RC window (keep 1 s clear), nor a window a nearby muted card uses.
+- Casefile makes these files itself: Fetch from guide cuts each clip to its window and captures each frame at its time, and "Cut from my footage" does the same from an S-ID video already in the project. So write the S-ID and the window on every row; the producer does not trim or rename anything.
 - The base list also covers every cutaway hint in the re-cut list: each Show tag has at least 1 matching file (2 if 3 or more cutaways ask for it).
 - Pool size: seconds needing cover ÷ 6 = fills; fills ÷ 4 = items needed; never fewer than 5 per bucket unless the story has none; every Fill tag has at least 1 file (2 if 5 or more shots ask for it); no item within 90 s of itself or used more than 4 times.
 
@@ -106,9 +109,9 @@ Only if I ask for it: the same three tables saved on their own as recut_list.md 
 
 PHASES (stop at each gate)
 GV1 INVENTORY: split the script into timed beats from the SRT and JSON; list each S-ID with its safe windows, what is literally visible and its date; list the RC no-go windows per source; mark gaps. Show coverage maths (seconds covered by real footage, seconds needing cover, fills, base items per bucket). GATE.
-GV2 BASE LIST + SOUNDBITES: the base table with filenames, S-IDs, capture times or windows and tags, with pool maths per bucket and tag (including every cutaway tag); then the ## Soundbites section with every Cut from / Cut to read from the JSON, the cutaway table with each Show made concrete, a seam table (RC | card before | what it shows | card after), and a cutaway audit (face first and last, lengths, share of each clip, family speakers, footage outside RC windows). GATE.
+GV2 BASE LIST + SOUNDBITES: the base table with filenames, S-IDs, capture times or windows and tags, with pool maths per bucket and tag (including every cutaway tag) and a clip/frame count per bucket (clips first; give the reason for every bucket that is mostly frames); flag any clip window under 8 s and any clip window that overlaps an RC window or a muted card's window; then the ## Soundbites section with every Cut from / Cut to read from the JSON, the cutaway table with each Show made concrete, a seam table (RC | card before | what it shows | card after), and a cutaway audit (face first and last, lengths, share of each clip, family speakers, footage outside RC windows). GATE.
 GV3 CARDS, one chapter at a time, in the exact format. Audit footer per chapter: card count; windows shorter than their span (Fill present); reused S-IDs and windows; Fill hints by bucket and tag; S under a victim or family line (must be none); word-trap cards; muted windows overlapping an RC window (must be none). GATE after each chapter.
-GV4 ASSEMBLE AND AUDIT (use code): timings contiguous from 00:00:00,000 to the baseline end; every At verbatim and unique within its chapter; every S-ID in the library and the checklist; no card over 8 s without a reason; diversity limits met; at most 300 footage cards; every Fill tag exists; no S under victim or family lines; no muted window inside an RC window; the ## Soundbites section (in the guide, after the placement): one cut row and one clip row per RC with the same RC ID, Cut from rising through the video, Cut to ≥ Cut from, Cut to − Cut from under 1.5 s for v1.1, every clip's S-ID in the checklist; every cutaway row obeys the cutaway rules and its picture is in the checklist; no other table in the guide starts with an RC column; no **Audio break:** lines. Show the results, then wait for my approval.
+GV4 ASSEMBLE AND AUDIT (use code): timings contiguous from 00:00:00,000 to the baseline end; every At verbatim and unique within its chapter; every S-ID in the library and the checklist; no card over 8 s without a reason; diversity limits met; at most 300 footage cards; every Fill tag exists; every base clip has a window of 8–20 s and an S-ID; clip/frame count per bucket shown; no S under victim or family lines; no muted window inside an RC window; the ## Soundbites section (in the guide, after the placement): one cut row and one clip row per RC with the same RC ID, Cut from rising through the video, Cut to ≥ Cut from, Cut to − Cut from under 1.5 s for v1.1, every clip's S-ID in the checklist; every cutaway row obeys the cutaway rules and its picture is in the checklist; no other table in the guide starts with an RC column; no **Audio break:** lines. Show the results, then wait for my approval.
 
 SELF-AUDIT: before every gate, check the rules above against your own output, show the results, and fix failures first.
 WHEN UPDATING AN APPROVED GUIDE: never silently replace a source, window, timing or card. Propose the change and wait.
@@ -120,6 +123,13 @@ WHEN UPDATING AN APPROVED GUIDE: never silently replace a source, window, timing
 2. **Fetch from guide** (or upload `S01.mp4` …) and upload the `BASE-…` files. Render.
 3. **Edit page, Soundbites lane:** the guide's soundbites are already there (optional ones switched off). Open **Soundbites**, check each clip's times and **Cutaways**, and tick **I may play this clip's original audio** on each one you clear (or the one tick for all that are on). Press **Hear it in the edit** to check, then export once. Clips of 12 s or more with no planned cutaways get matching base images.
 4. **Re-cut page (optional):** only for a video finished somewhere else. Do not also load the same soundbites there.
+
+## What changed (2026-12-02, v0.4.93)
+
+| Before | Now |
+| --- | --- |
+| Base items delivered as stills (`.jpg`) by default | Clips first: a base clip (8–20 s window) wherever the real footage moves; frames only where a still is the real thing |
+| Producer cuts and renames base clips | Casefile cuts them: Fetch from guide, or "Cut from my footage" from an S-ID video already in the project |
 
 ## What changed (2026-12-01, v0.4.91)
 

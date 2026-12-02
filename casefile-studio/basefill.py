@@ -369,6 +369,26 @@ def pool_warnings(items):
                 ),
             }
         )
+    # v0.4.93 a clip (or its window) shorter than a full-length shot is skipped for those shots
+    short = [
+        i["name"]
+        for i in items
+        if i["kind"] == "video"
+        and ((i["window"][1] - i["window"][0]) if i.get("window") else i["duration"])
+        < DEFAULT_MAX_HOLD - 1e-6
+    ]
+    if short:
+        shown = ", ".join(short[:5]) + (" ..." if len(short) > 5 else "")
+        findings.append(
+            {
+                "code": "base_clip_short",
+                "detail": (
+                    f"{len(short)} base clip(s) are shorter than {DEFAULT_MAX_HOLD:g} seconds, so they "
+                    f"are skipped for any longer shot: {shown}. Give them a window of 8–20 seconds "
+                    "in the guide's Base clips table."
+                ),
+            }
+        )
     return findings
 
 

@@ -160,6 +160,28 @@ def _have(project, name, sid=None, vid=None):
     return None
 
 
+def _local_source(project, item, rest, by_id, by_vid):
+    """v0.4.93 The source video a base clip or frame comes from, when it is already in the project
+    and long enough to hold the frame time or the clip's window. Found by the S-ID on the row, or by
+    the YouTube link matching a source's link."""
+    sids = [sid for sid in re.findall(r"(?<![A-Za-z0-9-])([A-Z][A-Z_]*\d+)(?![A-Za-z0-9])", rest) if sid in by_id]
+    if not sids and item.get("video_id") in by_vid:
+        sids = [by_vid[item["video_id"]]["id"]]
+    for sid in sids:
+        src = by_id[sid]
+        a = _have(project, _save_as(src.get("notes", ""), sid), sid, youtube_id(src.get("url")))
+        if not a or a.get("kind") != "video" or str(a.get("name", "")).upper().startswith("BASE-"):
+            continue
+        length = float(a.get("video_duration") or a.get("duration") or 0)
+        end = item.get("at") if item["kind"] == "base-frame" else (item.get("window") or [0, 0])[1]
+        if item["kind"] == "base-clip" and not item.get("window"):
+            continue  # no window: cutting "the whole video" from a long source is not what the guide means
+        if end is not None and length and float(end) > length + 0.5:
+            continue  # the file stops before this moment (a partial download)
+        return a
+    return None
+
+
 def plan(project, include_unused=False):
     """Every file the guide names, with where to get it and whether it is here.
 
@@ -173,6 +195,7 @@ def plan(project, include_unused=False):
     raw = guide.get("raw", "")
     sources = guide.get("sources", [])
     by_id = {s["id"]: s for s in sources}
+    by_vid = {youtube_id(s.get("url")): s for s in sources if youtube_id(s.get("url"))}
     used, windows = set(), {}
     for cue in guide.get("cues", []):
         refs = [(cue.get("source_id"), cue.get("suggested_windows") or cue.get("primary_windows") or [])]
@@ -266,8 +289,19 @@ def plan(project, include_unused=False):
             item["window"] = list(rs[0]) if rs else None
             item["need"] = (rs[0][1] + 1.0) if rs else "full"
         have = _have(project, name)
+        local = None if have else _local_source(project, item, rest, by_id, by_vid)
         if have:
             item.update(status="have", note="Already in the project.")
+        elif local and not (frame and item.get("at") is None):
+            # v0.4.93 the source video is already here (fetched or uploaded): cut it from that file,
+            # no download needed (works when YouTube refuses the download)
+            what = (
+                f"frame at {clock(item['at'])}" if frame
+                else f"clip {clock(item['window'][0])}–{clock(item['window'][1])}" if item.get("window")
+                else "the whole video"
+            )
+            item.update(status="local", local_asset_id=local["id"], local_name=local["name"],
+                        note=f"Cut from {local['name']} (already here): {what}.")
         elif not vid:
             item.update(status="manual", note="No YouTube link or source ID on this row. Get this file by hand.")
         elif frame and item.get("at") is None:

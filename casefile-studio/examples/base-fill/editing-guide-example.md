@@ -90,22 +90,30 @@ Times are inside the clip (0:00 = the clip's first frame). The speaker is on scr
 ### S02 — Harbor Vale News: family appeal
 - Uploader: Harbor Vale News · Upload: 2024-06-05
 - YouTube: https://example.org/family-appeal
-- Save as: `S02.mp4` · Soundbites only (RC-01 1:05–1:19, RC-02 2:10–2:16); no footage card uses these windows
+- Save as: `S02.mp4` · Soundbites (RC-01 1:05–1:19, RC-02 2:10–2:16) and base items (0:12, 0:24, 0:30–0:42, 0:44–0:56); no footage card uses these windows
 
 ## Base clips
 
-Real images and clips of the victim, the suspect and the location. The editor uses them
-for any stretch of narration with no matching clip, with relevant tags and varied zoom.
+Real clips and images of the victim, the suspect and the location. The editor uses them for any
+stretch of narration with no matching clip, with relevant tags. **Clips first:** where the real
+footage moves, the base item is a clip with an 8–20 s window (it plays real movement, and each use
+starts at a different point inside the window); a frame only where a still is the real thing.
+Casefile cuts and names every file from the S-ID and window on its row (Fetch from guide, or Cut
+from my footage), so nothing is trimmed or renamed by hand.
 
-| Save as | What it shows | Where to get it | Tag |
-|---|---|---|---|
-| `BASE-V--portrait--01.jpg` | victim portrait (official photo) | police release | portrait |
-| `BASE-V--portrait--02.jpg` | second portrait | police release | portrait |
-| `BASE-V--family--01.jpg` | family appeal still | news report, 0:30 | family |
-| `BASE-V--memorial--01.jpg` | vigil still | news report, 1:12 | memorial |
-| `BASE-S--court--01.jpg` | suspect at a hearing | court-feed still | court |
-| `BASE-C--location--01.jpg` | street near the tracks | news report, 0:05 | location |
-| `BASE-C--location--02.mp4` | street, 12 s clip | news report, 0:40–0:52 | location |
+| Save as | What it shows | Source and window or time | Clip or frame | Tag |
+|---|---|---|---|---|
+| `BASE-V--portrait--01.jpg` | victim portrait (official photo) | `S02` 0:12 | frame (a photo is the real thing) | portrait |
+| `BASE-V--portrait--02.jpg` | second portrait (family photo shown in the appeal) | `S02` 0:24 | frame (a photo is the real thing) | portrait |
+| `BASE-V--family--01.mp4` | the family walking to the appeal, wide | `S02` 0:30–0:42 | clip | family |
+| `BASE-V--memorial--01.mp4` | candles and neighbours at the vigil | `S02` 0:44–0:56 | clip | memorial |
+| `BASE-S--court--01.jpg` | court sketch of the suspect at his hearing | `S01` 1:30 | frame (only a sketch exists: no cameras in court) | court |
+| `BASE-C--location--01.mp4` | Mill Street towards the tracks, slow pan | `S01` 0:20–0:32 | clip | location |
+| `BASE-C--location--02.mp4` | officers sealing the street | `S01` 0:40–0:52 | clip | location |
+
+Clips and frames per bucket: V 2 clips, 2 frames (the frames are photos) · S 0 clips, 1 frame (only a
+court sketch exists) · C 2 clips. Every clip window is 12 s, clear of the card window S01 0:10–0:14 and
+of the soundbite windows S02 1:05–1:19 and 2:10–2:16.
 
 ## File checklist
 
