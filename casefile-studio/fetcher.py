@@ -244,16 +244,22 @@ def plan(project, include_unused=False):
             span = "the whole video" if item["need"] == "full" else f"0:00 to {clock(item['need'])}"
             item.update(status="todo", note=f"Downloads {span}, so the guide's windows line up.")
         items.append(item)
-    seen = set()
+    # v0.4.93 a base file can be named on several lines (a Soundbites cutaway row, a Fill note) before
+    # its row in the Base clips table: use the first line that names a source (S-ID or YouTube link)
+    rows = {}
     for line in raw.splitlines():
         m = _BASE_NAME.search(line)
         if not m:
             continue
         name = Path(m.group(0)).name
-        if name.lower() in seen:
-            continue
-        seen.add(name.lower())
         rest = line[m.end():]
+        sourced = any(youtube_id(u.rstrip(".,;")) for u in _URL.findall(rest)) or any(
+            sid in by_id for sid in re.findall(r"(?<![A-Za-z0-9-])([A-Z][A-Z_]*\d+)(?![A-Za-z0-9])", rest)
+        )
+        key = name.lower()
+        if key not in rows or (sourced and not rows[key][2]):
+            rows[key] = (name, rest, sourced)
+    for name, rest, _sourced in rows.values():
         frame = Path(name).suffix.lower() in IMAGE_EXT
         url = next((u.rstrip(".,;") for u in _URL.findall(rest) if youtube_id(u)), None)
         via = None

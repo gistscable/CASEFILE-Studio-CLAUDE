@@ -200,3 +200,13 @@ def test_version_is_0_4_93():
     html = (APP / "web" / "index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert re.search(rf"\(v{re.escape(v)}\)", (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text())
+
+
+def test_base_row_wins_over_an_earlier_mention():
+    # the example guide names BASE-V--portrait--01.jpg in a Soundbites cutaway row before its base row
+    text = (APP / "examples/base-fill/editing-guide-example.md").read_text()
+    assert text.index("`BASE-V--portrait--01.jpg` | \"what") < text.index("`BASE-V--portrait--01.jpg` | victim")
+    g = episode.parse_guide(text)
+    items = {i["save_as"]: i for i in fetcher.plan({"episode": {"guide": g}, "assets": []})["items"]}
+    frame = items["BASE-V--portrait--01.jpg"]
+    assert frame["at"] == 12 and "S02" in frame["title"]
