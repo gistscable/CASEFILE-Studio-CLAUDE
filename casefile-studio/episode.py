@@ -2607,7 +2607,9 @@ def issues(project):
     for finding in basefill.pool_warnings(basefill.pool(project)):
         add(
             "episode_" + finding["code"],
-            "Base images: long clips without a crop window",
+            "Base images: clips too short for a full shot"
+            if finding["code"] == "base_clip_short"
+            else "Base images: long clips without a crop window",
             finding["detail"],
         )
     base_summary = (e.get("plan") or {}).get("base_fill")

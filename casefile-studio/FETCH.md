@@ -52,3 +52,12 @@ marked **stalled**. **Stop** ends the run; **Retry** on a row downloads only tha
 (**Retry all** when several failed). The failure reason is shown on the row.
 When yt-dlp cuts a section through ffmpeg it gives no percentage; the row then shows the size
 downloaded so far with a moving bar.
+
+## Cut from my footage (v0.4.93)
+
+When a base clip or frame comes from a video that is already in the project (fetched earlier, or
+uploaded by hand because YouTube refused the download), the list shows it as **cut from my footage**
+and the panel offers **Cut N from my footage**. It finds the video by the S-ID on the base row (or by
+the row's YouTube link matching a source), cuts each clip to its window and captures each frame at its
+time, and saves them under the guide's names. No download is made. A row is skipped when the video is
+too short to contain the moment (a partial download) or when a base clip has no window.

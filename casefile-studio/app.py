@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.92", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.93", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -4521,6 +4521,80 @@ async def fetch_start(id: str, request: Request):
 
     return spawn(id, "fetch", work)
 
+
+
+@app.post("/api/projects/{id}/fetch/local")
+async def fetch_local(id: str, request: Request):
+    """v0.4.93 Make the guide's base clips and frames from source videos already in the project
+    (fetched or uploaded by hand): each clip is cut to its window, each frame captured at its time,
+    saved under the guide's name. No download, so it works when YouTube refuses one."""
+    body = await episode_json(request)
+    p = project_or_404(id)
+    if not (p.get("episode") or {}).get("guide"):
+        raise HTTPException(422, "Import the editing guide first; the guide lists the base files.")
+    only = {str(x) for x in (body.get("only") or [])}
+    items = [i for i in fetcher.plan(p)["items"] if i["status"] == "local" and (not only or i["id"] in only)]
+    if not items:
+        raise HTTPException(422, "Nothing to cut: no base file in the guide comes from a video that is already here.")
+    paths = {}
+    for i in items:
+        a = next((a for a in p["assets"] if a["id"] == i["local_asset_id"]), None)
+        try:
+            paths[i["id"]] = (resolve_asset(a.get("path")) if a else None, a)
+        except (ValueError, OSError):
+            paths[i["id"]] = (None, a)
+
+    def work(progress, cancelled):
+        work_dir = DATA / "fetch-work" / (id + "-local")
+        work_dir.mkdir(parents=True, exist_ok=True)
+        files = FileProgress(progress, items)
+        results = []
+        try:
+            for n, item in enumerate(items):
+                if cancelled():
+                    break
+                path, src = paths[item["id"]]
+                files.overall(int(90 * n / len(items)), f"Cutting {item['save_as']} from {item['local_name']}")
+                files(item["id"], status="saving")
+                try:
+                    if not path or not path.is_file():
+                        raise fetcher.FetchError(f"{item['local_name']} is not on the server any more. Upload it again.")
+                    out = fetcher.materialize(item, path, work_dir, cancelled)
+                    record = {
+                        "from_file": item["local_name"],
+                        "url": (src or {}).get("fetched", {}).get("url"),
+                        "made_at": now(),
+                        "window": item.get("window"),
+                        "at": item.get("at"),
+                    }
+                    import_fetched(id, out, item, {k: v for k, v in record.items() if v is not None})
+                    results.append({"id": item["id"], "save_as": item["save_as"], "ok": True})
+                    files(item["id"], status="done")
+                except Exception as e:  # one bad item must not stop the rest
+                    results.append({"id": item["id"], "save_as": item["save_as"], "ok": False, "error": str(e)[:400]})
+                    files(item["id"], status="failed", error=str(e)[:400])
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            progress(96, "Finishing", files=files.finish())
+        ok = [r for r in results if r["ok"]]
+        if ok:
+            with LOCK:
+                p = project_or_404(id)
+                try:
+                    episode.build(p, allow_placeholders=True, inspection=True)
+                except (ValueError, TypeError, KeyError):
+                    pass
+                save_project(p)
+        failed = len(results) - len(ok)
+        return {
+            "results": results,
+            "fetched": len(ok),
+            "failed": failed,
+            "summary": f"Cut {len(ok)} of {len(results)} base files from your footage"
+            + (f"; {failed} failed (see the list)." if failed else "."),
+        }
+
+    return spawn(id, "fetch", work)
 
 
 @app.post("/api/projects/{id}/episode/first-draft")

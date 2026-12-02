@@ -45,6 +45,17 @@ right part of a long video, give a crop window in the guide's **Base clips** tab
 before uploading is used whole (a window that the file is too short to contain is ignored). Base clips
 over 45 seconds with no window are flagged, because any part of them could be used.
 
+**Clips first (v0.4.93).** Where the real footage moves, a clip looks better than a still: it plays real
+movement instead of a slow zoom, and each use starts at a different point inside its window, so one
+clip gives several different shots. Give each clip an 8–20 s window: cover is cut into shots of up to
+8 seconds, and a clip shorter than the shot is never used there. Keep stills for what is a still in
+real life (an official photo, a booking photo, a document).
+
+You never cut or rename base files yourself: **Fetch from guide** cuts each clip to its window and
+captures each frame at its time. If YouTube refuses the download, upload the source video under its
+S-ID name (`S03.mp4`) and press **Cut from my footage** in the same panel; it makes every base clip and
+frame that comes from a video already in the project.
+
 ## What the guide carries
 
 ```

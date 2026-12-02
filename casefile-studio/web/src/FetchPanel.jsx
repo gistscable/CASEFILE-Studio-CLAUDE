@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
+  Scissors,
 } from "lucide-react";
 import DownloadRows, { useFetchJob } from "./DownloadRows.jsx";
 
@@ -20,6 +21,7 @@ const KIND = {
 };
 const STATUS = {
   todo: "to fetch",
+  local: "cut from my footage",
   have: "already here",
   manual: "get by hand",
   unused: "not used by a card",
@@ -82,6 +84,7 @@ export default function FetchPanel({
   const items = plan?.items || [];
   const counts = plan?.counts || {};
   const todo = counts.todo || 0;
+  const local = counts.local || 0; // v0.4.93 base files cut from a video already here
   const status = plan?.backends?.[backend];
   const acknowledged = plan?.acknowledged || agree;
   const needsToken =
@@ -123,6 +126,21 @@ export default function FetchPanel({
     }
   }
 
+  // v0.4.93 base clips and frames from a source video that is already here (no YouTube needed)
+  async function cutLocal(only) {
+    setStarting(true);
+    setResult(null);
+    try {
+      const r = await api(`/api/projects/${project.id}/fetch/local`, "POST", only ? { only } : {});
+      fetchJob.follow(r.job_id);
+      onNotify(`Cutting ${local} base file${local === 1 ? "" : "s"} from your footage.`, "info");
+    } catch (err) {
+      onError(err);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const failed = (result?.results || []).filter((r) => !r.ok);
   return (
     <section className="ep-base ep-fetch" aria-label="Fetch from guide">
@@ -135,7 +153,7 @@ export default function FetchPanel({
         </span>
       </div>
       <div className="ep-base-counts ep-fetch-counts">
-        {["todo", "have", "manual", "unused"].map((s) => (
+        {["todo", ...(local ? ["local"] : []), "have", "manual", "unused"].map((s) => (
           <div key={s}>
             <b>{counts[s] || 0}</b>
             <span>{STATUS[s]}</span>
@@ -213,6 +231,17 @@ export default function FetchPanel({
               ? `Fetch ${todo} file${todo === 1 ? "" : "s"}`
               : "Nothing to fetch"}
         </button>
+        {local > 0 && (
+          <button
+            className="btn primary"
+            aria-label="Cut base files from my footage"
+            title="Makes the guide's base clips and frames from source videos already in the project: no download"
+            disabled={disabled || project.is_demo || !!jobId || starting}
+            onClick={() => cutLocal()}
+          >
+            <Scissors size={14} /> Cut {local} from my footage
+          </button>
+        )}
         <button
           className="btn"
           aria-label="Refresh fetch list"
@@ -247,7 +276,10 @@ export default function FetchPanel({
         <Info size={12} /> Footage is downloaded from 0:00 to just past the last
         window the guide uses, so the guide's times still match the file. Base
         clips are cut to their window; base frames are captured at their
-        timestamp. Reuse basis and rights stay yours to record.
+        timestamp. When a base file comes from a video that is already here
+        (for example one you uploaded because YouTube refused the download),
+        “Cut from my footage” makes it from that file instead. Reuse basis and
+        rights stay yours to record.
       </p>
       {result && (
         <div className="ep-fetch-result">
@@ -261,7 +293,10 @@ export default function FetchPanel({
         job={fetchJob.job}
         running={fetchJob.running}
         disabled={disabled || starting || !acknowledged || (backend === "apify" ? needsToken : !status?.ready)}
-        onRetry={(ids) => start(ids)}
+        onRetry={(ids) => {
+          const cut = new Set(items.filter((i) => i.status === "local").map((i) => i.id));
+          return ids.every((x) => cut.has(x)) ? cutLocal(ids) : start(ids.filter((x) => !cut.has(x)));
+        }}
         onStop={() => fetchJob.job && api(`/api/jobs/${fetchJob.job.id}/cancel`, "POST").catch(onError)}
       />
       {items.length > 0 && (
