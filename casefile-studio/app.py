@@ -3135,7 +3135,7 @@ async def desk_captions_use(id: str, request: Request):
 
 @app.post("/api/projects/{id}/casedesk/recut-list")
 async def desk_recut_list(id: str, request: Request):
-    """The Guide-Writer's recut_list.md: compared with the locked plan (gate 8),
+    """The editing guide's ## Soundbites section (or an old recut_list.md): compared with the locked plan (gate 8),
     then put on the Re-cut page (the same list its "Load list" keeps)."""
     body = await episode_json(request)
     project_or_404(id)
@@ -3145,7 +3145,7 @@ async def desk_recut_list(id: str, request: Request):
     except (ValueError, TypeError, KeyError) as e:
         raise HTTPException(422, str(e))
     if not inserts:
-        raise HTTPException(422, "No inserts could be read. Paste the whole recut_list.md: its table of cut points and its table of clips with their windows.")
+        raise HTTPException(422, "No inserts could be read. Paste the whole editing guide or its ## Soundbites section (an old recut_list.md also works).")
     with DESK_LOCK:
         state = casedesk.load(DATA, id)
         findings = casedesk.compare_recut_list(inserts, state["gates"]["G8"]["text"])
