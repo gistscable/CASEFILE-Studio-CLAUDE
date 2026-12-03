@@ -176,9 +176,7 @@ export function SplitInsert({ project, api, at, onProject, onClose, onSeek, onMo
       ? "This video has no sound. Choose one with sound."
       : length < 0.5
         ? "The clip must be at least 0.5 s long."
-        : length > 90
-          ? "A clip can be at most 90 s long."
-          : asset.duration && to > asset.duration + 0.001
+        : asset.duration && to > asset.duration + 0.001
             ? `The video is only ${showTime(asset.duration)} long.`
             : "";
 

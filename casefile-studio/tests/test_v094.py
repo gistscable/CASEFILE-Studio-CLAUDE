@@ -217,7 +217,7 @@ def test_version_label_comes_from_package_json():
 
 def test_version_is_0_4_94():
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.94" and server.app.version == v
+    assert tuple(map(int, v.split("."))) >= (0, 4, 94) and server.app.version == v
     html = (APP / "web/index.html").read_text()
     assert f"app.css?v={v}" in html and f"app.js?v={v}" in html
     assert (APP / "prompts/3_Editor_Add-on_for_Casefile_Studio.md").read_text().startswith(f"# Editor Add-on for Casefile Studio (v{v})")

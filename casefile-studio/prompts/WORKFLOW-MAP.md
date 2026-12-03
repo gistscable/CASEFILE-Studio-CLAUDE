@@ -104,8 +104,12 @@ The Case desk does this for you; by hand it takes a minute.
    of the finished script. If it is more than 5 points below gate 4's, ask which clip was
    dropped. Every dropped clip needs your yes.
 
-Also at gate 4: about **one clip every 20 to 60 seconds** of finished film, several per chapter.
-Film seconds ÷ number of clips tells you: 1,560 s ÷ 16 clips = one every 98 s, too few.
+Also at gate 4: about **one clip every 20 to 60 seconds of narration**, several per chapter.
+Narration seconds ÷ number of clips tells you: 1,560 s ÷ 16 clips = one every 98 s, too few.
+The share you set is a target, never a ceiling. **A soundbite has no maximum length** (since v0.4.95):
+a court proceeding, sentencing, police briefing or ceremony of 5–8 minutes or longer plays whole
+when it is meaningful. It is chosen for what it adds to the story, never for its length, and is
+never padded with silence or repeats.
 
 ## Stage 2: record
 

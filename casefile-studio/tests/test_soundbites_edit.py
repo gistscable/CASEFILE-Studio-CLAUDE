@@ -130,8 +130,8 @@ def test_switched_off_soundbites_are_ignored_and_overlaps_are_refused():
 
 @pytest.mark.parametrize("kw,why", [
     ({"out": 10.2}, "half a second"),
-    ({"out": 105.0}, "longer than 90"),
-    ({"narr_resume": 140.0}, "minutes of narration"),
+    ({"out": 105.0}, "past the end of its file"),  # v0.4.95 no length cap: only the file's end stops it
+    ({"narr_resume": 140.0}, "after the end of the recording"),
     ({"narr_at": 30.0, "narr_resume": 30.0}, "after the end"),
     ({"asset_id": None, "source_id": "Y99"}, "no video file"),
 ])

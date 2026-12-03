@@ -768,7 +768,7 @@ def _has_rc_column(header):
 
 def _g4_recuts(text, ctx):
     """v0.4.87: the soundbite-rich plan. Real clips carry the share set in
-    Case details (40, 50 or 60% of the finished film), one every 20-60 s,
+    Case details (40, 50 or 60% of the finished film), one every 20-60 s of narration (v0.4.95: the share is a target, never a ceiling),
     RC-01 is the cold open in the HOOK. Falling short is the producer's call
     (more research, or a lower split stated honestly), never padding."""
     pl = plan(ctx["case"])
@@ -788,12 +788,13 @@ def _g4_recuts(text, ctx):
         if pct < pl["share"] - 5:
             out.append(F("warn", line + " Send the writer back for more verified soundbites, or accept a lower split and say why. Never pad with clips that are not verified or not suitable."))
         elif pct > pl["share"] + 10:
-            out.append(F("warn", line + " That is more than you set; drop the weakest or lengthen the film."))
+            # v0.4.95: the split is a target, never a ceiling; long meaningful proceedings may take it higher
+            out.append(F("ok", line + " More than you set, which is fine when every clip earns its place (never padding)."))
         else:
             out.append(F("ok", line))
-        gap = pl["finished"] / max(1, len(timed))
+        gap = max(0.0, pl["finished"] - clip) / max(1, len(timed))
         if gap > 60:
-            out.append(F("warn", f"About one insert every {round(gap)} seconds; the rule is one every 20 to 60 seconds, several per chapter."))
+            out.append(F("warn", f"About one insert every {round(gap)} seconds of narration; the rule is one every 20 to 60 seconds of narration, several per chapter."))
     by_src = {}
     for r in timed:
         if r["window"] and r["source"]:
@@ -1448,7 +1449,7 @@ def packet(state, gate, kind, chapter=None):
             pl = plan(case)
             if not pl["legacy"]:
                 extra = (f"\n\nMy split for this case: {pl['share']}/{100 - pl['share']} (soundbites/narration): about {clock(pl['clip_seconds'])} of verified clips "
-                         f"in a {pl['minutes']:g}-minute film, an insert every 20–60 seconds, RC-01 the emotional cold open. If the research verified less, "
+                         f"in a {pl['minutes']:g}-minute film, an insert every 20–60 seconds of narration (the split is a target, never a ceiling; no soundbite has a maximum length), RC-01 the emotional cold open. If the research verified less, "
                          "say so and state the split it reaches; never pad.") + extra
         return f"Continue to {nxt}. Run the self-audit first and stop at the gate." + extra
     problems = _problems(findings)

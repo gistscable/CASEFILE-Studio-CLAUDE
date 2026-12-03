@@ -314,8 +314,6 @@ def check(base_path, inserts):
             problems.append(f"Insert {n}: the clip has no picture.")
         if ins["end"] <= ins["start"]:
             problems.append(f"Insert {n}: the clip's end must be after its start.")
-        elif ins["end"] - ins["start"] > 90:
-            problems.append(f"Insert {n}: the clip is longer than 90 seconds.")
         if clip["duration"] and ins["end"] > clip["duration"] + 0.2:
             what = "picture" if clip.get("picture") and clip["container_duration"] - clip["picture"] > 0.2 else "file"
             problems.append(f"Insert {n}: the clip {what} is only {clock(clip['duration'])} long, but the insert ends at {clock(ins['end'])}.")
@@ -325,8 +323,6 @@ def check(base_path, inserts):
             problems.append(f"Insert {n}: the video must continue at or after the moment it stops.")
         elif until > base["duration"] + 0.05:
             problems.append(f"Insert {n}: the video cannot continue from {clock(until)}; it is only {clock(base['duration'])} long.")
-        elif until - ins["at"] > 120:
-            problems.append(f"Insert {n}: more than two minutes of the video would be skipped. Check the two times.")
         if n > 1 and ins["at"] < last - 1e-6:
             problems.append(f"Insert {n}: it starts inside the part the insert before it skips.")
         elif n > 1 and abs(ins["at"] - prev_at) < 1e-6:

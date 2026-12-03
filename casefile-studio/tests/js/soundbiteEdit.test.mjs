@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dragged, unchanged, dragNote, gapNote, MIN_CLIP, MAX_CLIP, MAX_SKIP } from "../../web/src/soundbiteEdit.js";
+import { dragged, unchanged, dragNote, gapNote, MIN_CLIP } from "../../web/src/soundbiteEdit.js";
 
 const bite = { id: "a", in: 4, out: 18.5, narr_at: 8, narr_resume: 11 };
 
@@ -13,25 +13,26 @@ test("dragging the clip's edges changes where it starts and ends, to the millise
   assert.deepEqual([b.narr_at, b.narr_resume], [8, 11]);
 });
 
-test("the clip stays inside the video and between 0.5 s and 90 s", () => {
+test("the clip stays inside the video, at least 0.5 s, with no maximum (v0.4.95)", () => {
   assert.equal(dragged(bite, "in", -10, 30).in, 0);
   assert.equal(dragged(bite, "in", 100, 30).in, 18.5 - MIN_CLIP);
   assert.equal(dragged(bite, "out", 100, 30).out, 30);
   assert.equal(dragged(bite, "out", -100, 30).out, 4 + MIN_CLIP);
-  assert.equal(dragged({ ...bite, out: 50 }, "out", 500, 1000).out, 4 + MAX_CLIP);
-  assert.equal(dragged({ ...bite, in: 0, out: 200 }, "in", -1, 1000).in, 200 - MAX_CLIP);
+  assert.equal(dragged({ ...bite, out: 50 }, "out", 500, 1000).out, 550); // an 8-minute proceeding is fine
+  assert.equal(dragged({ ...bite, out: 50 }, "out", 5000, 1000).out, 1000); // only the video's end stops it
+  assert.equal(dragged({ ...bite, in: 300, out: 900 }, "in", -290, 1000).in, 10);
 });
 
 test("where the narration stops and continues", () => {
   assert.equal(dragged(bite, "resume", 1.5, 30).narr_resume, 12.5);
   assert.equal(dragged(bite, "resume", -10, 30).narr_resume, 8); // never before "stops at"
-  assert.equal(dragged(bite, "resume", 500, 30).narr_resume, 8 + MAX_SKIP);
+  assert.equal(dragged(bite, "resume", 500, 30).narr_resume, 511); // any amount of narration may be replaced
   const earlier = dragged(bite, "stop", -2, 30);
   assert.deepEqual([earlier.narr_at, earlier.narr_resume], [6, 11]);
   const past = dragged(bite, "stop", 5, 30); // dragged past "continues from": it moves along
   assert.deepEqual([past.narr_at, past.narr_resume], [13, 13]);
   assert.equal(dragged(bite, "stop", -100, 30).narr_at, 0);
-  assert.equal(dragged({ ...bite, narr_at: 200, narr_resume: 200 }, "stop", -500, 30).narr_at, 200 - MAX_SKIP);
+  assert.equal(dragged({ ...bite, narr_at: 200, narr_resume: 200 }, "stop", -150, 30).narr_at, 50);
 });
 
 test("a drag that changes nothing is not saved, and the notes say what changed", () => {
