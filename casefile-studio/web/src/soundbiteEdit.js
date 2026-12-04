@@ -4,13 +4,12 @@
 //   "out"    the clip's last moment (its right edge on the picture track)
 //   "stop"   where the narration stops (the left edge of the gap on the narration track)
 //   "resume" where the narration continues (the right edge of the gap)
-// The limits are the server's (soundbites.py): a clip is 0.5–90 s, at most 120 s of narration
-// is skipped, and "continues from" is never before "stops at". Times are kept to the
+// The limits are the server's (soundbites.py): a clip is at least 0.5 s and stays inside its video,
+// and "continues from" is never before "stops at". v0.4.95 no maximum: a clip may be as long as its
+// content deserves, and it may replace any amount of narration. Times are kept to the
 // millisecond (1:24.75 stays 1:24.75).
 
 export const MIN_CLIP = 0.5;
-export const MAX_CLIP = 90;
-export const MAX_SKIP = 120;
 
 const ms = (v) => Math.round(v * 1000) / 1000;
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -25,12 +24,12 @@ export function dragged(bite, field, delta, clipLength) {
   const at = num(bite.narr_at);
   const resume = Math.max(at, num(bite.narr_resume));
   const len = num(clipLength) > 0 ? num(clipLength) : Infinity;
-  if (field === "in") b.in = ms(clamp(start + d, Math.max(0, end - MAX_CLIP), end - MIN_CLIP));
-  else if (field === "out") b.out = ms(clamp(end + d, start + MIN_CLIP, Math.min(len, start + MAX_CLIP)));
+  if (field === "in") b.in = ms(clamp(start + d, 0, end - MIN_CLIP));
+  else if (field === "out") b.out = ms(clamp(end + d, start + MIN_CLIP, len));
   else if (field === "stop") {
-    b.narr_at = ms(clamp(at + d, Math.max(0, resume - MAX_SKIP), Infinity));
+    b.narr_at = ms(clamp(at + d, 0, Infinity));
     b.narr_resume = ms(Math.max(resume, b.narr_at)); // dragged past "continues from": it moves along
-  } else if (field === "resume") b.narr_resume = ms(clamp(resume + d, at, at + MAX_SKIP));
+  } else if (field === "resume") b.narr_resume = ms(clamp(resume + d, at, Infinity));
   return b;
 }
 

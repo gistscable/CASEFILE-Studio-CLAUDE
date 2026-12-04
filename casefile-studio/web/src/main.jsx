@@ -139,6 +139,12 @@ import {
 import { ProductionModal, PreflightModal } from "./ProductionTools.jsx";
 import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other stylesheet
 
+// v0.4.95: a soundbite scene has no maximum length (6 h is only a sanity
+// bound, matching the server); every other scene stays at 10 minutes.
+function sceneMax(scene) {
+  return scene && scene.insert_audio ? 21600 : 600;
+}
+
 function downloadProjectSnapshot(project, onBlocked) {
   const { undo, history, ...snapshot } = project;
   if (window.top !== window && onBlocked) {
@@ -1754,7 +1760,7 @@ function App() {
         fields;
       if (side === "right")
         fields = {
-          duration: Math.max(0.5, Math.min(600, scene.duration + delta)),
+          duration: Math.max(0.5, Math.min(sceneMax(scene), scene.duration + delta)),
         };
       else {
         delta = Math.max(
@@ -1762,7 +1768,7 @@ function App() {
           Math.min(scene.duration - 0.5, delta),
         );
         fields = {
-          duration: Math.max(0.5, Math.min(600, scene.duration - delta)),
+          duration: Math.max(0.5, Math.min(sceneMax(scene), scene.duration - delta)),
           trim_start: Math.max(0, (scene.trim_start || 0) + delta),
           audio_start: Math.max(0, (scene.audio_start || 0) + delta),
           audio_duration: Math.max(
@@ -3540,14 +3546,14 @@ function App() {
                         aria-label="Scene duration"
                         type="number"
                         min="0.5"
-                        max="600"
+                        max={sceneMax(selected)}
                         step="0.5"
                         value={selected.duration}
                         onChange={(e) =>
                           updateScene({
                             duration: Math.max(
                               0.5,
-                              Math.min(600, Number(e.target.value) || 0.5),
+                              Math.min(sceneMax(selected), Number(e.target.value) || 0.5),
                             ),
                           })
                         }

@@ -290,12 +290,12 @@ function CaptionsDesk({ base, api, view, off, onError, onNotify }) {
           </span>
         </div>
         <label className="desk-field desk-recut-paste">
-          <span>The chat's recut_list.md (paste it here)</span>
+          <span>The chat's editing guide, or its ## Soundbites section (paste it here)</span>
           <textarea
             rows={4}
             value={list}
             disabled={disabled}
-            placeholder="# recut_list.md … Table 1 — Cut rows … Table 2 — Clip rows …"
+            placeholder="## Soundbites … | RC | Chapter | Cut from | Cut to | Length | Captions | …"
             onChange={(e) => (setList(e.target.value), setSent(null))}
           />
         </label>

@@ -80,7 +80,7 @@ The Soundbites section, EXACTLY this format (Casefile reads the tables under thi
 ### The clips that will play
 | RC | Chapter | Who | Clip | Window | Words |
 |---|---|---|---|---|---|
-(copy the rows of recut_plan.md's first table unchanged; Words holds the verbatim words, never a word count; Clip holds the S-ID in backticks, e.g. [Uploader](link) (`S16`))
+(copy the rows of recut_plan.md's first table unchanged, with each window at its full length: Casefile has no maximum soundbite length, so never shorten, split or drop a soundbite because of its length; Words holds the verbatim words, never a word count; Clip holds the S-ID in backticks, e.g. [Uploader](link) (`S16`))
 ### Cutaways
 | RC | From | To | Show | Words |
 |---|---|---|---|---|

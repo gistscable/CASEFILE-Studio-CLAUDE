@@ -20,8 +20,9 @@ import math
 import re
 
 FPS = 24
-MAX_CLIP = 90.0       # the same limits as the Re-cut page (recut.check)
-MAX_SKIP = 120.0
+# v0.4.95 no maximum length: a soundbite is as long as its content deserves (a 5–8 minute court
+# proceeding or ceremony plays whole), and it may replace any amount of narration. What still
+# stops one: under half a second, past the end of its file, or outside the narration recording.
 MIN_FRAMES = 12       # half a second: anything shorter is not a usable shot
 MAX_BITES = 60
 CAPTION_WORDS = 7     # words per on-screen caption line for a clip's own words
@@ -162,13 +163,9 @@ def window_error(asset, bite):
     length = bite["out"] - bite["in"]
     if round(length * FPS) < MIN_FRAMES:
         return "The clip must be at least half a second long (its end after its start)."
-    if length > MAX_CLIP + 1e-6:
-        return f"The clip is longer than {MAX_CLIP:g} seconds."
     duration = _num(asset.get("video_duration") or asset.get("duration"))
     if duration and bite["out"] > duration + 0.05:
         return "The clip's end is past the end of its file."
-    if bite["narr_resume"] - bite["narr_at"] > MAX_SKIP + 1e-6:
-        return f"More than {MAX_SKIP / 60:g} minutes of narration would be skipped. Check the two narration times."
     return None
 
 
@@ -414,7 +411,7 @@ def retime_for_new_voice(scenes, bites=None):
     sound, so the narration does not move on under it; the narration a soundbite skips ("continues
     from" − "stops at", from the soundbite itself) stays skipped, and its own captions stay.
     Changes the scenes in place."""
-    skips = {b.get("id"): max(0.0, min(MAX_SKIP, _num(b.get("narr_resume")) - _num(b.get("narr_at")))) for b in bites or []}
+    skips = {b.get("id"): max(0.0, _num(b.get("narr_resume")) - _num(b.get("narr_at"))) for b in bites or []}
     cursor = 0.0
     for s in scenes:
         if s.get("insert_audio"):

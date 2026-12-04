@@ -13,8 +13,8 @@ and the format send-backs around that:
 - v0.4.87: it plans the runtime from the case's finished minutes and soundbite
   share (40, 50 or 60% clips), measures the share research achieved at gate 4
   (before any writing), the split at gates 7 and 8, and after recording it
-  corrects CapCut's captions (captionfix.py) and compares the Guide-Writer's
-  recut_list.md with the locked recut_plan.md;
+  corrects CapCut's captions (captionfix.py) and compares the editing guide's
+  ## Soundbites section (or an old recut_list.md) with the locked recut_plan.md;
 - it writes the paste-ready messages: the prompt to start a phase, the reply
   that sends a gate back with its numbered problems, and the packet for the
   reviewer chat.
@@ -42,7 +42,7 @@ GATES = [
     ("G2", "Fact Ledger", "The ledger table: ID, claim, source URL, date, status, footage on YouTube, soundbite."),
     ("G3", "Name Register", "The name and entity register with its Project setup block."),
     ("G4", "Footage & Soundbite Map", "The beat table (green, yellow or red, a base bucket for every gap), the soundbite sheet and the Re-cut candidates: enough real clips for the case's soundbite share, before any writing."),
-    ("G5", "Outline", "The outline with the information budget: every ledger ID in one chapter, with words, and every RC insert placed (RC-01 the cold open)."),
+    ("G5", "Outline", "The outline with the information budget: every ledger ID in one chapter, with words, and every RC insert placed (RC-01 and RC-02 the cold open, back to back)."),
     ("G6", "Chapters", "One chapter at a time, each with its audit footer."),
     ("G7", "Full audit", "The assembled script after the final audit, with its clip/narration split."),
     ("G8", "Lock", "The locked package: v1.1 (record this), v1.0, soundbite sheet, footage map, recut_plan.md, read-aloud sheet."),
@@ -768,8 +768,9 @@ def _has_rc_column(header):
 
 def _g4_recuts(text, ctx):
     """v0.4.87: the soundbite-rich plan. Real clips carry the share set in
-    Case details (40, 50 or 60% of the finished film), one every 20-60 s,
-    RC-01 is the cold open in the HOOK. Falling short is the producer's call
+    Case details (40, 50 or 60% of the finished film), one every 20-60 s of narration (v0.4.95: the share is a target, never a ceiling),
+    RC-01 and RC-02 are the cold open in the HOOK (v0.4.95: two clips back to
+    back, no narration between). Falling short is the producer's call
     (more research, or a lower split stated honestly), never padding."""
     pl = plan(ctx["case"])
     rows = recut_rows(text)
@@ -788,12 +789,13 @@ def _g4_recuts(text, ctx):
         if pct < pl["share"] - 5:
             out.append(F("warn", line + " Send the writer back for more verified soundbites, or accept a lower split and say why. Never pad with clips that are not verified or not suitable."))
         elif pct > pl["share"] + 10:
-            out.append(F("warn", line + " That is more than you set; drop the weakest or lengthen the film."))
+            # v0.4.95: the split is a target, never a ceiling; long meaningful proceedings may take it higher
+            out.append(F("ok", line + " More than you set, which is fine when every clip earns its place (never padding)."))
         else:
             out.append(F("ok", line))
-        gap = pl["finished"] / max(1, len(timed))
+        gap = max(0.0, pl["finished"] - clip) / max(1, len(timed))
         if gap > 60:
-            out.append(F("warn", f"About one insert every {round(gap)} seconds; the rule is one every 20 to 60 seconds, several per chapter."))
+            out.append(F("warn", f"About one insert every {round(gap)} seconds of narration; the rule is one every 20 to 60 seconds of narration, several per chapter."))
     by_src = {}
     for r in timed:
         if r["window"] and r["source"]:
@@ -806,10 +808,17 @@ def _g4_recuts(text, ctx):
         out.append(F("fail", f"RC windows overlap: {'; '.join(overlaps[:6])}."))
     first = next((r for r in rows if r["id"] == "RC-01"), None)
     no_clip = re.search(r"narration hook|no verified emotional|no emotional (?:clip|soundbite)", text, re.I)
+    one_clip = no_clip or re.search(r"only one (?:verified |emotional |hook )*(?:clip|soundbite)", text, re.I)
     if first and first["place"] and first["place"] != "HOOK" and not no_clip:
         out.append(F("warn", f"RC-01 is placed in {first['place'].title()}. RC-01 is the emotional cold open in the HOOK, or say why no verified clip can open the film."))
     elif not first and not no_clip:
         out.append(F("warn", "No RC-01. The film opens cold on an emotional soundbite (RC-01 in the HOOK), or the gate says why no verified clip exists."))
+    # v0.4.95: the hook carries two clips, RC-01 then RC-02, played straight after each other
+    second = next((r for r in rows if r["id"] == "RC-02"), None)
+    if second and second["place"] and second["place"] != "HOOK" and not one_clip:
+        out.append(F("warn", f"RC-02 is placed in {second['place'].title()}. The hook has two clips: RC-01, then RC-02 straight after it with no narration between. Or say why only one verified clip can open the film."))
+    elif first and not second and not one_clip:
+        out.append(F("warn", "No RC-02. The hook has two clips: RC-01, then RC-02 straight after it with no narration between. Or say why only one verified clip can open the film."))
     counts = [r["id"] for r in rows if r["words_column"] and is_count(r["words"])]
     if counts:
         out.append(F("fail", f"Words must be the verbatim words, never a word count: {', '.join(counts[:10])}."))
@@ -952,16 +961,19 @@ def _g5_recuts(text, ctx, narration_secs):
     first = g4.get("RC-01")
     if first and (first["place"] in ("HOOK", "") or places.get("RC-01") == "HOOK"):
         if warning_first(text):
-            out.append(F("warn", "The content warning seems to come before the cold open. Order: RC-01 → the narrator's bridge → warning and subscribe → story."))
+            out.append(F("warn", "The content warning seems to come before the cold open. " + OPENING_ORDER))
     return out
 
 
-RC01 = re.compile(r"\bRC-?\s?0?1\b", re.I)
+# v0.4.95: the hook's two clips, RC-01 and RC-02
+RC01 = re.compile(r"\bRC-?\s?0?[12]\b", re.I)
+OPENING_ORDER = ("Order: RC-01 → RC-02 (straight after it, no narration between) → the narrator's promise and setup → "
+                 "the content warning (if needed) → your CTA line → Chapter 1.")
 WARNING = re.compile(r"content warning|\bwarning\b|viewer discretion", re.I)
 
 
 def warning_first(text):
-    """True when one line, or one table, puts the content warning before RC-01."""
+    """True when one line, or one table, puts the content warning before RC-01 or RC-02."""
     for line in (text or "").splitlines():
         if line.strip().startswith("|"):
             continue
@@ -1082,15 +1094,28 @@ def _chapter_recuts(n, text, spoken, ctx, ft):
         if echoes:
             out.append(F("warn", f"The narration repeats a clip's own words: {', '.join(echoes[:6])}. Set the clip up and follow it; never say its words."))
     if n == 1 and "RC-01" in used:
+        # v0.4.95: the hook's two clips, RC-01 then RC-02
         lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith(("#", "|"))]
-        at = next((i for i, l in enumerate(lines) if RC01.search(l) and (SLOT_LINE.match(l) or INLINE_SLOT.search(l))), None)
-        if at is not None:
+        slots = {}
+        for rc in ("RC-01", "RC-02"):
+            if rc not in used:
+                continue
+            one = re.compile(r"\bRC-?\s?0?" + rc[-1] + r"\b", re.I)
+            at = next((i for i, l in enumerate(lines) if one.search(l) and (SLOT_LINE.match(l) or INLINE_SLOT.search(l))), None)
+            if at is None:
+                continue
+            slots[rc] = at
             before = [l for l in lines[:at] if spoken_line(l)]
             after = next((spoken_line(l) for l in lines[at + 1:] if spoken_line(l)), "")
             if any(CTA.search(l) for l in before):
-                out.append(F("warn", "The content warning or subscribe line comes before the cold open RC-01."))
+                out.append(F("warn", f"The content warning or CTA line comes before the hook clip {rc}. " + OPENING_ORDER))
             if after and CTA.search(after):
-                out.append(F("fail", "A call to action sits straight after the cold open RC-01. The narrator's bridge comes between the clip and the warning and subscribe line."))
+                out.append(F("fail", f"A call to action sits straight after the hook clip {rc}. The narrator's promise and setup comes between the clips and the warning and CTA line."))
+        hook_pair = places.get("RC-02") == "HOOK" or not places
+        if hook_pair and "RC-01" in slots and "RC-02" in slots and slots["RC-02"] > slots["RC-01"]:
+            between = [l for l in lines[slots["RC-01"] + 1:slots["RC-02"]] if spoken_line(l)]
+            if between:
+                out.append(F("warn", "Narration sits between RC-01 and RC-02. The hook plays them straight after each other, with no narration between."))
     return out
 
 
@@ -1193,7 +1218,7 @@ def check_g8(text, ctx):
     out = check_g7(text, ctx)
     plan_rows = recut_rows(recut_plan_text(text), {})
     if not plan_rows:
-        out.append(F("warn", "No recut_plan.md table found (| RC | Chapter | Who | Clip | Window | Words |). The Guide-Writer builds recut_list.md from it."))
+        out.append(F("warn", "No recut_plan.md table found (| RC | Chapter | Who | Clip | Window | Words |). The Guide-Writer builds the guide's ## Soundbites section from it."))
     else:
         out.append(F("ok", f"recut_plan.md: {len(plan_rows)} inserts, {round(sum(r['seconds'] or 0 for r in plan_rows)):g} seconds of clips."))
         counts = [r["id"] for r in plan_rows if r["words_column"] and is_count(r["words"])]
@@ -1220,12 +1245,12 @@ def check_g8(text, ctx):
 
 
 def compare_recut_list(inserts, locked_text):
-    """The Guide-Writer's recut_list.md (already read by recut.parse) against the
+    """The editing guide's ## Soundbites section, or an old recut_list.md (already read by recut.parse), against the
     locked recut_plan.md of gate 8: the same inserts, clips and windows. The
     list adds only the cut points from the recorded voice. Findings, no gate."""
     out = []
     secs = sum(max(0.0, (i.get("end") or 0) - (i.get("start") or 0)) for i in inserts)
-    out.append(F("ok", f"recut_list.md: {len(inserts)} inserts, {round(secs):g} seconds of clips."))
+    out.append(F("ok", f"Soundbites: {len(inserts)} inserts, {round(secs):g} seconds of clips."))
     plan = {r["id"]: r for r in recut_rows(recut_plan_text(locked_text), {})} if (locked_text or "").strip() else {}
     listed = {}
     for i in inserts:
@@ -1422,11 +1447,15 @@ def packet(state, gate, kind, chapter=None):
             if n == 1:
                 p = p.replace("continues the open loop from the previous chapter", "continues the open loop from the hook")
                 p = "\n".join(l for l in p.splitlines() if "Do not restate any fact" not in l)
-                cold = places.get("RC-01") == "HOOK" or next((r["place"] == "HOOK" for r in ctx["recuts"] if r["id"] == "RC-01"), False)
+                def in_hook(rc):
+                    return places.get(rc) == "HOOK" or next((r["place"] == "HOOK" for r in ctx["recuts"] if r["id"] == rc), False)
+                cold, pair = in_hook("RC-01"), in_hook("RC-02")
+                # v0.4.95: two hook clips back to back; the CTA line after the promise and setup
                 first = ("Write the opening and Chapter 1: the cold open on [RC-01] (the clip starts within the first 15–20 seconds), "
-                         "the narrator's bridge that pulls the viewer in, then the content warning and the subscribe line "
-                         "(never straight after the clip), then Chapter 1." if cold else
-                         "Write the hook, the content warning, the subscribe line and Chapter 1.")
+                         + ("then [RC-02] straight after it with no narration between, " if pair else "")
+                         + "then the narrator's promise and setup that pulls the viewer in, then the content warning if needed, "
+                         "then my CTA line word for word (never straight after a clip), then Chapter 1." if cold else
+                         "Write the hook, the promise and setup, the content warning if needed, my CTA line word for word, and Chapter 1.")
                 p = first + "\n" + p.split("\n", 1)[1]
             else:
                 p = p.replace("Chapters 1–[N-1]", "the earlier chapters").replace(f"Chapters 1–[{n}-1]", "the earlier chapters")
@@ -1448,7 +1477,7 @@ def packet(state, gate, kind, chapter=None):
             pl = plan(case)
             if not pl["legacy"]:
                 extra = (f"\n\nMy split for this case: {pl['share']}/{100 - pl['share']} (soundbites/narration): about {clock(pl['clip_seconds'])} of verified clips "
-                         f"in a {pl['minutes']:g}-minute film, an insert every 20–60 seconds, RC-01 the emotional cold open. If the research verified less, "
+                         f"in a {pl['minutes']:g}-minute film, an insert every 20–60 seconds of narration (the split is a target, never a ceiling; no soundbite has a maximum length), RC-01 then RC-02 the emotional cold open, back to back. If the research verified less, "
                          "say so and state the split it reaches; never pad.") + extra
         return f"Continue to {nxt}. Run the self-audit first and stop at the gate." + extra
     problems = _problems(findings)

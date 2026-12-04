@@ -61,7 +61,7 @@ added to the gate 2 and gate 4 prompts for the WRITER chat automatically.
 | 2 Fact Ledger | every row has ID, link, date and a valid status; duplicate IDs; footage column is a YouTube link or "none verified" (rule 9); VERIFIED on a single outlet with no official source (rule 10) |
 | 3 Name Register | register table found; Project setup block in the exact format the editor reads (plain bullets, plain names, no ages or brackets); minors and witnesses mentioned |
 | 4 Footage Map | every beat marked green/yellow/red; every gap has a V, S or C bucket; YouTube-only links; every usable ledger ID mapped once; seconds needing base pictures and the smallest pool per bucket; **the soundbite share the Re-cut candidates reach** against your share; one insert every 20 to 60 seconds; overlapping windows; Words must be the clip's own words, never a count |
-| 5 Outline | every ledger ID in exactly one chapter; no EXCLUDED rows; word budget and runtime against your target; hook, warning, subscribe; re-hooks; RC-01 as the cold open in the hook, never a subscribe line straight against a clip |
+| 5 Outline | every ledger ID in exactly one chapter; no EXCLUDED rows; word budget and runtime against your target; hook, warning, subscribe; re-hooks; RC-01 then RC-02 as the cold open in the hook (back to back, no narration between), then the promise and setup, the warning and your CTA line before Chapter 1; never a CTA straight against a clip |
 | 6 Chapters | word count no more than 5% over the budget (under budget is fine, never padded); audit footer present; IDs belong to that chapter; "Untraceable sentences: none"; spellings the register rules out; guilt words; six-word runs repeated from earlier chapters |
 | 7 Full audit | word count and runtime; the finished runtime and clip/narration split, against gate 4; approved chapters that changed; repeated eight-word runs; narration that repeats a clip's own words; register spellings; read-aloud list; an as-of date |
 | 8 Lock | all of gate 7, plus the narration is word for word the audited script; the recut_plan.md table (clips, windows, the clip's words) against the gate 4 sheet |
@@ -88,7 +88,8 @@ captions. It follows doc 6 (SRT/JSON).
      or FAIL: FAIL if the chat moved a timestamp, changed a timing value, split or merged a
      cue or word slot, or changed an ID.
 3. **The editing guide**: copy the Guide-Writer prompt into your GUIDE chat. When it gives
-   you `recut_list.md`, paste it in the box and press **Send to Re-cut page**. The app
+   you the guide, paste the whole guide (or its `## Soundbites` section; an old `recut_list.md`
+   also works) in the box and press **Send to Re-cut page**. The app
    compares it with the locked recut_plan.md (same inserts, clips and windows; the clip's
    words, not a count) and puts it on the Re-cut page.
 

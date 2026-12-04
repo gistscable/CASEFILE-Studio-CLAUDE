@@ -77,8 +77,10 @@ time and press it again.
 
 ## Rules
 
-- A clip is at least half a second and at most 90 seconds long, and must be inside its file.
-- At most 2 minutes of narration can be skipped by one soundbite.
+- A clip is at least half a second long and must be inside its file. There is no maximum (v0.4.95):
+  a 5–8 minute court proceeding or ceremony, or longer, plays whole.
+- A soundbite may replace any amount of narration ("continues from" is never before "stops at", and
+  both are inside the recording).
 - Soundbites cannot overlap: one cannot start inside the narration another one skips.
 - A guide audio break inside skipped narration is left out with it (the Issues list says so).
 

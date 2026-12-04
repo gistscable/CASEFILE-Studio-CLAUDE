@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.94", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.95", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -238,13 +238,15 @@ def sanitize_scene(scene, asset_ids):
     )
     try:
         minimum = 1 / renderer.FPS if "guide_gap" in scene else 0.5
+        # v0.4.95 a soundbite scene has no 10-minute cap (a long proceeding plays whole)
+        longest = 21600 if scene.get("insert_audio") is True else 600
         out["duration"] = round(
-            min(600, max(minimum, float(scene.get("duration", 5)))), 3
+            min(longest, max(minimum, float(scene.get("duration", 5)))), 3
         )
         out["trim_start"] = max(0, min(21600, float(scene.get("trim_start", 0))))
         out["audio_start"] = max(0, min(21600, float(scene.get("audio_start", 0))))
         out["audio_duration"] = max(
-            0.04, min(600, float(scene.get("audio_duration", out["duration"])))
+            0.04, min(longest, float(scene.get("audio_duration", out["duration"])))
         )
     except (ValueError, TypeError):
         raise HTTPException(422, "Scene timing must be a number.")
@@ -331,7 +333,7 @@ def sanitize_scene(scene, asset_ids):
             out["source_crop_end"] = None
     out["captions_exact"] = scene.get("captions_exact") is True
     out["captions"] = []
-    for c in scene.get("captions", [])[:500]:
+    for c in scene.get("captions", [])[: (20000 if scene.get("insert_audio") is True else 500)]:
         try:
             out["captions"].append(
                 {
@@ -3133,7 +3135,7 @@ async def desk_captions_use(id: str, request: Request):
 
 @app.post("/api/projects/{id}/casedesk/recut-list")
 async def desk_recut_list(id: str, request: Request):
-    """The Guide-Writer's recut_list.md: compared with the locked plan (gate 8),
+    """The editing guide's ## Soundbites section (or an old recut_list.md): compared with the locked plan (gate 8),
     then put on the Re-cut page (the same list its "Load list" keeps)."""
     body = await episode_json(request)
     project_or_404(id)
@@ -3143,7 +3145,7 @@ async def desk_recut_list(id: str, request: Request):
     except (ValueError, TypeError, KeyError) as e:
         raise HTTPException(422, str(e))
     if not inserts:
-        raise HTTPException(422, "No inserts could be read. Paste the whole recut_list.md: its table of cut points and its table of clips with their windows.")
+        raise HTTPException(422, "No inserts could be read. Paste the whole editing guide or its ## Soundbites section (an old recut_list.md also works).")
     with DESK_LOCK:
         state = casedesk.load(DATA, id)
         findings = casedesk.compare_recut_list(inserts, state["gates"]["G8"]["text"])
