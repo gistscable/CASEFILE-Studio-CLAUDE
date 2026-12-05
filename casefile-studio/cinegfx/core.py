@@ -94,6 +94,7 @@ class Category:
     slots: callable = None        # (payload) -> [{key, kind: person|place|tag, value, label}]: photos it can show
     about: str = ""               # one line for the editor: what this graphic is for
     looks: dict = field(default_factory=dict)  # v0.4.63 colour sets and backdrops it can take (see look.py)
+    tier: int = 1  # v0.4.96 graphics added later are tier 2: they only fill the gaps the tier-1 plan leaves (never displace it)
 
     def photo_slots(self, payload) -> list:
         return list(self.slots(payload)) if self.slots else []
@@ -103,12 +104,16 @@ class Collection:
     key = ""
     label = ""
     categories: dict
+    order: tuple = ()  # v0.4.96 the listing order whichever module adds its categories first (keys not in it go last)
 
     def __init__(self):
         self.categories = {}
 
     def add(self, cat: Category):
         self.categories[cat.key] = cat
+        if self.order:
+            rank = {k: i for i, k in enumerate(self.order)}
+            self.categories = dict(sorted(self.categories.items(), key=lambda kv: rank.get(kv[0], len(rank))))
 
 
 REGISTRY: dict[str, Collection] = {}
@@ -160,8 +165,33 @@ def select(story, collection: Collection, threshold: float = 0.6, min_gap: int =
     * Each graphic costs `cost` (it covers the picture): a plan is worth the sum of (value - cost), so two
       weak graphics never displace one strong one just to show more.
     * `allowed(beat) -> bool`: the caller's own veto (the app: no soundbite inside, not over another graphic).
+    * v0.4.96 Tiers: the tier-1 categories are planned first, exactly as before; a later tier's graphics go only where
+      that plan leaves room (the same gap, per-chapter and category rules against what is already placed), so adding
+      graphic types never moves or removes a graphic the plan already had.
     Returns beats in story order."""
     pool = [c for c in (cands if cands is not None else candidates(story, collection)) if c.score >= threshold and (allowed is None or allowed(c))]
+    tier = lambda c: getattr(collection.categories.get(c.category), "tier", 1)
+    tiers = sorted({tier(c) for c in pool})
+    if len(tiers) > 1:
+        chapter = lambda c: story.sentences[c.a].chapter
+        kept = []
+        for tr in tiers:
+            def fits(c):
+                ch = chapter(c)
+                return (sum(1 for x in kept if chapter(x) == ch) < max_per_chapter
+                        and not any(x.category == c.category and chapter(x) == ch for x in kept)
+                        and all(c.a - x.b >= min_gap or x.a - c.b >= min_gap for x in kept))
+            sub = [c for c in pool if tier(c) == tr and (not kept or fits(c))]
+            per0 = {}
+            for x in kept:
+                per0[chapter(x)] = per0.get(chapter(x), 0) + 1
+            kept += _plan(story, sub, min_gap, repeat_decay, max_per_chapter, strong, max_run, cost, threshold, per0)
+        return sorted(kept, key=lambda c: c.a)
+    return _plan(story, pool, min_gap, repeat_decay, max_per_chapter, strong, max_run, cost, threshold, {})
+
+
+def _plan(story, pool, min_gap, repeat_decay, max_per_chapter, strong, max_run, cost, threshold, per0):
+    """The best whole plan from `pool` (see `select`); `per0`: graphics each chapter already has."""
     # the best few windows per category are enough: a weaker overlapping variant never beats its stronger sibling
     by_cat = {}
     for c in sorted(pool, key=lambda c: (-c.score, c.a, c.b)):
@@ -229,7 +259,7 @@ def select(story, collection: Collection, threshold: float = 0.6, min_gap: int =
         for c in pool[i:]:
             per.setdefault(chapter(c), []).append(c.score)
         bound[i] = sum(sum(max(0.0, x - cost) for x in sorted(v, reverse=True)[:max_per_chapter]) for v in per.values())
-    dfs(0, [], {}, bound)
+    dfs(0, [], dict(per0), bound)
     return sorted(best["set"], key=lambda c: c.a)
 
 

@@ -71,8 +71,12 @@ def _short(text, n=110):
     return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
-def propose_one(project, item, cat, chapters=None):
-    """{mode, look, reasons, shots} for one cinematic graphic (cat: its cinegfx Category)."""
+def propose_one(project, item, cat, chapters=None, protect=None):
+    """{mode, look, reasons, shots} for one cinematic graphic (cat: its cinegfx Category).
+    v0.4.96 `protect(look) -> framecheck.check result`: what the graphic would cover with that look (faces in the
+    footage, your logo, name cards, captions, stickers). Over the footage, a graphic that would cover one moves to
+    the free side, else goes full screen; a name card on screen when it starts delays it to the next pause after the
+    card (when that is close). Adds {protection: {hits, faces_checked, note}} and, for a delay, {start}."""
     import cinegfx.look as L
     lk = cat.looks or {}
     pref = lk.get("present") or {}
@@ -123,12 +127,78 @@ def propose_one(project, item, cat, chapters=None):
         reasons.append("The footage shows through, darkened.")
     notes = [{"cue": s["cue"], "chapter": s["chapter"], "show": _short(s["show"]), "care": _short(s["care"]),
               "kind": s["kind"] or "none", "seconds": round(s["b"] - s["a"], 2), "whole": s["whole"]} for s in shots[:6]]
-    return {"mode": mode, "look": look, "reasons": reasons, "shots": notes}
+    out = {"mode": mode, "look": look, "reasons": reasons, "shots": notes}
+    if protect is not None:
+        _protect(item, cat, out, protect, can)
+    return out
 
 
-def propose(project):
-    """Proposals for every cinematic graphic: [{id, label, category, start, mode, look, current, same, reasons, shots}]."""
+SIDES = (-1.0, 1.0)      # v0.4.96 a partial layout tried at the left, then the right edge (inside the place range)
+DELAY_MAX = 2.5          # seconds: a name card ending this soon after the graphic's start delays it (else it is noted)
+
+
+def _protect(item, cat, out, protect, can):
+    """v0.4.96 Move the proposal off what it would cover (see propose_one). In place on `out`."""
     import cinematic
+
+    def tried(mode, look):
+        r = protect(look)
+        return r, [h for h in r["hits"] if h["kind"] != "name"]
+
+    r, bad = tried(out["mode"], out["look"])
+    first = r
+    names = [h for h in r["hits"] if h["kind"] == "name"]
+    if bad and out["mode"] != FULL:
+        what = ", ".join(sorted({h["label"] for h in bad}))
+        moved = False
+        if (cat.looks or {}).get("place") and FOOTAGE in can:
+            for side in SIDES:
+                look = {"background": FOOTAGE, "place": {"scale": PARTIAL_SCALE, "x": side, "y": 0.0}}
+                r2, bad2 = tried(PARTIAL, look)
+                if not bad2:
+                    out.update(mode=PARTIAL, look=look)
+                    out["reasons"].append(f"Over the footage it would cover {what}: made smaller to the "
+                                          f"{'left' if side < 0 else 'right'}, where nothing is covered.")
+                    r, moved = r2, True
+                    break
+        if not moved:
+            out.update(mode=FULL, look={"background": FULL})
+            out["reasons"].append(f"Over the footage it would cover {what}, and no side is free: full screen instead.")
+            r, _ = tried(FULL, out["look"])
+    elif bad:  # full screen already: only what is drawn over the graphic can still run into it
+        over = [h for h in bad if h["over"]]
+        if over:
+            out["reasons"].append(f"Note: {', '.join(sorted({h['label'] for h in over}))} is drawn over this graphic's text.")
+    if names:
+        h = names[0]
+        st = float(item["start"])
+        if h["at"] <= st + 0.05 and h["until"] - st <= DELAY_MAX:
+            tl = cinematic.timeline(item)
+            local = h["until"] - st
+            p = tl.next_pause_after(local, within=1.0)
+            to = round(st + (p[0] if p else local) + 0.05, 3)
+            if to < float(item["start"]) + max(w[2] for w in item["words"]) - 0.5:
+                out["start"] = to
+                out["reasons"].append(f"{h['label'][0].upper() + h['label'][1:]} is on screen until {_clock(h['until'])}: "
+                                      f"it starts at {_clock(to)}, after the card (the words already said show at once).")
+        if "start" not in out:
+            out["reasons"].append(f"Note: {h['label']} is on screen with it and is drawn over its text.")
+    out["protection"] = {"hits": first["hits"], "faces_checked": first["faces_checked"] or r["faces_checked"],
+                         "note": first.get("note") or r.get("note") or ""}
+
+
+def _clock(t):
+    m, s = divmod(max(0.0, float(t)), 60)
+    return f"{int(m)}:{s:05.2f}"
+
+
+def propose(project, asset_path=None, files_of=None):
+    """Proposals for every cinematic graphic: [{id, label, category, start, mode, look, current, same, reasons, shots}]
+    (v0.4.96 plus {protection} and, when it should start later, {delay_to}).
+    v0.4.96 with `asset_path` (the app's asset files) each is also checked for what it would cover (framecheck);
+    `files_of(item)`: the photos it draws (as the export has them)."""
+    import cinematic
+    import framecheck
     m = motion.normalise(project.get("motion"))
     chapters = _chapter_starts(project)
     out = []
@@ -138,14 +208,25 @@ def propose(project):
         cat = cinematic._category(it)
         if not cat:
             continue
-        p = propose_one(project, it, cat, chapters)
+        files = files_of(it) if files_of else None
+
+        def protect(look, it=it, files=files):
+            return framecheck.check(project, it, look, files=files, asset_path=asset_path)
+        try:
+            p = propose_one(project, it, cat, chapters, protect=protect if asset_path is not None else None)
+        except (OSError, ValueError, KeyError, TypeError) as e:  # a graphic that cannot be checked is proposed as before
+            p = propose_one(project, it, cat, chapters)
+            p["protection"] = {"hits": [], "faces_checked": False, "note": f"Not checked: {e}"}
         st = it.get("style") or {}
-        cur_bg = st.get("background") or "own"
         cur_place = (it.get("look") or {}).get("place")
+        delay_to = p.pop("start", None)  # v0.4.96 a later start, past a name card
+        same_start = delay_to is None
+        cur_bg = st.get("background") or "own"
         current = PARTIAL if (cur_bg == FOOTAGE and cur_place and cur_place.get("scale", 1) < 1) else (FOOTAGE if cur_bg == FOOTAGE else
                                                                                                        cur_bg)
         out.append({"id": it["id"], "label": it.get("label") or cat.label, "category": cat.label, "start": it["start"],
-                    "end": it["end"], "current": current, "same": current == p["mode"], **p})
+                    "end": it["end"], "current": current, "same": current == p["mode"] and same_start, **p,
+                    **({"delay_to": delay_to} if delay_to is not None else {})})
     return out
 
 

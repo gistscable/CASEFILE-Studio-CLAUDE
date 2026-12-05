@@ -15,6 +15,11 @@ RUN pip install --no-cache-dir -r requirements.txt && yt-dlp --version
 RUN pip install --no-cache-dir "faster-whisper>=1.1" \
     && python -c "import faster_whisper, ctranslate2; print('Whisper ready:', faster_whisper.__version__, 'ctranslate2', ctranslate2.__version__)" \
     || echo "WARNING: Whisper was not installed; timing from audio is unavailable. The lines above say why."
+# v0.4.96 Finding faces in the footage, so a motion graphic is not placed over one (models/face-rfb320.onnx,
+# ~1.3 MB, runs on the CPU). Optional like Whisper: without it the graphics are placed as before and the app says so.
+RUN pip install --no-cache-dir "onnxruntime>=1.20" \
+    && python -c "import onnxruntime; print('Face finder ready: onnxruntime', onnxruntime.__version__)" \
+    || echo "WARNING: onnxruntime was not installed; faces are not checked when graphics are placed."
 RUN useradd --create-home --uid 10001 studio
 COPY --chown=studio:studio . /app
 # The entrypoint starts as root only to hand a mounted data disk (Render mounts

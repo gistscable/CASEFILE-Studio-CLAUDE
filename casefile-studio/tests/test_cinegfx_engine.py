@@ -83,8 +83,9 @@ def test_selection_is_sparse_spaced_and_varied(story, coll):
         else:
             run = 1
     assert len({b.category for b in beats}) == len(beats)  # no repeated composition in one episode this short
-    # v0.4.62: on the full Javits script every one of the six categories is placed (none lost to spacing)
-    assert {b.category for b in beats} == {"findings", "timeline", "contradiction", "legal", "digital", "turning"}
+    # v0.4.62: on the full Javits script every one of the six categories is placed (none lost to spacing);
+    # v0.4.96 plus the father's quote, in a gap the six leave (the tier-2 graphics never move one of them)
+    assert {b.category for b in beats} == {"findings", "timeline", "contradiction", "legal", "digital", "turning", "quote"}
 
 
 def test_new_niche_registers_without_touching_core(story):

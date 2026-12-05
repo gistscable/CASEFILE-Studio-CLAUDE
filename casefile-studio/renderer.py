@@ -610,7 +610,7 @@ def save_layer(image, path) -> tuple[int, int]:
     return x0, y0
 
 
-def render_workers(chains: int) -> int:
+def render_workers(chains: int, pixels: int = 1920 * 1080) -> int:
     """How many scenes to encode at the same time. Each scene's FFmpeg uses about
     two cores, so a Mac with 8-12 cores rendered one scene at a time left most of
     them idle. CASEFILE_RENDER_JOBS overrides (1 = the old one-at-a-time)."""
@@ -624,7 +624,8 @@ def render_workers(chains: int) -> int:
         mem_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
     except (ValueError, OSError, AttributeError):
         mem_gb = 4.0
-    return max(1, min(chains, 6, available_cpus() // 2, int(mem_gb)))
+    per = max(1.0, pixels / (1920 * 1080))  # v0.4.96 2K and 4K scenes need about 1.8x and 4x the memory of 1080p
+    return max(1, min(chains, 6, available_cpus() // 2, int(mem_gb / per)))
 
 
 def scene_threads(workers: int, cpus: int | None = None) -> str:
@@ -1215,7 +1216,7 @@ def render(
         chain_of: list[int] = []
         for i in range(len(scenes)):
             chain_of.append(chain_of[i - 1] if blends[i] > 0 else i)
-        workers = render_workers(len(set(chain_of)))
+        workers = render_workers(len(set(chain_of)), width * height)
         enc_threads = scene_threads(workers)
         encoder, enc_warning = video_encoder()
         if enc_warning:

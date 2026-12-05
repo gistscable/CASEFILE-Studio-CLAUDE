@@ -71,7 +71,7 @@ Use **View timeline** to inspect the result. A short source clip is not expected
 
 ### 5. Make a review MP4
 
-Upload the actual narration first. Choose **480p** for a quick technical check or **720p/1080p** for a larger draft. If coverage is incomplete, explicitly allow visibly marked missing-visual cards in a **review-only video**.
+Upload the actual narration first. Choose **480p** for a quick technical check or **720p/1080p** for a larger draft (**2K** and **4K** are there too since v0.4.96: slower, much larger files). If coverage is incomplete, explicitly allow visibly marked missing-visual cards in a **review-only video**.
 
 Press **Create review video**. The export appears in **Review & export**, together with a frozen episode plan, preflight report, captions, source notes, chapter draft, and project snapshot.
 

@@ -42,7 +42,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.95", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.96", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -1349,22 +1349,28 @@ async def motion_present(id: str, request: Request):
         body = {}
     body = body if isinstance(body, dict) else {}
     ids = body.get("apply")
+
+    def proposals(p):  # v0.4.96 each also checked for faces, your logo, name cards, captions and stickers under it
+        return presentation.propose(p, asset_path=renderer.asset_path, files_of=lambda it: _motion_photo(p, it))
     if not isinstance(ids, list):
         p = project_or_404(id)
-        return {"proposals": presentation.propose(p)}
+        return {"proposals": proposals(p)}
     ids = {str(x) for x in ids}
     with LOCK:
         p = project_or_404(id)
-        props = {x["id"]: x for x in presentation.propose(p) if x["id"] in ids and not x["same"]}
+        props = {x["id"]: x for x in proposals(p) if x["id"] in ids and not x["same"]}
         if props:
             checkpoint(p)
             cur = motiongfx.normalise(p.get("motion"))
-            for it in cur["items"]:
+            for k, it in enumerate(cur["items"]):
                 if it["id"] in props:
                     it["look"] = presentation.apply(it.get("look"), props[it["id"]])
+                    if "delay_to" in props[it["id"]]:  # v0.4.96 delayed past a name card (its words stay in sync)
+                        import cinematic
+                        cur["items"][k] = cinematic.retime(it, start=props[it["id"]]["delay_to"])
             p["motion"] = motiongfx.normalise(cur, {x["id"] for x in p["assets"] if x.get("kind") == "image"})
             p = save_project(p)
-    return {"project": p, "applied": len(props), "proposals": presentation.propose(p)}
+    return {"project": p, "applied": len(props), "proposals": proposals(p)}
 
 
 @app.post("/api/projects/{id}/motion/plan")
@@ -1961,7 +1967,7 @@ async def command(id: str, request: Request):
 
 
 class ExportOptions(BaseModel):
-    resolution: Literal["480p", "720p", "1080p"] = "720p"
+    resolution: Literal["480p", "720p", "1080p", "1440p", "2160p"] = "720p"  # v0.4.96 2K and 4K
     draft: bool = True
     captions: bool = True
     allow_guided_gaps: bool = False
@@ -2087,7 +2093,7 @@ class ProductionOptions(BaseModel):
     allow_placeholders: bool = False
     allow_silent: bool = False
     render: bool = True
-    resolution: Literal["480p", "720p", "1080p"] = "720p"
+    resolution: Literal["480p", "720p", "1080p", "1440p", "2160p"] = "720p"  # v0.4.96 2K and 4K
     source_asset_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
     max_voice_characters: int = Field(default=45000, ge=1000, le=90000)
 
