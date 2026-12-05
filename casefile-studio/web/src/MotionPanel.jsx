@@ -1,6 +1,6 @@
 import React from "react";
 import { Plus, Trash2, Check, RotateCcw, Play, Sparkles, X, Shuffle, Film, Trophy } from "lucide-react";
-import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry } from "./motion.js";
+import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic } from "./motion.js";
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
 import { useNiches, nicheOf } from "./NichePicker.jsx";
@@ -364,6 +364,15 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
     const cur = sel.photos[key] || { asset_id: "", credit: "", month: "", auto: false };
     update(sel.id, { photos: { ...sel.photos, [key]: { ...cur, ...patch, auto: false } } });
   };
+  // v0.4.96 its own timing (the words stay on the narration), motion, sound and layer
+  const F = catalog?.fx;
+  const fx = { ...(F?.default || {}), ...(sel.fx || {}) };
+  const setFx = (patch) => {
+    const next = { ...fx, ...patch };
+    update(sel.id, { fx: Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== undefined && F && v !== F.default[k])) });
+  };
+  const retime = (patch) => update(sel.id, retimeCinematic(sel, patch));
+  const signed = (x) => `${x > 0 ? "+" : ""}${x}`;
   return (
     <div className="st-edit">
       <div className="section-label sub">
@@ -394,12 +403,46 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
       )}
       <p className="micro-note block">
         It covers {clock(sel.start)}–{clock(sel.end)} and follows the narration word by word; every word on it is from your script.
-        To place it elsewhere, make one from another passage.
+        To show another passage, make one from that passage.
       </p>
       <label className="cs-check">
         <input type="checkbox" checked={sel.hide_captions} disabled={disabled} onChange={(e) => update(sel.id, { hide_captions: e.target.checked })} />
         Hide captions while it is on screen
       </label>
+
+      {F && (
+        <>
+          <div className="section-label sub"><span>TIMING, MOTION AND SOUND</span></div>
+          <div className="mg-still">
+            <Step label="Comes up at" value={sel.start} display={clock(sel.start)} typed={parseClock} step={0.1} min={0} max={86400} disabled={disabled}
+              onChange={(x) => retime({ start: round3(x) })} />
+            <button className="text-link" disabled={disabled} onClick={() => retime({ start: round3(time) })}>set to playhead</button>
+          </div>
+          <div className="mg-still">
+            <Step label="Goes at" value={sel.end} display={clock(sel.end)} typed={parseClock} step={0.1} min={sel.start + 1.1} max={sel.start + 600} disabled={disabled}
+              onChange={(x) => retime({ end: round3(x) })} />
+            <button className="text-link" disabled={disabled} onClick={() => retime({ end: round3(time) })}>set to playhead</button>
+          </div>
+          <p className="micro-note block">
+            Every word still appears exactly when it is said: an earlier start shows the graphic before its first word (up to {F.early} s), a later
+            one shows the words already said at once. A later end holds the last word longer.
+          </p>
+          <Choice label="Entrance" value={fx.enter} options={F.enters} disabled={disabled} onChange={(v) => setFx({ enter: v })} />
+          <Choice label="Exit" value={fx.exit} options={F.exits} disabled={disabled} onChange={(v) => setFx({ exit: v })} />
+          <Step label="Entrance and exit speed" value={fx.speed} display={`${fx.speed}x`} step={0.25} min={F.limits.speed[0]} max={F.limits.speed[1]} disabled={disabled}
+            onChange={(x) => setFx({ speed: Math.round(x * 100) / 100 })} />
+          <Step label="Opacity" value={fx.opacity} display={pct(fx.opacity)} step={0.05} min={F.limits.opacity[0]} max={F.limits.opacity[1]} disabled={disabled}
+            onChange={(x) => setFx({ opacity: Math.round(x * 100) / 100 })} />
+          <Step label="Layer (higher is on top)" value={fx.layer} display={signed(fx.layer)} step={1} min={F.limits.layer[0]} max={F.limits.layer[1]} disabled={disabled}
+            onChange={(x) => setFx({ layer: Math.round(x) })} />
+          <Choice label="Sound effects" value={fx.sfx} options={F.sfx} disabled={disabled} onChange={(v) => setFx({ sfx: v })} />
+          {fx.sfx !== "off" && (
+            <Step label="Sound volume" value={fx.sfx_gain} display={`${signed(fx.sfx_gain)} dB`} step={1} min={F.limits.sfx_gain[0]} max={F.limits.sfx_gain[1]} disabled={disabled}
+              onChange={(x) => setFx({ sfx_gain: Math.round(x) })} />
+          )}
+          <p className="micro-note block">The sounds stay under the voice (they are lowered while anyone speaks). The speed changes only the entrance and exit, never when the words appear.</p>
+        </>
+      )}
 
       <div className="section-label sub"><span>PHOTOS</span></div>
       {slots === null && <p className="micro-note">Reading the graphic…</p>}
@@ -480,6 +523,19 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
 // Nothing changes until you apply a proposal; it becomes that graphic's own look, so you can change it back.
 const MODE = { own: "Full screen", footage: "Over the footage", partial: "Partial, beside the footage", still: "Over a still", photo: "Over a photo" };
 
+// v0.4.96 What the frame check found under (or over) a graphic: faces, your logo, name cards, captions, stickers.
+function Protection({ pr }) {
+  const hits = pr.hits || [];
+  const seen = [...new Set(hits.map((h) => h.label))];
+  return (
+    <p className="micro-note block mg-prop-check">
+      {pr.note ? pr.note
+        : seen.length ? `Checked: ${seen.join(", ")} on screen with it${pr.faces_checked ? "" : " (faces not checked)"}.`
+        : `Checked: nothing it would cover${pr.faces_checked ? ", no faces" : " (faces not checked)"}.`}
+    </p>
+  );
+}
+
 function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
   const [props, setProps] = React.useState(null);
   const [picked, setPicked] = React.useState({});
@@ -530,9 +586,13 @@ function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
                 <button type="button" className="mg-prop-name" onClick={() => { onSelect(p.id); onSeek(p.start); }}>
                   {clock(p.start)} · {p.category}
                 </button>
-                <span className="mg-prop-mode">{p.same ? MODE[p.mode] : `${MODE[p.current] || p.current} → ${MODE[p.mode]}`}</span>
+                <span className="mg-prop-mode">
+                  {p.mode === p.current ? MODE[p.mode] : `${MODE[p.current] || p.current} → ${MODE[p.mode]}`}
+                  {p.delay_to !== undefined && ` · starts ${clock(p.delay_to)}`}
+                </span>
               </div>
               <ul className="mg-prop-why">{p.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+              {p.protection && <Protection pr={p.protection} />}
             </div>
           ))}
           {changes.length > 0 && (

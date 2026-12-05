@@ -188,13 +188,14 @@ def test_the_selection_rule_is_in_the_prompts():
 
 def test_the_add_on_names_this_version():
     first = (APP / "prompts" / "3_Editor_Add-on_for_Casefile_Studio.md").read_text().splitlines()[0]
-    assert "(v0.4.95)" in first
+    v = json.loads((APP / "package.json").read_text())["version"]
+    assert f"(v{v})" in first
 
 
 def test_version_is_0_4_95():
     v = json.loads((APP / "package.json").read_text())["version"]
-    assert v == "0.4.95" and server.app.version == v
-    assert "?v=0.4.95" in (APP / "web" / "index.html").read_text()
+    assert tuple(map(int, v.split("."))) >= (0, 4, 95) and server.app.version == v
+    assert f"?v={v}" in (APP / "web" / "index.html").read_text()
 
 
 # ------------------------------------------------------------------ the hook's two clips and the CTA line

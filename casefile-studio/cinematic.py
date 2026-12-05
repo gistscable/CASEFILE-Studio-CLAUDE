@@ -72,7 +72,10 @@ def catalog():
         for c in sorted(registry().values(), key=lambda c: (c.key != DEFAULT_COLLECTION, c.label))], "default": DEFAULT_COLLECTION,
         "dim": {"min": L.DIM[0], "max": L.DIM[1], "default": L.DIM[2]},
         "type": {"styles": [{"key": k, "label": lab} for k, (lab, _) in L.STYLES.items()], "size": list(L.SIZE),
-                 "place": list(L.PLACE)}}
+                 "place": list(L.PLACE)},
+        # v0.4.96 each graphic's own motion, sound and stacking (normalise_fx)
+        "fx": {"enters": ENTERS, "exits": EXITS, "sfx": SFX_MODES, "limits": {k: list(v) for k, v in FX_LIMITS.items()},
+               "default": FX_DEFAULT, "early": EARLY}}
 
 
 def _looks(cat):
@@ -518,8 +521,135 @@ def normalise_item(it, n=0, image_assets=None):
     look = normalise_look(it.get("look"), image_assets=image_assets)
     if look:
         out["look"] = look
+    fx = normalise_fx(it.get("fx"))
+    if fx:
+        out["fx"] = fx
     out["end"] = round(start + frames_of(out) / FPS, 3)
     return out
+
+
+# ====================================================================== v0.4.96 per-graphic motion, sound and timing
+
+ENTERS = [("design", "As designed"), ("fade", "Fade in"), ("rise", "Slide up"), ("slide", "Slide in from the side"),
+          ("zoom", "Zoom in"), ("wipe", "Wipe in")]
+EXITS = [("design", "As designed"), ("fade", "Fade out"), ("sink", "Slide down"), ("slide", "Slide out to the side"),
+         ("zoom", "Zoom out"), ("wipe", "Wipe out")]
+SFX_MODES = [("design", "As designed"), ("subtle", "Subtle (quieter, no typing)"), ("minimal", "Only in and out"), ("off", "Off")]
+FX_DEFAULT = {"opacity": 1.0, "layer": 0, "enter": "design", "exit": "design", "speed": 1.0, "sfx": "design", "sfx_gain": 0.0}
+FX_LIMITS = {"opacity": (0.3, 1.0), "layer": (-5, 5), "speed": (0.5, 2.0), "sfx_gain": (-12.0, 6.0)}
+VISUAL_FX = ("opacity", "enter", "exit", "speed")   # what changes the frames (the rest is sound and stacking)
+MOVE = 0.42            # seconds: a chosen entrance or exit at speed 1 (the design's own: FADE_IN / FADE_OUT)
+EARLY = 3.0            # seconds: a graphic may start at most this long before its first word
+
+
+def normalise_fx(v):
+    """A graphic's own motion, sound and stacking as stored: only what differs from the design
+    {opacity 0.3-1, layer -5..5 (higher is on top), enter, exit, speed 0.5-2 (of the entrance and exit; the reveals
+    stay on the words), sfx: design|subtle|minimal|off, sfx_gain -12..+6 dB}."""
+    if not isinstance(v, dict):
+        return {}
+    out = {}
+    for k in ("opacity", "speed", "sfx_gain"):
+        if v.get(k) is not None:
+            x = round(_num(v.get(k), *FX_LIMITS[k], FX_DEFAULT[k]), 2)
+            if x != FX_DEFAULT[k]:
+                out[k] = x
+    if v.get("layer") is not None:
+        x = int(round(_num(v.get("layer"), *FX_LIMITS["layer"], 0)))
+        if x:
+            out["layer"] = x
+    for k, opts in (("enter", ENTERS), ("exit", EXITS), ("sfx", SFX_MODES)):
+        if v.get(k) in {o[0] for o in opts} and v.get(k) != FX_DEFAULT[k]:
+            out[k] = v[k]
+    return out
+
+
+def fx_of(item):
+    return {**FX_DEFAULT, **(item.get("fx") or {})}
+
+
+def retime(item, start=None, end=None):
+    """The graphic shown from `start` to `end` (timeline seconds; None keeps that side), its words still on the
+    narration: moving the start shifts the graphic's own clock the other way, so every word, date and reveal lands
+    when it is said (words said before the new start show at once). The start goes on a frame, between EARLY before
+    the first word and the last word; the end gives the graphic its exit there (at least 0.5 s after the start)."""
+    it = json.loads(json.dumps(item))
+    it.pop("cut", None)
+    it.pop("cut_fade", None)
+    s0 = float(it["start"])
+    old_end = s0 + full_frames(it) / FPS
+    if start is not None:
+        first, last = s0 + it["words"][0][1], s0 + it["words"][-1][1]
+        s = _num(start, max(0.0, first - EARLY), max(0.0, last), s0)
+        s = math.floor(s * FPS + 1e-6) / FPS
+        d = round(s - s0, 6)
+        if abs(d) > 1e-9:
+            it["words"] = [[w[0], round(w[1] - d, 3), round(w[2] - d, 3), w[3], w[4]] for w in it["words"]]
+            it["pauses"] = [[round(a - d, 3), round(b - d, 3)] for a, b in it.get("pauses") or [] if b - d > 0]
+            it["start"] = round(s, 3)
+            it["dur"] = round(max(0.5, float(it["dur"]) - d), 3)
+    s = float(it["start"])
+    target = old_end if end is None else _num(end, s + 0.5 + 0.6, s + 600.0, old_end)
+    if end is not None or start is not None:
+        it["dur"] = round(max(0.5, min(600.0, target - s - 0.6)), 3)
+    return normalise_item(it) or it
+
+
+def _moved(im, t, total, fx, see, cut_at=None):
+    """The chosen entrance/exit, speed and opacity on a finished frame (RGBA at the export size)."""
+    from PIL import ImageChops
+    W, H = im.size
+    sp = float(fx["speed"])
+    d_in = (FADE_IN if fx["enter"] == "design" else MOVE) / sp
+    d_out = (FADE_OUT if fx["exit"] == "design" else MOVE) / sp
+    p_in = A.out_cubic(A.clamp(t / d_in))
+    p_out = A.out_cubic(A.clamp((total - t) / d_out))
+    alpha = float(fx["opacity"])
+    dx = dy = 0.0
+    zoom = 1.0
+    wipe = None   # (edge 0..1, True: visible left of it)
+    for kind, p, enter in ((fx["enter"], p_in, True), (fx["exit"], p_out, False)):
+        if p >= 1.0:
+            continue
+        if kind in ("design", "fade"):
+            alpha *= p
+        elif kind in ("rise", "sink"):
+            alpha *= p
+            dy += (1 - p) * 0.06 * H
+        elif kind == "slide":
+            alpha *= p
+            dx += (1 - p) * 0.08 * W * (1 if enter else -1)
+        elif kind == "zoom":
+            alpha *= p
+            zoom *= 0.94 + 0.06 * p
+        elif kind == "wipe":
+            wipe = (p, True) if enter else (1 - p, False)
+    if cut_at is not None:
+        alpha *= A.out_cubic(A.clamp((cut_at - t) / FADE_IN))
+    if zoom != 1.0 or dx or dy:
+        z = im.resize((max(1, round(W * zoom)), max(1, round(H * zoom))), Image.BILINEAR) if zoom != 1.0 else im
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        out.paste(z, (round((W - z.width) / 2 + dx), round((H - z.height) / 2 + dy)))
+        im = out
+    if wipe is not None:
+        edge, left = wipe
+        soft = max(1, round(W * 0.06))
+        ramp = Image.new("L", (soft, 1))
+        ramp.putdata([round(255 * (1 - i / max(1, soft - 1))) for i in range(soft)])  # 255 -> 0, left to right
+        row = Image.new("L", (W + 2 * soft, 1), 0)
+        x = round(edge * (W + soft)) - soft
+        row.paste(255, (0, 0, max(0, x + soft), 1))
+        row.paste(ramp, (x + soft, 0))
+        mask = row.crop((soft, 0, soft + W, 1))
+        if not left:
+            mask = ImageChops.invert(mask)
+        im.putalpha(ImageChops.multiply(im.getchannel("A"), mask.resize((W, H))))
+    if alpha < 0.999:
+        if see or im.getchannel("A").getextrema()[0] < 255:
+            im.putalpha(im.getchannel("A").point(lambda v: int(round(v * alpha))))
+        else:
+            im.putalpha(int(round(255 * alpha)))
+    return im
 
 
 # ====================================================================== look (v0.4.63)
@@ -753,6 +883,10 @@ def _photo_sig(files):
 
 def item_hash(item, W, H, files=None):
     keep = {k: v for k, v in item.items() if k not in ("status", "reason", "source", "id", "hide_captions", "label", "photos", "score")}
+    if "fx" in keep:  # v0.4.96 the sound and the stacking do not change a frame: the drawn frames are kept
+        keep["fx"] = {k: v for k, v in keep["fx"].items() if k in VISUAL_FX}
+        if not keep["fx"]:
+            keep.pop("fx")
     return hashlib.sha1(json.dumps([ENGINE, motion.ENGINE, keep, W, H, _photo_sig(files)], sort_keys=True).encode()).hexdigest()[:20]
 
 
@@ -881,6 +1015,9 @@ def frame(g, item, n, W, H):
             bg = Image.new("RGBA", (W, H), (8, 8, 10, int(round(255 * g.backdrop[1]))) if see else g.th.c("bg"))
             bg.paste(panel, pos)
             im = bg
+    fx = item.get("fx") or {}
+    if any(k in fx for k in VISUAL_FX):  # v0.4.96 its own entrance, exit, speed and opacity
+        return _moved(im, t, total, fx_of(item), see, frames_of(item) / FPS if item.get("cut_fade") else None)
     a = _envelope(t, total, frames_of(item) / FPS if item.get("cut_fade") else None)
     if a < 0.999:
         if see:  # see-through: scale its own transparency
@@ -1009,7 +1146,10 @@ def prepare_one(item, files, width, height, data, cancelled=lambda: False):
         os.utime(cache)
     n = frames_of(item)
     s0 = round(item["start"] * FPS) / FPS
-    return {"start": s0, "end": s0 + n / FPS, "file": out, "frames": n, "unique": n, "drawn": drawn, "id": item["id"]}
+    out = {"start": s0, "end": s0 + n / FPS, "file": out, "frames": n, "unique": n, "drawn": drawn, "id": item["id"]}
+    if (item.get("fx") or {}).get("layer"):
+        out["layer"] = item["fx"]["layer"]  # v0.4.96 stacking: motion.prepare puts the higher ones on top
+    return out
 
 
 # ====================================================================== sound (the graphic's own design)
@@ -1019,4 +1159,17 @@ def cues(item, files=None):
     same Graphic the frames come from, so every sync point lands on its visual event."""
     g = build(item, files)
     until = (frames_of(item) / FPS - FADE_IN) if item.get("cut") else float("inf")  # covered: the rest is not seen
-    return [{"t": float(c.t), "sfx": c.sfx, "gain_db": float(c.gain_db), "why": c.why} for c in g.cues if c.t < until - 1e-6]
+    out = [{"t": float(c.t), "sfx": c.sfx, "gain_db": float(c.gain_db), "why": c.why} for c in g.cues if c.t < until - 1e-6]
+    fx = item.get("fx") or {}
+    mode, gain = fx.get("sfx", "design"), float(fx.get("sfx_gain", 0.0))
+    if mode == "off" or not out:  # v0.4.96 the graphic's own sound choice
+        return []
+    if mode == "subtle":
+        out = [dict(c, gain_db=c["gain_db"] - 6.0) for c in out if not c["sfx"].startswith(("key-", "type-"))]
+    elif mode == "minimal":
+        out = sorted(out, key=lambda c: c["t"])
+        outs = [c for c in out if c["why"] == "out"]
+        out = [out[0]] + ([outs[-1]] if outs and outs[-1] is not out[0] else [])
+    if gain:
+        out = [dict(c, gain_db=round(c["gain_db"] + gain, 2)) for c in out]
+    return out

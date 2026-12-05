@@ -425,6 +425,8 @@ export function ProductionModal({
                 <option value="480p">480p · Quick review</option>
                 <option value="720p">720p · HD draft</option>
                 <option value="1080p">1080p · Full HD</option>
+                <option value="1440p">1440p · 2K (slower)</option>
+                <option value="2160p">2160p · 4K (slowest)</option>
               </select>
             </label>
             <details>

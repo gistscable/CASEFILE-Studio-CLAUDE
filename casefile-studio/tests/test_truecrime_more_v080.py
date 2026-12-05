@@ -25,6 +25,7 @@ R = core.load_collections()
 TCC = R["truecrime"]
 SIX = ["findings", "timeline", "contradiction", "legal", "digital", "turning"]
 NEW = ["dossier", "transcript", "messages", "distance", "money"]
+CLEAN = ["keyfact", "steps", "listing", "quote", "relations", "location", "evidence"]  # v0.4.96 (truecrime_clean.py)
 PHOTO = str(Path(__file__).resolve().parents[1] / "qa" / "cinegfx-demos" / "photos" / "kenny.jpg")
 
 
@@ -61,12 +62,12 @@ def found(cat, text):
 # ------------------------------------------------------------------ registration and placement
 
 def test_eleven_categories_the_first_six_unchanged():
-    assert list(TCC.categories) == SIX + NEW
+    assert list(TCC.categories) == SIX + NEW + CLEAN
     for k in NEW:
         c = TCC.categories[k]
         assert c.label and c.about and c.looks and c.theme.name == k
     by = {c["key"]: c for c in cinematic.catalog()["collections"]}["truecrime"]
-    assert [c["key"] for c in by["categories"]] == SIX + NEW
+    assert [c["key"] for c in by["categories"]] == SIX + NEW + CLEAN
 
 
 def test_each_is_placed_on_the_sample_script(placed):

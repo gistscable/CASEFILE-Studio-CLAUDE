@@ -13,6 +13,13 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.4.96 — motion graphics timed to the narration
+
+Seven more true-crime designs (key fact, steps, list, quote, people and links, place, evidence) in the clean look of
+the reference video, each graphic's own timing, entrance, exit, speed, opacity, layer and sound, a frame check that
+keeps graphics off faces, your logo, name cards and captions, and optional 2K and 4K export. See
+[MOTION-GRAPHICS-V096.md](MOTION-GRAPHICS-V096.md).
+
 ## New in v0.4.1 — automatic guide fallback applied across projects
 
 - Shared inspection preview/build/source-linking paths now normalize a guide-permitted alternative that was mistakenly assigned under its missing main source. Unique source-ID filenames auto-link without a separate matching step; a single applicable image alternative can resolve an unnamed manually added still. Ambiguous alternatives and explicit contextual restrictions are not replaced with random footage.
@@ -152,7 +159,7 @@ For the next episode, use **New project → Narration + media** and supply the s
 | Editable look | Noir, archive, natural |
 | Captions | Guided imported SRT/CapCut blocks preserved; visibility optional. No-import fallback remains estimated. |
 | Audio | Uploaded narration/music; actual waveform extraction; approximate browser playback |
-| Render engine | Real FFmpeg H.264 MP4, 24 fps, 480p / 720p / 1080p, AAC when audio is present |
+| Render engine | Real FFmpeg H.264 MP4, 24 fps, 480p / 720p / 1080p, optional 2K (1440p) and 4K (2160p) since v0.4.96, AAC when audio is present |
 | Export audio processing | Guide: unchanged continuous voice with music ducking/looping/fades and mix limiting; legacy: also narration leveling |
 | Scene/audio linkage | Guide projects: continuous preserved master; legacy nonguide projects: source slices follow scene reordering/trimming |
 | Export artifacts | MP4, SRT, source/rights notes, project snapshot, preflight Markdown/JSON, chapters, and publication checklist |
@@ -327,7 +334,7 @@ Also verified: the approximately 88-second 720p silent fictional demo, short rea
 - Jobs run in a thread pool; one CPU render runs at a time. Interrupted jobs are marked after restart, not automatically resumed. Guided production can reuse already-saved stages when you explicitly run it again; it cannot recover an in-flight provider request. Cancellation/errors can still incur provider charges. Projects are read-only during non-render production jobs. A production system needs a durable queue, managed workers, quotas, and observability.
 - CPU rendering can take substantial time for a 20–40 minute episode. The synthetic 480p test is only one measured media mix; no production performance or load guarantee is made.
 - Import limit: **512 MB per file, 30 files per batch**. Project limit: **400 scenes**, up to **90 minutes** exported. Large camera masters may need external proxy/transcode storage.
-- Supported output is **16:9**, up to **1080p**, at **24 fps**. No 4K, HDR, broadcast color management, multicam, ripple-edit parity with a professional NLE, or NLE interchange export is implemented.
+- Supported output is **16:9** and **9:16**, up to **4K (2160p, since v0.4.96)**, at **24 fps**. No HDR, broadcast color management, multicam, ripple-edit parity with a professional NLE, or NLE interchange export is implemented.
 - Browser monitor/mix is an approximate editing preview; the downloaded MP4 is authoritative. Export applies the selected subtitles/titles and music processing. Guide narration stays a continuous master; the legacy nonguide renderer also levels narration.
 - Script-derived captions are estimated. Generated narration is scene-aligned, not word-aligned. Transcription gives source-segment alignment but still requires recognition/timing review.
 - Creative AI narration rewrites detach the old voice track to avoid silently mismatching speech. Re-record or regenerate it.

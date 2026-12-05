@@ -1835,6 +1835,9 @@ def slots_turning(p):
 class TrueCrime(Collection):
     key = "truecrime"
     label = "True crime"
+    order = ("findings", "timeline", "contradiction", "legal", "digital", "turning",       # v0.4.96 the listing order
+             "dossier", "transcript", "messages", "distance", "money",                      # truecrime_more.py
+             "keyfact", "steps", "listing", "quote", "relations", "location", "evidence")  # truecrime_clean.py
 
     def __init__(self):
         super().__init__()
@@ -1855,3 +1858,5 @@ class TrueCrime(Collection):
 register(TrueCrime())
 from . import truecrime_more as _more  # noqa: E402,F401  v0.4.80 five more (person file, call, messages, distance, money): adds itself
 MORE = _more  # (the module, for readers: its five categories are in this collection)
+from . import truecrime_clean as _clean_set  # noqa: E402,F401  v0.4.96 seven clean graphics (key fact ... evidence): adds itself
+CLEAN = _clean_set
