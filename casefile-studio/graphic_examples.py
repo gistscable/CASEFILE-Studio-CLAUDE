@@ -148,6 +148,41 @@ The family waited. They still wait for an answer today.
 """
 
 
+# v0.4.96 Seven clean true-crime graphics (cinegfx/collections/truecrime_clean.py), in the style of the producer's
+# reference video. A fictional case with one passage for each: the key fact, the sequence of events, the numbered
+# list, the statement, the relationships, the place and the evidence.
+TRUECRIME_CLEAN = """# The Orchard House — Clara Voss
+**Recording date:** November 24, 2026
+## Chapter 1 — The house
+Clara Voss was last seen at the Hollow Creek Motel in Brandt, Oregon. The town was small and everybody knew her car.
+Her family reported her missing the next afternoon. Nobody had heard from her since the weekend.
+
+## Chapter 2 — The family
+Detectives spoke first to her husband, Peter Voss, and then to her brother, Owen Hale. Both men said they had not seen her that week.
+The house on Mill Road stayed dark. The neighbors kept their distance.
+
+## Chapter 3 — The night
+First, the porch light went out. Then a car pulled away from the house. Minutes later, a dog started barking. Finally, the street went quiet.
+Nobody called the police that night. The neighbors said they thought it was nothing.
+
+## Chapter 4 — The search
+Investigators searched the house and seized three items: a laptop, a kitchen knife, and a pair of muddy boots.
+The search took most of the day. The boots were sent to the state lab.
+
+## Chapter 5 — The statement
+“I never touched her and I was never in that house,” Peter Voss said later that week.
+Detectives wrote down every word. They had heard the same story twice before.
+
+## Chapter 6 — The lab
+DNA on the boots matched a sample taken from Peter Voss.
+The result came back in October. It changed the case overnight.
+
+## Chapter 7 — The review
+The review identified two accounts. They could not both be true.
+Prosecutors spent the winter on the file. The trial date was set for spring.
+"""
+
+
 # v0.4.81 Six more football graphics (cinegfx/collections/football_more.py). Fictional players and clubs, written the
 # way a narrator writes: the match, two strikers, the transfers, the honours, the clubs, the line-up.
 FOOTBALL_MORE = """# The Number Nine — Dario Velez
@@ -318,7 +353,7 @@ Each generation added something. Nothing was ever torn down.
 
 # kind of story (cinematic collection) -> [(niche, script)]: the examples, searched in this order
 SCRIPTS = {
-    "truecrime": [("truecrime", TRUECRIME), ("truecrime", TRUECRIME_MORE)],
+    "truecrime": [("truecrime", TRUECRIME), ("truecrime", TRUECRIME_MORE), ("truecrime", TRUECRIME_CLEAN)],
     "combat": [("boxing", COMBAT), ("boxing", BOXING_MORE), ("wrestling", WRESTLING_MORE)],
     "documentary": [("history", DOCUMENTARY_TIMELINE), ("business", DOCUMENTARY), ("history", HISTORY_MORE),
                     ("business", BUSINESS_MORE), ("psychology", PSYCHOLOGY_MORE), ("faith", FAITH_MORE)],

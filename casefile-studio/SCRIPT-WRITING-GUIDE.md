@@ -385,6 +385,67 @@ The drive from the truck stop in Corwin to the farmhouse is 38 miles, about a 45
 In January 2023, Daniel Marsh took out a $750,000 life insurance policy on his wife and named himself the sole beneficiary. Two weeks before her death, $18,000 was transferred from the couple’s joint account to an account in his name.
 ```
 
+**v0.4.96 — seven clean graphics** in the style of the reference video (navy screen, white type, a gold or teal
+bar, items that come in exactly when they are said). They only fill gaps: the eleven graphics above are planned
+first, and these never move or replace one of them.
+
+**keyfact** (1–2): one short sentence that counts something, with a finding verb (*identified, found, revealed,
+recovered, counted, confirmed…*) before it: "The review identified two accounts." Shown in large type; a short next
+sentence becomes the line under it. Ages, times and money are left to the other graphics.
+
+<!-- fires: truecrime/keyfact -->
+```text
+The review identified two accounts. They could not both be true.
+```
+
+**steps** (3–4): three or four short sentences (3–10 words each) that move the story on, at least two starting
+with *First, Then, Next, Later, Minutes later, Finally…* Each lights up as it is read; the earlier ones dim.
+
+<!-- fires: truecrime/steps -->
+```text
+First, the porch light went out. Then a car pulled away from the house. Minutes later, a dog started barking. Finally, the street went quiet.
+```
+
+**listing** (1): one sentence that names three to five things after a colon or a count ("seized three items: …").
+Numbered cards slide in as each one is said.
+
+<!-- fires: truecrime/listing -->
+```text
+Investigators searched the house and seized three items: a laptop, a kitchen knife, and a pair of muddy boots.
+```
+
+**quote** (1): a full quoted statement (5–45 words, starting with a capital letter) with who said it. Typed out word
+by word as it is read. A 911 call, recording or interview is the transcript's; a text is the thread's.
+
+<!-- fires: truecrime/quote -->
+```text
+“I never touched her and I was never in that house,” Peter Voss said later that week.
+```
+
+**relations** (1–2): two or more people named with their tie to one person ("Clara Voss's husband, Peter Voss",
+"her brother, Owen Hale"). A line is drawn to each as the relationship is said.
+
+<!-- fires: truecrime/relations -->
+```text
+Clara Voss's husband, Peter Voss, and her brother, Owen Hale, both spoke to detectives that week.
+```
+
+**location** (1): one named place right after what happened there (*was found, was last seen, lived, vanished…*):
+"was last seen at the Hollow Creek Motel in Brandt, Oregon". A pin drops on a plain grid (never a real map).
+
+<!-- fires: truecrime/location -->
+```text
+Clara Voss was last seen at the Hollow Creek Motel in Brandt, Oregon.
+```
+
+**evidence** (1): one piece of evidence and what it showed (*matched, linked, belonged to, revealed…*). The finding
+is marked like a highlighter as it is said.
+
+<!-- fires: truecrime/evidence -->
+```text
+DNA on the boots matched a sample taken from Peter Voss.
+```
+
 ### 5.2 Football (`football`)
 
 **stats** (1–3): three or more numbers about a player or team, counting up.

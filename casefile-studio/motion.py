@@ -2014,6 +2014,8 @@ def prepare(project, width, height, data, folder, background=None, workers=None,
         s0 = round(it["start"] * FPS) / FPS
         layers.append({"start": s0, "end": s0 + len(frames) / FPS, "file": out, "frames": len(frames),
                        "unique": unique, "drawn": drawn, "id": it["id"]})
+    if any(x.get("layer") for x in layers):  # v0.4.96 a graphic's layer: higher ones are overlaid later (on top)
+        layers.sort(key=lambda x: x.get("layer", 0))  # stable: the same layer keeps the timeline order
     return layers
 
 

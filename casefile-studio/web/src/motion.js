@@ -30,6 +30,37 @@ export function normaliseCinematic(it) {
   };
 }
 
+// v0.4.96 A cinematic graphic shown from `start` to `end` (timeline seconds; undefined keeps that side), its words
+// still on the narration — the same rule as the server's cinematic.retime: moving the start shifts the graphic's own
+// clock the other way, so every word and reveal lands when it is said. The start goes on a frame, from EARLY before
+// the first word up to the last word; the end gives the graphic its exit there (at least 0.5 s after the start).
+export const RETIME_EARLY = 3.0;
+const r3 = (x) => Math.round(x * 1000) / 1000;
+export function retimeCinematic(it, { start, end } = {}) {
+  const fps = CINEMATIC_FPS;
+  const out = { ...it, words: it.words.map((w) => [...w]), pauses: (it.pauses || []).map((p) => [...p]) };
+  delete out.cut;
+  delete out.cut_fade;
+  const s0 = +it.start;
+  const oldEnd = s0 + Math.max(1, Math.round((+it.dur + 0.6) * fps)) / fps;
+  if (start !== undefined && start !== null && Number.isFinite(+start)) {
+    const first = s0 + it.words[0][1], last = s0 + it.words[it.words.length - 1][1];
+    let s = Math.min(Math.max(0, last), Math.max(Math.max(0, first - RETIME_EARLY), +start));
+    s = Math.floor(s * fps + 1e-6) / fps;
+    const d = Math.round((s - s0) * 1e6) / 1e6;
+    if (Math.abs(d) > 1e-9) {
+      out.words = out.words.map((w) => [w[0], r3(w[1] - d), r3(w[2] - d), w[3], w[4]]);
+      out.pauses = out.pauses.filter((p) => p[1] - d > 0).map((p) => [r3(p[0] - d), r3(p[1] - d)]);
+      out.start = r3(s);
+      out.dur = r3(Math.max(0.5, +it.dur - d));
+    }
+  }
+  const s = +out.start;
+  const target = end === undefined || end === null || !Number.isFinite(+end) ? oldEnd : Math.min(s + 600, Math.max(s + 1.1, +end));
+  if ((end !== undefined && end !== null) || (start !== undefined && start !== null)) out.dur = r3(Math.max(0.5, Math.min(600, target - s - 0.6)));
+  return normaliseCinematic(out);
+}
+
 // v0.4.79 A sports editorial graphic (sportsgfx.py): its words and design come from the narration on the server;
 // the editor changes its place, status and captions. Its length: the narration it covers plus the exit, at 24 fps.
 export const SPORTS_FAMILIES = [
@@ -140,7 +171,9 @@ export function graphicsAt(motion, time, selectedId) {
   const sel = m.items.find((x) => x.id === selectedId);
   if (sel && inside(sel)) return [{ item: sel, exported: m.enabled && sel.status === "approved" }];
   if (!m.enabled) return [];
-  return m.items.filter((x) => x.status === "approved" && inside(x)).sort((a, b) => a.start - b.start).map((item) => ({ item, exported: true }));
+  // v0.4.96 a graphic's layer (fx.layer, higher on top) before its start, as motion.prepare stacks the export
+  const layer = (x) => (x.fx && Number.isFinite(+x.fx.layer) ? +x.fx.layer : 0);
+  return m.items.filter((x) => x.status === "approved" && inside(x)).sort((a, b) => layer(a) - layer(b) || a.start - b.start).map((item) => ({ item, exported: true }));
 }
 
 // v0.4.81 The scene's title card steps aside while a graphic is on screen (as in the export: it ran into them).

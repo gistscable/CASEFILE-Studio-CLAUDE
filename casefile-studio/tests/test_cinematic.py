@@ -15,6 +15,7 @@ from storage import ROOT
 
 SCRIPT = ROOT / "qa" / "cinegfx-demos" / "javits-script.md"
 SIX = {"findings", "timeline", "contradiction", "legal", "digital", "turning"}
+CLEAN = {"keyfact", "steps", "listing", "quote", "relations", "location", "evidence"}  # v0.4.96 (they only fill gaps)
 MORE = {"dossier", "transcript", "messages", "distance", "money"}  # v0.4.80 (none of them on the Javits script)
 
 
@@ -52,7 +53,8 @@ def suggested():
 def test_suggest_places_every_category_the_story_supports(suggested):
     p, items = suggested
     cats = [x["category"] for x in items]
-    assert set(cats) == SIX, cats  # v0.4.62: no strong graphic lost to spacing on the full Javits script
+    # v0.4.62: no strong graphic lost to spacing on the full Javits script; v0.4.96 the father's quote fills a gap
+    assert set(cats) == SIX | {"quote"}, cats
     assert all(x["template"] == "cinematic" and x["status"] == "suggested" and x["source"] == "auto" for x in items)
     for a, b in zip(items, items[1:]):
         if b["start"] < a["end"]:  # back to back: the earlier graphic's last word stays readable before the next covers it,
@@ -131,7 +133,7 @@ def test_api_catalog_suggest_draft_and_edit(isolated):
     client, root = isolated
     cat = client.get("/api/motion/catalog").json()
     tc = next(c for c in cat["collections"] if c["key"] == "truecrime")
-    assert cat["default"] == "truecrime" and {c["key"] for c in tc["categories"]} == SIX | MORE  # v0.4.80: five more
+    assert cat["default"] == "truecrime" and {c["key"] for c in tc["categories"]} == SIX | MORE | CLEAN  # v0.4.80: five more, v0.4.96 seven
     assert all(c["label"] and c["about"] for c in tc["categories"])
 
     pid, p = _project(client, javits_project())
@@ -141,7 +143,7 @@ def test_api_catalog_suggest_draft_and_edit(isolated):
     r = client.post(f"/api/projects/{pid}/motion/suggest", json={"engine": "cinematic"}).json()
     items = r["project"]["motion"]["items"]
     cine = [x for x in items if x["template"] == "cinematic"]
-    assert {x["category"] for x in cine} == SIX and r["added"] == len(cine)
+    assert {x["category"] for x in cine} == SIX | {"quote"} and r["added"] == len(cine)
     assert [x["id"] for x in items if x["template"] != "cinematic"] == [x["id"] for x in classic]
     # suggesting again replaces only the cinematic suggestions (no pile-up)
     r2 = client.post(f"/api/projects/{pid}/motion/suggest", json={"engine": "cinematic"}).json()

@@ -7338,6 +7338,8 @@ function ExportModal({
             <option value="480p">480p · Quick review render</option>
             <option value="720p">720p HD · Faster draft</option>
             <option value="1080p">1080p Full HD · Larger file</option>
+            <option value="1440p">1440p 2K · Slower, much larger file</option>
+            <option value="2160p">2160p 4K · Slowest, very large file</option>
           </select>
         </label>
         <div className="export-switch">
