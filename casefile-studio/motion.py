@@ -165,6 +165,8 @@ def normalise(value, image_assets=None):
     out = {"enabled": value.get("enabled") is True, "items": items}
     if value.get("present") is True:  # v0.4.65 automatic presentation proposals (off unless ticked)
         out["present"] = True
+    if value.get("use_guide") is True:  # v0.4.97 suggestions also read the editing guide (off unless ticked)
+        out["use_guide"] = True
     if look:
         out["look"] = look
     return out
