@@ -7229,6 +7229,25 @@ body.resizing-row * {
 .mg-still .text-link {
   justify-self: start;
 }
+/* v0.4.97 each line of a cinematic graphic on its own time */
+.mg-line-time.moved {
+  border-color: #5a6f8f;
+}
+.mg-line-time .mg-line-head small {
+  color: #9fb4d6;
+}
+.mg-line-text {
+  font-size: 12px;
+  color: #e9ecef;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-line-links {
+  display: flex;
+  gap: 12px;
+}
 .mg-error {
   color: #ff8b8b;
 }

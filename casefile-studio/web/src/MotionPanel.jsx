@@ -1,6 +1,6 @@
 import React from "react";
 import { Plus, Trash2, Check, RotateCcw, Play, Sparkles, X, Shuffle, Film, Trophy } from "lucide-react";
-import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic } from "./motion.js";
+import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic, cleanLineAt } from "./motion.js";
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
 import { useNiches, nicheOf } from "./NichePicker.jsx";
@@ -347,6 +347,53 @@ function ProjectLook({ project, look, coll, catalog, images, disabled, onChange 
 // v0.4.62 A story-aware graphic: its words, design and timing come from the narration (it is drawn in
 // sync with the words, so it is moved by choosing another passage, not by dragging). You choose its
 // category, the photos of its slots (only your own, with the credit you type) and the captions.
+// v0.4.97 Each line on its own time: a list item, a step, a date, an outcome, the marked words ... come in when the
+// narration says them unless you move one (to the millisecond; only that line moves, the preview and export alike).
+function LineTimes({ sel, disabled, time, update }) {
+  const lines = Array.isArray(sel.lines) ? sel.lines : [];
+  if (!lines.length) return null;
+  const la = sel.line_at || {};
+  const setAt = (key, x) => {
+    const next = { ...la };
+    if (x === null) delete next[key];
+    else next[key] = round3(x);
+    update(sel.id, { line_at: cleanLineAt(next, lines, sel.start) });
+  };
+  return (
+    <div className="mg-lines">
+      <div className="section-label sub"><span>LINES</span></div>
+      <p className="micro-note block">
+        Each line comes in when the narration says it. Move one to bring it in earlier or later: only that line moves, and the export matches the preview.
+      </p>
+      {lines.map((ln) => {
+        const moved = ln.key in la;
+        const at = moved ? +la[ln.key] : +ln.at;
+        return (
+          <div key={ln.key} className={`mg-line mg-line-time${moved ? " moved" : ""}`}>
+            <div className="mg-line-head">
+              <b>{ln.label}</b>
+              {moved && <small>moved · said at {clock(ln.at)}</small>}
+            </div>
+            <div className="mg-line-text" title={ln.text}>{ln.text}</div>
+            {ln.fixed ? (
+              <p className="micro-note">Comes up with the graphic (move it with “Comes up at”).</p>
+            ) : (
+              <div className="mg-still">
+                <Step label="At" value={at} display={clock(at)} typed={parseClock} step={0.1} min={sel.start} max={sel.start + 600} disabled={disabled}
+                  onChange={(x) => setAt(ln.key, x)} />
+                <span className="mg-line-links">
+                  <button className="text-link" disabled={disabled} onClick={() => setAt(ln.key, time)}>set to playhead</button>
+                  {moved && <button className="text-link" disabled={disabled} onClick={() => setAt(ln.key, null)}>back to narration</button>}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, previewStatus, time }) {
   const cat = categoryOf(catalog, sel);
   const own = sel.look || {};
@@ -427,6 +474,7 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
             Every word still appears exactly when it is said: an earlier start shows the graphic before its first word (up to {F.early} s), a later
             one shows the words already said at once. A later end holds the last word longer.
           </p>
+          <LineTimes sel={sel} disabled={disabled} time={time} update={update} />
           <Choice label="Entrance" value={fx.enter} options={F.enters} disabled={disabled} onChange={(v) => setFx({ enter: v })} />
           <Choice label="Exit" value={fx.exit} options={F.exits} disabled={disabled} onChange={(v) => setFx({ exit: v })} />
           <Step label="Entrance and exit speed" value={fx.speed} display={`${fx.speed}x`} step={0.25} min={F.limits.speed[0]} max={F.limits.speed[1]} disabled={disabled}
@@ -625,6 +673,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
   const [pick, setPick] = React.useState(null); // {template, from, to} while choosing a passage
   const [error, setError] = React.useState("");
   const save = (patch) => onChange({ ...m, ...patch });
+  const guideCues = (project.episode?.guide?.cues || []).length; // v0.4.97 the editing guide the suggestions may read
   const setItems = (items) => save({ items });
   const update = (id, patch) => setItems(m.items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const scenesKey = (project.scenes || []).map((s) => `${s.id}:${s.duration}:${(s.narration || "").length}`).join("|");
@@ -798,13 +847,24 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         <Choice label="Kind of story" value={coll?.key || ""} options={catalog.collections.map((c) => [c.key, c.label])} disabled={disabled} onChange={setCollection} />
       )}
       <div className="st-actions">
-        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key }))}>
+        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key, use_guide: m.use_guide === true }))}>
           <Film size={12} /> {busy === "cine" ? "Reading the story…" : "Suggest cinematic graphics"}
         </button>
         <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
           <Plus size={12} /> Cinematic from a passage
         </button>
       </div>
+      <label className="cs-check">
+        <input type="checkbox" aria-label="Use my editing guide for suggestions" checked={m.use_guide === true} disabled={disabled}
+          onChange={(e) => save({ use_guide: e.target.checked || undefined })} />
+        Use my editing guide for suggestions
+      </label>
+      {m.use_guide === true && (
+        <p className="micro-note block">
+          {guideCues ? `Suggestions also read your editing guide (${guideCues} placement${guideCues > 1 ? "s" : ""}) for where a graphic goes and which type. ` : "No editing guide is imported for this project yet, so suggestions read the narration only. "}
+          The words on screen still come only from your narration.
+        </p>
+      )}
       {coll && (
         <ProjectLook project={project} look={look} coll={coll} catalog={catalog} images={images} disabled={disabled}
           onChange={(l) => save({ look: Object.keys(l).length ? l : undefined })} />

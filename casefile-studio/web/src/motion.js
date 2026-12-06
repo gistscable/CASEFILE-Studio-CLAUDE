@@ -4,30 +4,70 @@ import SPEC_ALL from "./effectsSpec.json" with { type: "json" };
 export const MG = SPEC_ALL.motion;
 export const TEMPLATES = Object.fromEntries(MG.templates.map((t) => [t.id, t]));
 const ids = (opts) => opts.map((o) => (Array.isArray(o) ? o[0] : o));
+const r3 = (x) => Math.round(x * 1000) / 1000;
 const clamp = (v, [lo, hi], d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
 
 // v0.4.62 A story-aware (cinematic) graphic: its words, timing and design come from the server
 // (cinematic.py); the editor changes only its place, status, captions and photos. Its length is the
 // narration it covers (dur) plus the fade, at the export's 24 fps — the same rule as the server.
 export const CINEMATIC_FPS = 24;
+
+// v0.4.97 Each line on its own time — the same rules as the server's cinelines.py. `lines` (from the server) are the
+// lines the design reveals: {key, label, text, at (when the narration says it, timeline seconds), hold, fixed};
+// `line_at` keeps only the lines you moved, each between the lines before and after it and not before the graphic
+// comes up, to the millisecond. A line set back on its narration time is dropped; a fixed line comes up with the graphic.
+export function cleanLineAt(v, lines, start) {
+  if (!v || typeof v !== "object" || !Array.isArray(lines) || !lines.length) return {};
+  const want = {};
+  for (const ln of lines) {
+    const x = ln.fixed ? NaN : v[ln.key] === null || v[ln.key] === "" ? NaN : +v[ln.key];
+    if (Number.isFinite(x)) want[ln.key] = x;
+  }
+  const eff = lines.map((ln) => (ln.key in want ? want[ln.key] : +ln.at));
+  const out = {};
+  lines.forEach((ln, i) => {
+    if (!(ln.key in want)) return;
+    const lo = Math.max(+start, i ? eff[i - 1] : +start);
+    const hi = i + 1 < lines.length ? eff[i + 1] : +start + 600 - +ln.hold;
+    const x = r3(lo > hi ? want[ln.key] : Math.min(Math.max(want[ln.key], lo), hi));
+    eff[i] = x;
+    if (Math.abs(x - +ln.at) >= 0.0005) out[ln.key] = x;
+  });
+  return out;
+}
+
+// The graphic's narration length, made longer when a moved line needs it to be read (never shorter): cinelines.dur_of.
+export function cinematicDur(it) {
+  let d = +it.dur;
+  const la = it.line_at;
+  if (la && Object.keys(la).length) for (const ln of it.lines || []) if (ln.key in la) d = Math.max(d, +la[ln.key] - +it.start + +ln.hold);
+  return r3(Math.min(600, d));
+}
+
 export function normaliseCinematic(it) {
   if (!it || it.template !== "cinematic" || !it.category || !Array.isArray(it.words) || !it.words.length) return null;
   const start = clamp(it.start, [0, 86400], 0);
   const dur = clamp(it.dur, [0.5, 600], 8);
+  const lines = Array.isArray(it.lines) ? it.lines : [];
+  const lineAt = cleanLineAt(it.line_at, lines, start);
   const photos = {};
   for (const [k, v] of Object.entries(it.photos && typeof it.photos === "object" ? it.photos : {})) {
     if (v && typeof v === "object") photos[k] = { asset_id: v.asset_id || "", credit: v.credit || "", month: v.month || "", auto: v.auto === true };
   }
-  return {
+  const out = {
     ...it,
     status: ["suggested", "draft", "approved"].includes(it.status) ? it.status : "draft",
     start,
-    // the server's frames_of: the whole graphic, or up to where the next one covers it (`cut`, set by the server)
-    end: Math.round((start + Math.min(Math.round((dur + 0.6) * CINEMATIC_FPS), it.cut > 0 ? Math.round(it.cut) : Infinity) / CINEMATIC_FPS) * 1000) / 1000,
     dur,
     photos,
     hide_captions: it.hide_captions !== false,
   };
+  delete out.line_at;
+  if (Object.keys(lineAt).length) out.line_at = lineAt;
+  // the server's frames_of: the whole graphic, or up to where the next one covers it (`cut`, set by the server)
+  const full = Math.round((cinematicDur(out) + 0.6) * CINEMATIC_FPS);
+  out.end = Math.round((start + Math.min(full, it.cut > 0 ? Math.round(it.cut) : Infinity) / CINEMATIC_FPS) * 1000) / 1000;
+  return out;
 }
 
 // v0.4.96 A cinematic graphic shown from `start` to `end` (timeline seconds; undefined keeps that side), its words
@@ -35,7 +75,6 @@ export function normaliseCinematic(it) {
 // clock the other way, so every word and reveal lands when it is said. The start goes on a frame, from EARLY before
 // the first word up to the last word; the end gives the graphic its exit there (at least 0.5 s after the start).
 export const RETIME_EARLY = 3.0;
-const r3 = (x) => Math.round(x * 1000) / 1000;
 export function retimeCinematic(it, { start, end } = {}) {
   const fps = CINEMATIC_FPS;
   const out = { ...it, words: it.words.map((w) => [...w]), pauses: (it.pauses || []).map((p) => [...p]) };
@@ -58,6 +97,17 @@ export function retimeCinematic(it, { start, end } = {}) {
   const s = +out.start;
   const target = end === undefined || end === null || !Number.isFinite(+end) ? oldEnd : Math.min(s + 600, Math.max(s + 1.1, +end));
   if ((end !== undefined && end !== null) || (start !== undefined && start !== null)) out.dur = r3(Math.max(0.5, Math.min(600, target - s - 0.6)));
+  if (end !== undefined && end !== null && out.line_at) {
+    // v0.4.97 "Goes at" set: a line you moved later is brought back so it is still read before the graphic goes
+    // (never earlier than its narration time) — the server's retime
+    out.line_at = { ...out.line_at };
+    for (const ln of out.lines || []) {
+      const x = out.line_at[ln.key];
+      if (x === undefined) continue;
+      const need = s + out.dur - +ln.hold;
+      if (x > need) out.line_at[ln.key] = r3(Math.max(+ln.at, need));
+    }
+  }
   return normaliseCinematic(out);
 }
 
@@ -129,6 +179,7 @@ export function normaliseMotion(m) {
   const items = (v.items || []).map(normaliseItem).filter(Boolean).sort((a, b) => a.start - b.start);
   const out = { enabled: v.enabled === true, items };
   if (v.present === true) out.present = true; // v0.4.65 automatic presentation proposals (off unless ticked)
+  if (v.use_guide === true) out.use_guide = true; // v0.4.97 suggestions also read the editing guide (off unless ticked)
   const look = cleanLook(v.look);
   if (Object.keys(look).length) out.look = look; // v0.4.63 the cinematic graphics' project look (the server checks it)
   return out;
