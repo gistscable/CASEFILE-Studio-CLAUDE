@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
 import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
+import cinelines
 import motion as motiongfx
 import sfxlib
 import presets as presetlib
@@ -42,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.96", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.97", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -489,7 +490,23 @@ def thumbnail_png(
 
 @app.get("/api/projects/{id}")
 def get_one(id: str):
-    return project_or_404(id)
+    return _with_lines(project_or_404(id))
+
+
+def _with_lines(p):
+    """v0.4.97 A cinematic graphic saved before its lines were listed gets them in what the editor reads (derived from
+    its own words; nothing saved, nothing about the graphic changed)."""
+    items = ((p.get("motion") or {}).get("items")) or []
+    if not any(isinstance(x, dict) and x.get("template") == "cinematic" and "lines" not in x for x in items):
+        return p
+    p = dict(p, motion=dict(p["motion"], items=[dict(x) if isinstance(x, dict) else x for x in items]))
+    for x in p["motion"]["items"]:
+        if isinstance(x, dict) and x.get("template") == "cinematic" and "lines" not in x:
+            try:
+                x["lines"] = cinelines.public(cinelines.lines(x))
+            except Exception:  # noqa: BLE001 — a malformed old item just lists no lines
+                x["lines"] = []
+    return p
 
 
 @app.get("/api/projects/{id}/media-status")
@@ -1305,7 +1322,9 @@ async def motion_try(id: str, request: Request):
 async def motion_suggest(id: str, request: Request):
     """Read the whole narration and propose graphics (replaces the earlier suggestions you have not
     approved or edited; can be undone). v0.4.62: {"engine": "cinematic", "collection": ...} places the
-    story-aware graphics instead (replacing only earlier cinematic suggestions)."""
+    story-aware graphics instead (replacing only earlier cinematic suggestions). v0.4.97 {"use_guide": true} (or the
+    project's ticked box) also reads the editing guide for where a graphic goes and which type; the words stay the
+    narration's."""
     try:
         body = await request.json()
     except ValueError:
@@ -1319,6 +1338,7 @@ async def motion_suggest(id: str, request: Request):
             raise HTTPException(422, "Sports graphics are for football, boxing & MMA and wrestling projects.")
         checkpoint(p)
         cur = motiongfx.normalise(p.get("motion"))
+        report = {}
         kind = lambda x: x["template"] if x["template"] in ("cinematic", "sports") else "classic"
         keep = [x for x in cur["items"] if x["status"] != "suggested" or kind(x) != engine]
         if engine == "sports":  # v0.4.79 the sports editorial graphics, placed on the narration's words
@@ -1326,15 +1346,21 @@ async def motion_suggest(id: str, request: Request):
             new = sportsgfx.suggest(p, keep, sportsedit.settings(p)["style"])
         elif cine:
             import cinematic
+            use_guide = body["use_guide"] is True if "use_guide" in body else cur.get("use_guide") is True
+            if use_guide:
+                cur["use_guide"] = True
+            else:
+                cur.pop("use_guide", None)
             try:
-                new = cinematic.suggest(p, keep, body.get("collection") or niches.collection(p))
+                new = cinematic.suggest(p, keep, body.get("collection") or niches.collection(p), use_guide=use_guide, report=report)
             except ValueError as e:
                 raise HTTPException(422, str(e))
         else:
             new = motiongfx.suggest(p, keep)
-        p["motion"] = motiongfx.normalise({"enabled": cur["enabled"], "items": keep + new, "look": cur.get("look")})  # v0.4.63 keeps the look
+        p["motion"] = motiongfx.normalise({"enabled": cur["enabled"], "items": keep + new, "look": cur.get("look"),  # v0.4.63 keeps the look
+                                           "present": cur.get("present"), "use_guide": cur.get("use_guide")})  # v0.4.97 and the boxes
         p = save_project(p)
-    return {"project": p, "added": len(new)}
+    return {"project": p, "added": len(new), **report}
 
 
 @app.post("/api/projects/{id}/motion/present")

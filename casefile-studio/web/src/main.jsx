@@ -2391,7 +2391,9 @@ function App() {
                 const r = await api(`/api/projects/${project.id}/motion/suggest`, "POST", body);
                 acceptProject(r.project);
                 const what = body.engine === "cinematic" ? "cinematic graphic" : body.engine === "sports" ? "sports graphic" : "motion graphic";
-                notify(r.added ? `${r.added} ${what}${r.added > 1 ? "s" : ""} suggested. Review each one, then approve it.` : `Nothing in the narration calls for a ${what}.`, "info");
+                // v0.4.97 what the editing guide placed, when its box is ticked
+                const guided = r.guided ? ` ${r.guided} placed from your editing guide.` : "";
+                notify((r.added ? `${r.added} ${what}${r.added > 1 ? "s" : ""} suggested.${guided} Review each one, then approve it.` : `Nothing in the narration calls for a ${what}.`) + (r.guide_note ? ` ${r.guide_note}` : ""), "info");
               }}
               onDraft={async (body) => (await api(`/api/projects/${project.id}/motion/draft`, "POST", body)).item}
               onPresent={async (body = {}) => {

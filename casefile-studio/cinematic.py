@@ -38,6 +38,7 @@ from pathlib import Path
 
 from PIL import Image
 
+import cinelines as CL
 import motion
 from cinegfx import anim as A
 from cinegfx import core
@@ -236,13 +237,17 @@ def _local_timeline(st, times, words, a, b, lead=LEAD):
 
 
 def timeline(item) -> Timeline:
-    return Timeline(item["text"], [Word(w[0], float(w[1]), float(w[2]), int(w[3]), int(w[4])) for w in item["words"]],
-                    float(item["dur"]), [tuple(p) for p in item.get("pauses") or []])
+    """The word clock the graphic is drawn from. v0.4.97: a line you moved (`line_at`) has its words there
+    (cinelines.moved_words); nothing moved, the narration's words exactly as before."""
+    words, pauses = CL.moved_words(item) if item.get("line_at") else (item["words"], item.get("pauses") or [])
+    return Timeline(item["text"], [Word(w[0], float(w[1]), float(w[2]), int(w[3]), int(w[4])) for w in words],
+                    CL.dur_of(item), [tuple(p) for p in pauses])
 
 
 def full_frames(item):
-    """How many frames the graphic lasts on its own (the graphic decides: its narration plus its exit)."""
-    return max(1, int(round((float(item["dur"]) + 0.6) * FPS)))
+    """How many frames the graphic lasts on its own (the graphic decides: its narration plus its exit).
+    v0.4.97: a line moved later makes it last long enough for that line to be read (cinelines.dur_of)."""
+    return max(1, int(round((CL.dur_of(item) + 0.6) * FPS)))
 
 
 def frames_of(item):
@@ -356,13 +361,17 @@ def _span(times, a, b):
     return (None, None) if t0 is None or t1 is None else (max(0.0, t0 - LEAD), t1 + max(TAIL, LAST_HOLD) + 0.6)
 
 
-def suggest(project, existing=(), collection=DEFAULT_COLLECTION):
+def suggest(project, existing=(), collection=DEFAULT_COLLECTION, use_guide=False, report=None):
     """Read the whole narration and place this collection's graphics where they are meaningful
-    (cinegfx `core.select`): never over another graphic you keep, never across a soundbite."""
+    (cinegfx `core.select`): never over another graphic you keep, never across a soundbite.
+    v0.4.97 `use_guide`: also read the editing guide for where a graphic goes and which type (cineguide); the words
+    on screen are still the narration's. `report` (a dict) is filled with what the guide did."""
     coll = registry().get(collection)
     if not coll:
         raise ValueError("Unknown collection.")
     st, times, words = story_for(project)
+    if report is not None:
+        report.update(guided=0, guide_cues=0, guide_note="")
     if not st.sentences:
         return []
     taken = [(float(x["start"]), float(x["end"])) for x in existing]
@@ -377,11 +386,46 @@ def suggest(project, existing=(), collection=DEFAULT_COLLECTION):
         t0, t1 = times[beat.a][0], times[beat.b - 1][1]
         return not any(t0 < e and s < t1 for s, e in bites)  # a soundbite inside the passage: not here
 
+    guided, hs = {}, []
+    if use_guide:
+        import cineguide
+        if not cineguide.guide_cues(project):
+            if report is not None:
+                report["guide_note"] = "No editing guide is imported for this project, so the suggestions read the narration only."
+        else:
+            hs = cineguide.hints(project, st, coll)
+            cands = core.candidates(st, coll)
+            for beat, h in cineguide.plan(st, coll, cands, hs, allowed):
+                guided[(beat.a, beat.b, beat.category)] = h
+            g = [k for k in guided]
+            plain = allowed
+            gap = 2  # the plan's own spacing (core.select min_gap) around what the guide placed
+
+            def allowed(beat):  # noqa: F811 — the guide's graphics come first; the plan fills around them
+                return (plain(beat) and not cineguide.vetoed(beat, hs)
+                        and all(beat.a - b >= gap or a - beat.b >= gap for a, b, _ in g))
+            if report is not None:
+                asks = sum(1 for h in hs if h["want"] or h["any"])
+                report["guide_cues"] = asks
+                report["guide_avoid"] = sum(1 for h in hs if h["avoid"])
+                if not asks:
+                    report["guide_note"] = ("Your editing guide does not ask for a graphic at any line of this narration"
+                                            + (f" (it rules a type out at {report['guide_avoid']}, and none is placed there)."
+                                               if report["guide_avoid"] else "."))
+    beats = [b for b in core.select(st, coll, allowed=allowed)]
+    if guided:
+        by = {(b.a, b.b, b.category): b for b in core.candidates(st, coll, categories={k[2] for k in guided})}
+        beats = sorted(beats + [by[k] for k in guided if k in by], key=lambda b: b.a)
     out = []
-    for beat in core.select(st, coll, allowed=allowed):
+    for beat in beats:
         it = make_item(project, beat)
         if not it:
             continue
+        h = guided.get((beat.a, beat.b, beat.category))
+        if h:
+            it["reason"] = f"Your editing guide ({h['cue']}): {h['why']}"[:240] if h["cue"] else f"Your editing guide: {h['why']}"[:240]
+            if report is not None:
+                report["guided"] += 1
         prev = out[-1] if out else None
         if prev and it["start"] < prev["end"]:
             # back to back: this graphic will cover the previous one; it comes up later (a shorter lead-in) so the
@@ -389,7 +433,7 @@ def suggest(project, existing=(), collection=DEFAULT_COLLECTION):
             last = prev["start"] + prev["words"][-1][1]
             first = it["start"] + it["words"][0][1]
             lead = min(LEAD, max(MIN_LEAD, first - (last + HOLD)))
-            it = make_item(project, beat, lead=lead) or it
+            it = dict(make_item(project, beat, lead=lead) or it, reason=it["reason"])
         out.append(it)
     return out
 
@@ -510,6 +554,13 @@ def normalise_item(it, n=0, image_assets=None):
                    if isinstance(p, (list, tuple)) and len(p) == 2],
         "photos": photos, "label": re.sub(r"\s+", " ", str(it.get("label") or cat.label)).strip()[:120],
     }
+    # v0.4.97 each line on its own time: the lines the design reveals (derived: what the editor lists) and the ones you
+    # moved (`line_at`, timeline seconds to the millisecond; kept only when moved, so an untouched graphic is unchanged)
+    lns = CL.lines(out)
+    out["lines"] = CL.public(lns)
+    la = CL.clean_line_at(it.get("line_at"), lns, start)
+    if la:
+        out["line_at"] = la
     try:  # where the next graphic covers it (motion.normalise sets it from the list; kept for the preview)
         cut = int(it.get("cut") or 0)
     except (TypeError, ValueError):
@@ -577,7 +628,7 @@ def retime(item, start=None, end=None):
     it.pop("cut", None)
     it.pop("cut_fade", None)
     s0 = float(it["start"])
-    old_end = s0 + full_frames(it) / FPS
+    old_end = s0 + max(1, int(round((float(it["dur"]) + 0.6) * FPS))) / FPS  # v0.4.97 its own end (a moved line may hold it longer)
     if start is not None:
         first, last = s0 + it["words"][0][1], s0 + it["words"][-1][1]
         s = _num(start, max(0.0, first - EARLY), max(0.0, last), s0)
@@ -592,6 +643,15 @@ def retime(item, start=None, end=None):
     target = old_end if end is None else _num(end, s + 0.5 + 0.6, s + 600.0, old_end)
     if end is not None or start is not None:
         it["dur"] = round(max(0.5, min(600.0, target - s - 0.6)), 3)
+    if end is not None and it.get("line_at"):
+        # v0.4.97 "Goes at" set: a line you moved later is brought back so it is still read before the graphic goes
+        # (never earlier than its narration time; a line already on screen by then is left where it is)
+        for ln in CL.lines(it):
+            x = it["line_at"].get(ln["key"])
+            if x is not None:
+                need = s + float(it["dur"]) - (float(ln["hold"]))
+                if x > need:
+                    it["line_at"][ln["key"]] = round(max(ln["at"], need), 3)
     return normalise_item(it) or it
 
 
@@ -882,7 +942,8 @@ def _photo_sig(files):
 
 
 def item_hash(item, W, H, files=None):
-    keep = {k: v for k, v in item.items() if k not in ("status", "reason", "source", "id", "hide_captions", "label", "photos", "score")}
+    keep = {k: v for k, v in item.items() if k not in ("status", "reason", "source", "id", "hide_captions", "label", "photos", "score",
+                                                         "lines")}  # v0.4.97 `lines` is derived (line_at is what moves them)
     if "fx" in keep:  # v0.4.96 the sound and the stacking do not change a frame: the drawn frames are kept
         keep["fx"] = {k: v for k, v in keep["fx"].items() if k in VISUAL_FX}
         if not keep["fx"]:

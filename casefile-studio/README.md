@@ -13,6 +13,15 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.4.97 — each line of a cinematic graphic on its own time
+
+Every line a cinematic graphic reveals (a list item, a step, a date, an outcome, the marked words) is listed under
+**Lines** with when the narration says it, to the millisecond. Move one with **At** or **set to playhead**: only that
+line moves, and the export matches the preview. **back to narration** puts it back. A new box, off unless ticked,
+**Use my editing guide for suggestions**, lets the suggestions read your editing guide for where a graphic goes and
+which type. The words on screen still come only from your narration. See
+[MOTION-GRAPHICS-V097.md](MOTION-GRAPHICS-V097.md).
+
 ## New in v0.4.96 — motion graphics timed to the narration
 
 Seven more true-crime designs (key fact, steps, list, quote, people and links, place, evidence) in the clean look of
