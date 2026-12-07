@@ -102,7 +102,7 @@ def wav_bytes(seconds, rate=44100):
                           capture_output=True, check=True).stdout
 
 
-def run_notebook_step2(tmp_path, monkeypatch, pack_bytes, pack_name="voice-pack.zip"):
+def run_notebook_step2(tmp_path, monkeypatch, pack_bytes, pack_name="voice-pack.zip", per_word=0.01):
     """Execute the notebook's Step 2 with stand-ins for google.colab and Chatterbox."""
     downloads, shown, said = [], [], []
     colab = types.ModuleType("google.colab")
@@ -133,7 +133,7 @@ def run_notebook_step2(tmp_path, monkeypatch, pack_bytes, pack_name="voice-pack.
 
         def generate(self, text, audio_prompt_path, exaggeration, cfg_weight):
             said.append((text, audio_prompt_path, exaggeration, cfg_weight))
-            n = int(self.sr * (0.3 + 0.01 * len(text.split())))
+            n = int(self.sr * (0.3 + per_word * len(text.split())))
             silence = np.zeros(int(self.sr * 0.2), dtype=np.float32)
             voice = 0.3 * np.sin(2 * np.pi * 200 * np.arange(n) / self.sr).astype(np.float32)
             return FakeTensor(np.concatenate([silence, voice, silence])[None, :])

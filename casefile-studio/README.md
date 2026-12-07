@@ -13,6 +13,14 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.4.98 — set the narration's speed in words a minute
+
+On the **My cloned voice on free Google Colab** card, tick **Set the speed** and type the words a minute you want
+(it offers your Case desk speed first). Colab sets it before the MP3 downloads, and **Add the MP3 from Colab**
+checks it again. **Set this narration to … words a minute** sets the narration already in the project, your own
+recording too. Only the speaking speeds up or slows down, in your voice's own pitch; every pause keeps its length.
+Off unless ticked. See [COLAB-VOICE.md](COLAB-VOICE.md#set-the-speed-words-a-minute-v0498).
+
 ## New in v0.4.97 — each line of a cinematic graphic on its own time
 
 Every line a cinematic graphic reveals (a list item, a step, a date, an outcome, the marked words) is listed under

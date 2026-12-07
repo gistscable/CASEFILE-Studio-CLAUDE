@@ -2982,6 +2982,41 @@
 .vt-steps textarea {
   margin-top: 6px;
 }
+/* v0.4.98 set speed in words a minute */
+.vt-pace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+.vt-wpm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.vt-wpm input {
+  width: 64px;
+}
+.vt-pace-note,
+.vt-pace-now,
+.vt-pace > .vt-hint:last-child {
+  flex-basis: 100%;
+  margin: 0;
+}
+.vt-pace-now .btn {
+  margin-left: 8px;
+}
+.vt-pace-ok {
+  color: #9fcfac;
+}
+.vt-pace-warn {
+  display: block;
+  margin-top: 4px;
+  color: #d9bd83;
+  font-size: 11px;
+}
 @media (max-width: 860px) {
   .vt-choices {
     grid-template-columns: 1fr;

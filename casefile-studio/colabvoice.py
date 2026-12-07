@@ -26,6 +26,7 @@ import zipfile
 from pathlib import Path
 
 import voicegen
+import voicepace
 
 PART_LIMIT = 260  # characters per part: Chatterbox drifts on longer text
 SAMPLE_MAX = 20.0
@@ -63,7 +64,7 @@ def prepare_sample(src, dst):
     return seconds
 
 
-def settings(emotion=0.5, pace=0.5, seed=7):
+def settings(emotion=0.5, pace=0.5, seed=7, wpm=None):
     def num(v, lo, hi, default):
         try:
             return round(min(hi, max(lo, float(v))), 2)
@@ -73,7 +74,11 @@ def settings(emotion=0.5, pace=0.5, seed=7):
         seed = int(seed)
     except (TypeError, ValueError):
         seed = 7
-    return {"emotion": num(emotion, 0.25, 0.9, 0.5), "pace": num(pace, 0.2, 0.8, 0.5), "seed": seed}
+    out = {"emotion": num(emotion, 0.25, 0.9, 0.5), "pace": num(pace, 0.2, 0.8, 0.5), "seed": seed}
+    wpm = voicepace.clean_wpm(wpm)  # v0.4.98 a set speed; only there when it is on (off = exactly as before)
+    if wpm:
+        out["wpm"] = wpm
+    return out
 
 
 def safe_name(title):
@@ -81,24 +86,25 @@ def safe_name(title):
     return (stem or "casefile") + "-narration.mp3"
 
 
-def plan(text):
-    """Parts, words and a rough length for the narration text."""
+def plan(text, wpm=None):
+    """Parts, words and a rough length for the narration text (at the set speed when there is one)."""
     narration = voicegen.spoken_text(text) if re.search(r"^\s*(#|\||\*\*\[)", text or "", re.M) else (text or "").strip()
     parts = voicegen.pieces(narration, PART_LIMIT)
     words = len(narration.split())
     return {"narration": narration, "parts": [{"text": t, "pause": p} for t, p in parts], "words": words,
-            "minutes": round(words / WPM, 1)}
+            "minutes": round(words / (voicepace.clean_wpm(wpm) or WPM), 1)}
 
 
 def make_pack(text, sample_path, options, title):
     """The zip the notebook asks for."""
-    p = plan(text)
+    o = options or {}
+    p = plan(text, o.get("wpm"))
     if not p["parts"]:
         raise ColabError("There is no narration to read. Add the script, or paste the narration.")
     sample = Path(sample_path) if sample_path else None
     if not sample or not sample.is_file():
         raise ColabError("Add your voice sample first (10 to 20 seconds of you speaking).")
-    meta = {"casefile_voice_pack": 1, "title": title or "", "output": safe_name(title), **settings((options or {}).get("emotion", 0.5), (options or {}).get("pace", 0.5), (options or {}).get("seed", 7)),
+    meta = {"casefile_voice_pack": 1, "title": title or "", "output": safe_name(title), **settings(o.get("emotion", 0.5), o.get("pace", 0.5), o.get("seed", 7), o.get("wpm")),
             "words": p["words"], "minutes": p["minutes"], "parts": len(p["parts"])}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -152,7 +158,7 @@ S = json.load(open("pack/settings.json"))
 PARTS = json.load(open("pack/parts.json"))
 VOICE = "pack/voice.wav"
 print(f"{S['title'] or 'Narration'}: {S['words']} words in {len(PARTS)} parts, about {S['minutes']} minutes of speech.")
-print(f"Emotion {S['emotion']} · pace {S['pace']} · your voice sample:")
+print(f"Emotion {S['emotion']} · pace {S['pace']}" + (f" · speed {S['wpm']} words a minute" if S.get("wpm") else "") + " · your voice sample:")
 display(Audio(VOICE))
 
 import torch, soundfile as sf
@@ -193,8 +199,17 @@ for i, part in enumerate(PARTS):
 with open(f"{work}/list.txt", "w") as f:
     f.write("\n".join(f"file '{os.path.basename(n)}'" for n in names))
 OUT = S.get("output") or "narration-cloned-voice.mp3"
-ffmpeg("-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-       "-ar", "48000", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "192k", OUT)
+if S.get("wpm"):  # a set speed (words a minute): only the speaking changes, every pause keeps its length
+    ffmpeg("-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-c:a", "pcm_s16le", f"{work}/joined.wav")
+    paced = retime(f"{work}/joined.wav", OUT, S["words"], S["wpm"],
+                   extra=("-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "1"))
+    os.remove(f"{work}/joined.wav")
+    print(f"\nSpeed: {paced['before']:.0f} -> {paced['after']:.0f} words a minute (set: {paced['target']}); pauses kept as they were.")
+    if paced["strong"] or paced["limited"]:
+        print("That is a big change in speaking speed; listen to it before you use it.")
+else:
+    ffmpeg("-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+           "-ar", "48000", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "192k", OUT)
 print(f"\nDone in {(time.time() - start) / 60:.1f} minutes: {OUT}")
 display(Audio(OUT))
 files.download(OUT)
@@ -210,7 +225,15 @@ def _code(s):
     return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": s.strip("\n").splitlines(True)}
 
 
+def _pace_code():
+    """voicepace.py itself (its docstring left out), so Colab paces exactly as Casefile measures."""
+    src = Path(voicepace.__file__).read_text()
+    body = src.split('"""', 2)[2]
+    return "\n# --- Set speed (words a minute): the same code as Casefile's voicepace.py ---" + body + "# --- end of set speed ---\n"
+
+
 def notebook():
+    step2 = STEP2.replace("def ffmpeg(*args):", _pace_code().strip("\n") + "\n\n\ndef ffmpeg(*args):", 1)
     cells = [
         _md("""
 # Casefile Studio · your cloned voice on free Google Colab
@@ -226,7 +249,7 @@ Keep this tab open while it runs. If it stops halfway, run Step 2 again with the
 The voice model is Chatterbox by Resemble AI (MIT licence). Every file it makes carries an inaudible watermark that marks it as AI-generated. Only clone your own voice, or a voice you have permission to use.
 """),
         _code(STEP1),
-        _code(STEP2),
+        _code(step2),
     ]
     return {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": [], "gpuType": "T4"},
             "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}},

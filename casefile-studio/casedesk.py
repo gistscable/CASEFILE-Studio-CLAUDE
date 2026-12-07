@@ -78,7 +78,8 @@ def blank():
         "recuts": [],
         "recut_list": "",
         "fetch_ack": None,
-        "colab": {"emotion": 0.5, "pace": 0.5, "seed": 7, "sample": "", "sample_seconds": 0, "pack": None},
+        "colab": {"emotion": 0.5, "pace": 0.5, "seed": 7, "sample": "", "sample_seconds": 0, "pack": None,
+                  "wpm": None, "last_pace": None},  # v0.4.98 set speed (None = off) and what the last pacing did
         "captions": None,  # v0.4.87: the last caption correction or check (summary only)
     }
 
