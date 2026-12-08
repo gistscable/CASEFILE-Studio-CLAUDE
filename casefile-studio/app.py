@@ -43,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.98", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.99", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -2417,6 +2417,7 @@ def producer_signoff(id: str, options: SignOffOptions):
         e = episode.state(p)
         if not (e.get("guide") or {}).get("cues"):
             raise HTTPException(422, "This project has no editing guide to sign off.")
+        checkpoint(p, "Producer sign-off")
         assets = {a["id"]: a for a in p.get("assets", [])}
         day = now()[:10]
         note = f"Producer sign-off {day}: responsibility taken in bulk; not independently verified."
@@ -2429,6 +2430,8 @@ def producer_signoff(id: str, options: SignOffOptions):
         # Base images the producer supplied for this episode get the same
         # bulk-responsibility record as other linked files (same explicit click).
         in_use |= {item["id"] for item in episode.basefill.pool(p)}
+        # v0.4.99 every file the cut actually shows or plays: pictures you replaced, soundbite clips…
+        in_use |= {sc.get("asset_id") for sc in p.get("scenes", [])} - {None}
         for a in p.get("assets", []):
             if a.get("id") in in_use and not str(a.get("license", "")).strip():
                 a["license"] = note
@@ -2517,10 +2520,26 @@ def producer_signoff(id: str, options: SignOffOptions):
             e["transcript_reviewed_digest"] = episode.input_digest(p)
             p["episode"] = e
         p["review"] = {key: True for key in ("facts", "rights", "disclosure", "picture")}
+        # v0.4.99 everything still blocking that a sign-off can accept is signed off, exactly as worded
+        # now: it stays listed as a warning. A check that is new or changed later blocks again and asks
+        # for this sign-off again. What a sign-off cannot fix (episode.PRODUCER_HARD) keeps blocking.
+        p["episode"] = {k: v for k, v in episode.state(p).items() if k != "producer_signoff"}
+        before = editorial.inspect(p)
+        accepted = [
+            i for i in before["issues"]
+            if (i.get("blocks_final") or i.get("blocks_draft")) and i["code"] not in episode.PRODUCER_HARD
+        ]
+        if accepted:
+            p["episode"]["producer_signoff"] = {
+                "at": now(),
+                "items": [[i["code"], i["detail"]] for i in accepted],
+                "titles": [i["title"] for i in accepted],
+            }
         save_project(p)
         report = editorial.inspect(p)
         blockers = [i["title"] for i in report["issues"] if i.get("blocks_final")]
         return {
+            "signed_blockers": [i["title"] for i in accepted],
             "signed_off": True,
             "sources_confirmed": confirmed,
             "placements_reviewed": reviewed,

@@ -13,6 +13,17 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.4.99 — one producer sign-off for everything that blocks the final export
+
+**Producer sign-off — skip the itemized review** (Review & export → Advanced) now also accepts every other check
+still blocking the export: pictures you replaced on the Edit page ("A scene uses an unapproved guide file"), missing
+rights notes, the base images and the rest. They stay listed in **Preflight checks** as warnings marked "(signed
+off)", and nothing in your cut changes. The bulk rights note now goes on every file the cut uses, including pictures
+you replaced and soundbite clips. If a check changes later, or a new one appears, it blocks again until you sign off
+again. What a sign-off cannot make work still blocks: no picture or narration, a missing file, or a plan that no
+longer matches the narration. Also fixed: a soundbite near the end was flagged as "Narration slices exceed the
+recording", but a soundbite plays its own sound, not the narration.
+
 ## New in v0.4.98 — set the narration's speed in words a minute
 
 On the **My cloned voice on free Google Colab** card, tick **Set the speed** and type the words a minute you want

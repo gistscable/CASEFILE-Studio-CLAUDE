@@ -2442,6 +2442,43 @@ def base_signoff(project):
             "valid": bool(found and signed and signed.get("digest") == current)}
 
 
+# v0.4.99 What "Producer sign-off — skip the itemized review" can accept. Everything else that blocks an
+# export can be signed off: it then stays listed as a warning "(signed off)". These never can, because
+# a sign-off cannot make them work: no picture, no narration, a missing file, a plan that no longer
+# matches the narration or the guide (the sign-off itself rebuilds the plan, which fixes those).
+PRODUCER_HARD = frozenset({
+    "empty_timeline", "duration_limit", "scene_limit", "no_narration", "missing_visuals", "missing_media_file",
+    "episode_voice_missing", "episode_timing_error", "episode_audio_roles", "episode_source_audio_role",
+    "episode_narration_continuity", "episode_plan_missing", "episode_plan_stale", "episode_timeline_changed",
+    "episode_script_changed", "episode_soundbite_invalid", "episode_audio_break_invalid",
+    "episode_unguided_visual", "episode_source_choice_changed", "episode_visual_gaps",
+})
+
+
+def producer_signoff(project):
+    """v0.4.99 The producer's sign-off record ({at, items: [[code, detail], …]}) or None."""
+    rec = (project.get("episode") or {}).get("producer_signoff")
+    return rec if isinstance(rec, dict) and isinstance(rec.get("items"), list) else None
+
+
+def producer_covers(project, item):
+    """True when the producer signed off exactly this check (same code, same wording); False when they
+    signed off earlier but this check is new or changed since (it blocks again: sign off again);
+    None when there is no sign-off or the check can never be signed off."""
+    rec = producer_signoff(project)
+    if not rec or item.get("code") in PRODUCER_HARD:
+        return None
+    return [item.get("code"), item.get("detail")] in rec["items"]
+
+
+def producer_note(project):
+    rec = producer_signoff(project) or {}
+    return (
+        f" New or changed since your producer sign-off on {str(rec.get('at', ''))[:10]}: "
+        "use Producer sign-off again to accept it."
+    )
+
+
 def issues(project):
     e = project.get("episode")
     if not e or not e.get("guide"):
@@ -2669,6 +2706,8 @@ def issues(project):
         add(finding["code"], finding["title"], finding["detail"])
         result[-1]["signed_off"] = signoff["valid"]
     cues = {c["id"]: c for c in e["guide"]["cues"]}
+    scene_no = {sc.get("id"): str(k + 1) for k, sc in enumerate(project.get("scenes", []))}
+    unapproved, unapproved_detail = [], ""
     for scene in project.get("scenes", []):
         if not scene.get("asset_id"):
             continue
@@ -2717,13 +2756,12 @@ def issues(project):
             )
             break
         if not usable or not asset or asset["id"] != scene.get("asset_id"):
-            add(
-                "episode_unapproved_source",
-                "A scene uses an unapproved guide file",
-                candidate["status"] if inspection else message,
-                True,
-            )
-            break
+            # v0.4.99 every such scene is named (one check), so signing it off covers exactly these scenes
+            shown = asset_map.get(scene.get("asset_id")) or {}
+            why = "you replaced the picture" if scene.get("replaced") else "not the guide's approved file"
+            unapproved.append(f"{scene_no[scene['id']]} ({shown.get('name', 'no file')}, {why})")
+            unapproved_detail = unapproved_detail or (candidate["status"] if inspection else message)
+            continue
         if scene.get("source_label") != cue["label"]:
             add(
                 "episode_source_label",
@@ -2752,6 +2790,24 @@ def issues(project):
                     True,
                 )
                 break
+    if unapproved:
+        named = ", ".join(unapproved[:12]) + ("…" if len(unapproved) > 12 else "")
+        add(
+            "episode_unapproved_source",
+            "A scene uses an unapproved guide file",
+            f"{'Scene' if len(unapproved) == 1 else 'Scenes'} {named}: {unapproved_detail}",
+            True,
+        )
+    # v0.4.99 checks the producer signed off (exactly these) stop blocking any export; they stay listed
+    for item in result:
+        if item.get("signed_off"):
+            continue
+        covered = producer_covers(project, item)
+        if covered:
+            item["signed_off"] = True
+            item["blocks_draft"] = False
+        elif covered is False:
+            item["detail"] += producer_note(project)
     return result
 
 

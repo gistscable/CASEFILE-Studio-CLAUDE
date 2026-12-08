@@ -6700,6 +6700,16 @@ function App() {
               inspection banner. If you rebuild the plan later, re-confirm the
               picture attestation (or sign off again).
             </p>
+            <p>
+              Anything else still blocking the export is accepted too, exactly
+              as it reads now: pictures you replaced, missing rights notes, the
+              base images, a soundbite or crop the checks flag. Each stays
+              listed in Preflight checks as a warning marked “(signed off)”, and
+              nothing in your cut changes. If one changes later, or a new one
+              appears, it blocks again until you sign off again. What a sign-off
+              cannot make work keeps blocking: no picture or narration, a
+              missing file, or a plan that no longer matches the narration.
+            </p>
           </div>
           <div className="modal-footer">
             <Button onClick={() => setSignoffOpen(false)}>Cancel</Button>
@@ -6716,14 +6726,18 @@ function App() {
                   );
                   setSignoffOpen(false);
                   acceptProject(await api(`/api/projects/${project.id}`));
+                  const signed = result.signed_blockers?.length || 0;
                   notify(
                     `Sign-off recorded: ${result.placements_reviewed} placements approved` +
                       (result.placements_skipped?.length
                         ? `; ${result.placements_skipped.length} skipped (no usable file)`
                         : "") +
+                      (signed
+                        ? `; ${signed} other ${signed === 1 ? "check" : "checks"} signed off (still listed as warnings)`
+                        : "") +
                       (result.ready_for_final
                         ? ". The reviewed plan is built — click “Make final video” when ready."
-                        : `. Reviewed plan built; final export still needs: ${result.remaining_blockers?.join("; ")}. A review draft renders now without the inspection banner.`),
+                        : `. Reviewed plan built; a sign-off cannot fix these, so the final export still needs: ${result.remaining_blockers?.join("; ")}.`),
                     "info",
                   );
                 } catch (error) {
