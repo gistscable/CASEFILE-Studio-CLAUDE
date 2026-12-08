@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
-import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
+import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, voicepace, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import cinelines
 import motion as motiongfx
 import sfxlib
@@ -43,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.97", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.4.98", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -3297,7 +3297,9 @@ def colab_view(id, desk):
     sample = DATA / "media" / id / "voice" / "sample.wav"
     pack = DATA / "media" / id / "voice" / "pack.zip"
     return {
-        "settings": colabvoice.settings(c.get("emotion"), c.get("pace"), c.get("seed")),
+        "settings": colabvoice.settings(c.get("emotion"), c.get("pace"), c.get("seed"), c.get("wpm")),
+        "plan_wpm": desk["case"].get("wpm") or 145,  # v0.4.98 the Case desk's words a minute: the speed offered first
+        "last_pace": c.get("last_pace"),
         "sample": {"name": c.get("sample") or "your clip", "seconds": c.get("sample_seconds") or 0,
                    "url": f"/api/projects/{id}/voice/colab/sample.wav"} if sample.is_file() else None,
         "pack": {"url": f"/api/projects/{id}/voice/colab/pack.zip", **(c.get("pack") or {})} if pack.is_file() else None,
@@ -3316,9 +3318,11 @@ async def voice_settings(id: str, request: Request):
     project_or_404(id)
     with DESK_LOCK:
         state = casedesk.load(DATA, id)
-        if any(k in body for k in ("emotion", "pace", "seed")):
+        if any(k in body for k in ("emotion", "pace", "seed", "wpm")):
             c = state["colab"]
             c.update(colabvoice.settings(body.get("emotion", c.get("emotion")), body.get("pace", c.get("pace")), body.get("seed", c.get("seed"))))
+            if "wpm" in body:  # v0.4.98 a set speed in words a minute; null/0 turns it off
+                c["wpm"] = voicepace.clean_wpm(body["wpm"])
         for key in ("base", "model", "voice", "key"):
             if key in body:
                 value = str(body[key] or "").strip()[:300]
@@ -3529,7 +3533,8 @@ async def colab_pack(id: str, request: Request):
     tmp.replace(folder / "pack.zip")
     with DESK_LOCK:
         state = casedesk.load(DATA, id)
-        state["colab"]["pack"] = {"at": now(), "source": source, "words": meta["words"], "parts": meta["parts"], "minutes": meta["minutes"]}
+        state["colab"]["pack"] = {"at": now(), "source": source, "words": meta["words"], "parts": meta["parts"], "minutes": meta["minutes"],
+                                  **({"wpm": meta["wpm"]} if meta.get("wpm") else {})}
         casedesk.save(DATA, id, state)
     return voice_view(id)
 
@@ -3544,6 +3549,114 @@ def colab_file(id: str, name: str):
         raise HTTPException(404, "Not made yet.")
     stem = re.sub(r"[^A-Za-z0-9]+", "-", p.get("title") or "casefile").strip("-")[:60] or "casefile"
     return FileResponse(path, filename=f"{stem}-voice-pack.zip" if name == "pack.zip" else f"{stem}-voice-sample.wav")
+
+
+def narration_words(p, id, asset):
+    """How many words the narration says: the voice pack's count, else the spoken words of the script."""
+    words = ((asset or {}).get("voiced") or {}).get("words")
+    if words:
+        return int(words)
+    sources = narration_sources(p, id)
+    return len((sources.get("locked") or sources.get("script") or "").split())
+
+
+def pace_file(id, tmp, suffix, words, target):
+    """v0.4.98 Bring an uploaded narration to `target` words a minute; pauses keep their length.
+
+    A file already paced to this target (its casefile_wpm tag, from the notebook) is left exactly as it is.
+    Returns (path, suffix, report)."""
+    if not words:
+        raise ValueError("Add the script first: the speed is counted from its words.")
+    if voicepace.tag_of(tmp) == target:
+        m = voicepace.measure(tmp, words)
+        return tmp, suffix, {"target": target, "before": m["wpm"], "after": m["wpm"], "speaking_after": m["speaking_wpm"],
+                             "changed": False, "by": "colab", "words": words, "seconds": m["seconds"], "at": now()}
+    out_suffix = suffix if suffix in (".mp3", ".m4a") else ".mp3"
+    out = tmp.with_name(tmp.stem + "-paced" + out_suffix)
+    try:
+        report = voicepace.retime(tmp, out, words, target)
+    except (ValueError, subprocess.SubprocessError, OSError) as e:
+        out.unlink(missing_ok=True)
+        raise ValueError(f"The speed could not be set: {e}")
+    tmp.unlink(missing_ok=True)
+    return out, out_suffix, {**report, "by": "casefile", "at": now()}
+
+
+def remember_pace(id, report):
+    with DESK_LOCK:
+        state = casedesk.load(DATA, id)
+        state["colab"]["last_pace"] = report
+        casedesk.save(DATA, id, state)
+
+
+PACE_CACHE = {}  # (path, size, mtime, words) -> measure()
+
+
+@app.get("/api/projects/{id}/voice/pace")
+def voice_pace(id: str):
+    """v0.4.98 How fast the narration in this project is: words a minute (whole file, and while speaking)."""
+    p = project_or_404(id)
+    a = next((a for a in p["assets"] if a["id"] == p.get("narration_id")), None)
+    if not a:
+        raise HTTPException(404, "This project has no narration audio yet.")
+    path = renderer.asset_path(a)
+    if not path.is_file():
+        raise HTTPException(404, "The narration file is not on this computer.")
+    words = narration_words(p, id, a)
+    if not words:
+        raise HTTPException(422, "Add the script first: the speed is counted from its words.")
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime, words)
+    if key not in PACE_CACHE:
+        PACE_CACHE.clear() if len(PACE_CACHE) > 50 else None
+        PACE_CACHE[key] = voicepace.measure(path, words)
+    return {**PACE_CACHE[key], "tag": voicepace.tag_of(path), "asset_id": a["id"]}
+
+
+@app.post("/api/projects/{id}/voice/pace")
+async def voice_pace_set(id: str, request: Request):
+    """v0.4.98 Set the narration already in the project to the set speed: a new narration file, then the timing."""
+    body = await episode_json(request)
+    p = project_or_404(id)
+    if p.get("is_demo"):
+        raise HTTPException(422, "Start your own project rather than changing the fictional sample.")
+    desk = casedesk.load(DATA, id)
+    target = voicepace.clean_wpm(body.get("wpm") or desk["colab"].get("wpm"))
+    if not target:
+        raise HTTPException(422, f"Tick “Set the speed” and choose {voicepace.WPM_MIN} to {voicepace.WPM_MAX} words a minute.")
+    a = next((a for a in p["assets"] if a["id"] == p.get("narration_id")), None)
+    if not a or not renderer.asset_path(a).is_file():
+        raise HTTPException(404, "This project has no narration audio yet.")
+    words = narration_words(p, id, a)
+    src = renderer.asset_path(a)
+    suffix = src.suffix.lower() if src.suffix.lower() in (".mp3", ".m4a") else ".mp3"
+    work_dir = DATA / "fetch-work" / f"voice-{id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    tmp = work_dir / ("pace-src" + src.suffix.lower())
+    shutil.copyfile(src, tmp)
+    try:
+        if not words:
+            raise ValueError("Add the script first: the speed is counted from its words.")
+        out = work_dir / ("pace-out" + suffix)
+        report = voicepace.retime(tmp, out, words, target)
+        report = {**report, "by": "casefile", "at": now()}
+        stem = re.sub(r"-\d+wpm$", "", Path(a["name"]).stem)
+        extra = {"voiced": {**(a.get("voiced") or {}), "wpm": report}} if a.get("voiced") else {"paced": report}
+        asset = import_audio(id, out, f"{stem}-{target}wpm{suffix}", extra)
+    except (ValueError, subprocess.SubprocessError, OSError) as e:
+        raise HTTPException(422, f"The speed could not be set: {e}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    remember_pace(id, report)
+    p = project_or_404(id)
+    sources = narration_sources(p, id)
+    script = sources.get("script") or sources.get("locked") or ""
+    model = body.get("model") if body.get("model") in autotiming.MODELS else "base.en"
+    if script.strip() and autotiming.available():
+        started = start_timing(id, asset, script, model, True)
+        return {**voice_view(id), "pace": report, "job_id": started["job_id"], "timing_started": True}
+    return {**voice_view(id), "pace": report, "timing_started": False,
+            "timing_note": "Add the script first, then use Make the timing." if not script.strip() else "Whisper is not installed in this container; upload the CapCut SRT/JSON instead."}
 
 
 @app.post("/api/projects/{id}/voice/colab/result")
@@ -3561,20 +3674,28 @@ async def colab_result(id: str, files: list[UploadFile] = File(...), model: str 
         while chunk := await file.read(1 << 20):
             out.write(chunk)
     desk = casedesk.load(DATA, id)
+    words = (desk["colab"].get("pack") or {}).get("words")
+    target = voicepace.clean_wpm(desk["colab"].get("wpm"))
+    paced = None
     try:
-        asset = import_audio(id, tmp, "narration-cloned-voice" + suffix,
-                             {"voiced": {"voice": "your clip on Colab (Chatterbox)", "model": "chatterbox", "at": now(),
-                                         "words": (desk["colab"].get("pack") or {}).get("words"), "source": "colab"}})
+        if target:  # v0.4.98 the set speed, checked again here (Colab paces first; an older pack or notebook did not)
+            tmp, suffix, paced = pace_file(id, tmp, suffix, words or narration_words(project_or_404(id), id, None), target)
+        voiced = {"voice": "your clip on Colab (Chatterbox)", "model": "chatterbox", "at": now(), "words": words, "source": "colab"}
+        if paced:
+            voiced["wpm"] = paced
+        asset = import_audio(id, tmp, "narration-cloned-voice" + suffix, {"voiced": voiced})
     except ValueError as e:
         tmp.unlink(missing_ok=True)
         raise HTTPException(422, str(e))
+    if paced:
+        remember_pace(id, paced)
     p = project_or_404(id)
     sources = narration_sources(p, id)
     script = sources.get("script") or sources.get("locked") or ""
     if script.strip() and autotiming.available():
         started = start_timing(id, asset, script, model if model in autotiming.MODELS else "base.en", True)
-        return {**voice_view(id), "job_id": started["job_id"], "timing_started": True}
-    return {**voice_view(id), "timing_started": False,
+        return {**voice_view(id), "job_id": started["job_id"], "timing_started": True, **({"pace": paced} if paced else {})}
+    return {**voice_view(id), "timing_started": False, **({"pace": paced} if paced else {}),
             "timing_note": "Add the script first, then use Make the timing." if not script.strip() else "Whisper is not installed in this container; upload the CapCut SRT/JSON instead."}
 
 
@@ -4852,7 +4973,56 @@ def episode_base_report(id: str):
             guide.get("base_files"),
             [a.get("name", "") for a in p.get("assets", [])],
         ),
+        "signoff": base_signoff_view(p),
     }
+
+
+def base_signoff_view(p):
+    """v0.4.98 What the Base images sign-off covers: the findings that block the final export, and whether
+    the producer's sign-off still matches them (a rebuild that changes them asks again)."""
+    st = episode.base_signoff(p)
+    signed = st["signed"] or {}
+    return {
+        "digest": st["digest"],
+        "count": len(st["findings"]),
+        "findings": [f["detail"] for f in st["findings"]],
+        "valid": st["valid"],
+        "signed_at": signed.get("at"),
+        "signed_findings": signed.get("findings") or [],
+        "changed": bool(signed) and not st["valid"],
+    }
+
+
+@app.post("/api/projects/{id}/episode/base-signoff")
+async def episode_base_signoff(id: str, request: Request):
+    """v0.4.98 Sign off the base images ({"sign": true, "digest": <the findings you saw>}) or take it back
+    ({"sign": false}). Signed findings stop blocking the final export and stay listed as warnings. It
+    changes nothing in the plan: every base-fill rule, the suspect-image safety rule included, still applies;
+    an inspection plan still needs a reviewed plan for the final export."""
+    body = await episode_json(request)
+    with LOCK:
+        p = project_or_404(id)
+        if p.get("is_demo"):
+            raise HTTPException(422, "Start your own project rather than signing off the fictional sample.")
+        st = episode.base_signoff(p)
+        if body.get("sign") is True:
+            if not st["findings"]:
+                raise HTTPException(422, "There are no base-image findings to sign off.")
+            if body.get("digest") != st["digest"]:
+                raise HTTPException(409, "The base-image findings changed since this page showed them. Read them again, then sign off.")
+            checkpoint(p, "Sign off base images")
+            e = copy.deepcopy(episode.state(p))
+            e["base_signoff"] = {"at": now(), "digest": st["digest"], "findings": [f["detail"] for f in st["findings"]]}
+            p["episode"] = e
+        elif body.get("sign") is False:
+            checkpoint(p, "Take back the base-image sign-off")
+            e = copy.deepcopy(episode.state(p))
+            e.pop("base_signoff", None)
+            p["episode"] = e
+        else:
+            raise HTTPException(422, 'Send {"sign": true, "digest": …} to sign off, or {"sign": false} to take it back.')
+        saved = save_project(p)
+    return {"project": saved, "signoff": base_signoff_view(saved)}
 
 
 @app.get("/api/projects/{id}/episode/plan.md")

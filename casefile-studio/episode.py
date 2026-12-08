@@ -2383,6 +2383,65 @@ def timeline_digest(scenes):
     return digest(result)
 
 
+def _finding(code, title, detail):
+    return {"code": code, "title": title, "detail": detail}
+
+
+def base_findings(project):
+    """Every base-image finding for the current plan, as the review lists it (code, title, detail)."""
+    e = project.get("episode") or {}
+    if not e.get("guide"):
+        return []
+    found = []
+    for finding in basefill.pool_warnings(basefill.pool(project)):
+        found.append(_finding(
+            "episode_" + finding["code"],
+            "Base images: clips too short for a full shot"
+            if finding["code"] == "base_clip_short"
+            else "Base images: long clips without a crop window",
+            finding["detail"],
+        ))
+    base_summary = (e.get("plan") or {}).get("base_fill")
+    if base_summary:
+        for finding in basefill.readiness(
+            base_summary,
+            (e.get("guide") or {}).get("setup"),
+            (e.get("guide") or {}).get("base_files"),
+            [a.get("name", "") for a in project.get("assets", [])],
+        ):
+            found.append(_finding(
+                "episode_" + finding["code"],
+                "Base images: " + finding["code"].replace("base_", "").replace("_", " "),
+                finding["detail"],
+            ))
+    elif (e.get("guide") or {}).get("base_files"):
+        names = [a.get("name", "") for a in project.get("assets", [])]
+        for finding in basefill.readiness(
+            {"fills": 0},
+            None,
+            e["guide"]["base_files"],
+            names,
+        ):
+            found.append(_finding("episode_" + finding["code"], "Base images: files missing", finding["detail"]))
+    return found
+
+
+def base_signoff(project):
+    """v0.4.98 The producer's sign-off on the base images.
+
+    Signing records the exact findings shown (their digest). While the findings are the same, they stop
+    blocking the final export (they stay listed, as warnings). When a rebuild, reshuffle or new upload
+    changes them, the sign-off no longer covers them: the producer is asked to sign again. Nothing in the
+    plan changes: the engine's rules, the suspect-image safety rule included, apply as always.
+    """
+    e = project.get("episode") or {}
+    found = base_findings(project)
+    current = digest([[f["code"], f["detail"]] for f in found])
+    signed = e.get("base_signoff") if isinstance(e.get("base_signoff"), dict) else None
+    return {"digest": current, "findings": found, "signed": signed,
+            "valid": bool(found and signed and signed.get("digest") == current)}
+
+
 def issues(project):
     e = project.get("episode")
     if not e or not e.get("guide"):
@@ -2604,36 +2663,11 @@ def issues(project):
             f"{item['label']}: {item['reason']} The video plays without it until this is fixed; "
             "fix it in the Soundbites lane on the Edit page, or switch the soundbite off.",
         )
-    for finding in basefill.pool_warnings(basefill.pool(project)):
-        add(
-            "episode_" + finding["code"],
-            "Base images: clips too short for a full shot"
-            if finding["code"] == "base_clip_short"
-            else "Base images: long clips without a crop window",
-            finding["detail"],
-        )
-    base_summary = (e.get("plan") or {}).get("base_fill")
-    if base_summary:
-        for finding in basefill.readiness(
-            base_summary,
-            (e.get("guide") or {}).get("setup"),
-            (e.get("guide") or {}).get("base_files"),
-            [a.get("name", "") for a in project.get("assets", [])],
-        ):
-            add(
-                "episode_" + finding["code"],
-                "Base images: " + finding["code"].replace("base_", "").replace("_", " "),
-                finding["detail"],
-            )
-    elif (e.get("guide") or {}).get("base_files"):
-        names = [a.get("name", "") for a in project.get("assets", [])]
-        for finding in basefill.readiness(
-            {"fills": 0},
-            None,
-            e["guide"]["base_files"],
-            names,
-        ):
-            add("episode_" + finding["code"], "Base images: files missing", finding["detail"])
+    # v0.4.98 base-image findings; signed off (for exactly these findings) they warn instead of block
+    signoff = base_signoff(project)
+    for finding in signoff["findings"]:
+        add(finding["code"], finding["title"], finding["detail"])
+        result[-1]["signed_off"] = signoff["valid"]
     cues = {c["id"]: c for c in e["guide"]["cues"]}
     for scene in project.get("scenes", []):
         if not scene.get("asset_id"):
@@ -2770,6 +2804,11 @@ def markdown(project):
             [a.get("name", "") for a in project.get("assets", [])],
         ):
             text += f"- {finding['detail']}\n"
+        signoff = base_signoff(project)
+        if signoff["valid"]:
+            text += f"- Signed off by the producer on {signoff['signed'].get('at', '')}: these findings do not block the final export.\n"
+        elif signoff["signed"]:
+            text += "- An earlier sign-off no longer covers these findings (they changed): sign off again on the Base images card.\n"
         text += "\n| time | length | bucket | image | why | note |\n|---|---|---|---|---|---|\n"
         for item in base.get("log", []):
             if item.get("unfilled"):

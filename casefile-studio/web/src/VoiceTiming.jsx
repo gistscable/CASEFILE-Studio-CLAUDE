@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { WPM_MIN, WPM_MAX, speakingChange, paceNote } from "./voicepace.js";
 import { Mic, Clock3, Download, CheckCircle2, AlertTriangle, Info, Settings2, Upload, ExternalLink } from "lucide-react";
 
 // v0.4.21 Voice and timing. Two choices each, in every way of working:
@@ -25,6 +26,8 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
   const sampleRef = useRef(null);
   const resultRef = useRef(null);
   const [busy, setBusy] = useState("");
+  const [measured, setMeasured] = useState(null); // v0.4.98 how fast the narration is now
+  const [wpmDraft, setWpmDraft] = useState("");
 
   const accept = (v) => {
     setView(v);
@@ -60,6 +63,22 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
     };
   }, [job?.id]);
 
+  const setWpm = view?.colab?.settings?.wpm || null;
+  useEffect(() => {
+    setWpmDraft(setWpm ? String(setWpm) : "");
+  }, [setWpm]);
+  useEffect(() => {
+    if (!setWpm || !view?.narration) {
+      setMeasured(null);
+      return;
+    }
+    let stop = false;
+    api(`${base}/pace`).then((m) => !stop && setMeasured(m)).catch(() => !stop && setMeasured(null));
+    return () => {
+      stop = true;
+    };
+  }, [!!setWpm, view?.narration?.name, view?.narration?.duration, project.narration_id]);
+
   if (!view) return null;
   const off = disabled || project.is_demo || !!job || !!busy;
   const colab = view.colab;
@@ -74,10 +93,11 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
       if (what === "sample") onNotify(`Voice sample saved: ${v.colab.sample.seconds} seconds.`);
       if (what === "result") {
         onProject(await api(`/api/projects/${project.id}`));
+        const sped = paceNote(v.pace);
         if (v.job_id) {
           setJob({ id: v.job_id, kind: "timing" });
-          onNotify("The Colab MP3 is now the narration. Making the timing…");
-        } else onNotify("The Colab MP3 is now the narration. " + (v.timing_note || ""), "info");
+          onNotify(`The Colab MP3 is now the narration.${sped} Making the timing…`);
+        } else onNotify(`The Colab MP3 is now the narration.${sped} ` + (v.timing_note || ""), "info");
       }
     } catch (e) {
       onError(e);
@@ -99,6 +119,31 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
     }
   };
   const patch = (body) => api(base, "PATCH", body).then(accept).catch(onError);
+  // v0.4.98 a set speed in words a minute: Colab paces the MP3, and adding it checks again
+  const commitWpm = () => {
+    const n = Math.round(Number(wpmDraft));
+    if (!Number.isFinite(n) || !wpmDraft.trim()) return setWpmDraft(String(setWpm || ""));
+    const v = Math.min(WPM_MAX, Math.max(WPM_MIN, n));
+    setWpmDraft(String(v));
+    if (v !== setWpm) patch({ wpm: v });
+  };
+  const paceNow = async () => {
+    setBusy("pace");
+    try {
+      const v = await api(`${base}/pace`, "POST", { wpm: setWpm, model });
+      accept(v);
+      onProject(await api(`/api/projects/${project.id}`));
+      if (v.job_id) {
+        setJob({ id: v.job_id, kind: "timing" });
+        onNotify(`The narration is now a new file.${paceNote(v.pace)} Making the timing…`);
+      } else onNotify(`The narration is now a new file.${paceNote(v.pace)} ` + (v.timing_note || ""), "info");
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy("");
+    }
+  };
+  const change = measured && setWpm ? speakingChange(measured, setWpm) : null;
   const start = (path, body, kind) =>
     api(`${base}/${path}`, "POST", body)
       .then((r) => setJob({ id: r.job_id, kind }))
@@ -187,6 +232,57 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
                     </select>
                   </label>
                 </div>
+                <div className="vt-pace">
+                  <label className="cs-check">
+                    <input type="checkbox" aria-label="Set the speed in words a minute" checked={!!setWpm} disabled={off}
+                      onChange={(e) => patch({ wpm: e.target.checked ? colab.plan_wpm || 145 : null })} />
+                    Set the speed
+                  </label>
+                  {setWpm ? (
+                    <span className="vt-wpm">
+                      <input type="number" aria-label="Words a minute" min={WPM_MIN} max={WPM_MAX} step={1} value={wpmDraft} disabled={off}
+                        onChange={(e) => setWpmDraft(e.target.value)} onBlur={commitWpm}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                      words a minute
+                    </span>
+                  ) : (
+                    <span className="vt-hint">Off: the voice keeps its own speed (Pace only changes its manner).</span>
+                  )}
+                  {setWpm && (
+                    <p className="vt-hint vt-pace-note">
+                      Counted over the whole narration, pauses included, like the Case desk’s words a minute
+                      {colab.plan_wpm ? ` (yours: ${colab.plan_wpm})` : ""}. Only the speaking speeds up or slows down, in your voice’s own pitch;
+                      every pause keeps its length. Colab sets it before the MP3 downloads, and Casefile checks it again when you add the MP3.
+                    </p>
+                  )}
+                  {setWpm && measured && (
+                    <p className="vt-pace-now">
+                      Narration now: <b>{Math.round(measured.wpm)} words a minute</b> ({measured.words} words in {clock(measured.seconds)}
+                      {measured.speaking_wpm ? `; ${Math.round(measured.speaking_wpm)} while speaking` : ""})
+                      {Math.abs(measured.wpm - setWpm) < 1 ? (
+                        <span className="vt-pace-ok"> · <CheckCircle2 size={11} /> at your speed</span>
+                      ) : (
+                        <button className="btn" aria-label="Set this narration to the speed" disabled={off} onClick={paceNow}>
+                          {busy === "pace" ? "Setting the speed…" : `Set this narration to ${setWpm} words a minute`}
+                        </button>
+                      )}
+                      {Math.abs(measured.wpm - setWpm) >= 1 && (change === null || Math.abs(change) > 0.25) && (
+                        <span className="vt-pace-warn">
+                          <AlertTriangle size={11} />{" "}
+                          {change === null
+                            ? "The pauses alone are longer than that; it cannot be reached by speaking faster."
+                            : `That means speaking about ${Math.round(Math.abs(change) * 100)}% ${change > 0 ? "faster" : "slower"}: it can start to sound processed. Listen before you use it.`}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  {setWpm && colab.last_pace && (
+                    <p className="vt-hint">
+                      Last set: {colab.last_pace.changed ? `${Math.round(colab.last_pace.before)} → ` : ""}
+                      {Math.round(colab.last_pace.after)} words a minute{colab.last_pace.by === "colab" ? " on Colab" : " in Casefile"}.
+                    </p>
+                  )}
+                </div>
               </li>
               <li>
                 <button className="btn primary" aria-label="Download the voice pack" disabled={off || !colab.sample || !words} onClick={makePack}>
@@ -194,7 +290,10 @@ export default function VoiceTiming({ project, api, disabled, onProject, onError
                 </button>
                 {colab.pack && (
                   <span className="vt-hint">
-                    {" "}Last pack: {colab.pack.words} words, {colab.pack.parts} parts, about {colab.pack.minutes} min of speech.
+                    {" "}Last pack: {colab.pack.words} words, {colab.pack.parts} parts, about {colab.pack.minutes} min of speech
+                    {colab.pack.wpm ? ` at ${colab.pack.wpm} words a minute` : ""}.
+                    {setWpm && colab.pack.wpm !== setWpm ? ` The speed changed since: adding the MP3 sets it to ${setWpm}.` : ""}
+                    {!setWpm && colab.pack.wpm ? " Download a new pack for the voice’s own speed." : ""}
                   </span>
                 )}
               </li>
