@@ -331,7 +331,11 @@ def inspect(project, check_files=True):
             and not scene.get("captions")
         ):
             estimated += 1
-        if voice and voice.get("duration"):
+        if voice and voice.get("duration") and not (
+            scene.get("insert_audio") and (project.get("episode") or {}).get("guide")
+        ):
+            # v0.4.99 a soundbite or audio break plays its own clip's sound, not a slice of the narration
+            # (renderer: the narration pauses there), so it can never run past the recording
             end = float(scene.get("audio_start", 0)) + min(
                 float(scene.get("audio_duration", scene["duration"])),
                 float(scene["duration"]),
@@ -417,6 +421,17 @@ def inspect(project, check_files=True):
                 "warning" if signed else "error",
                 draft_block=issue["blocks_draft"],
             )
+    if project.get("episode"):
+        # v0.4.99 the other checks the producer signed off (exactly these) stop blocking; they stay listed
+        for item in items:
+            if item["code"].startswith("episode_") or not (item["blocks_final"] or item["blocks_draft"]):
+                continue  # episode checks were matched in episode.issues() above
+            covered = episode.producer_covers(project, item)
+            if covered:
+                item.update(severity="warning", blocks_final=False, blocks_draft=False,
+                            title=item["title"] + " (signed off)", signed_off=True)
+            elif covered is False:
+                item["detail"] += episode.producer_note(project)
     errors = [i for i in items if i["blocks_final"]]
     warnings = [i for i in items if i["severity"] == "warning"]
     return {
