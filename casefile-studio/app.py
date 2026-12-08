@@ -4973,7 +4973,56 @@ def episode_base_report(id: str):
             guide.get("base_files"),
             [a.get("name", "") for a in p.get("assets", [])],
         ),
+        "signoff": base_signoff_view(p),
     }
+
+
+def base_signoff_view(p):
+    """v0.4.98 What the Base images sign-off covers: the findings that block the final export, and whether
+    the producer's sign-off still matches them (a rebuild that changes them asks again)."""
+    st = episode.base_signoff(p)
+    signed = st["signed"] or {}
+    return {
+        "digest": st["digest"],
+        "count": len(st["findings"]),
+        "findings": [f["detail"] for f in st["findings"]],
+        "valid": st["valid"],
+        "signed_at": signed.get("at"),
+        "signed_findings": signed.get("findings") or [],
+        "changed": bool(signed) and not st["valid"],
+    }
+
+
+@app.post("/api/projects/{id}/episode/base-signoff")
+async def episode_base_signoff(id: str, request: Request):
+    """v0.4.98 Sign off the base images ({"sign": true, "digest": <the findings you saw>}) or take it back
+    ({"sign": false}). Signed findings stop blocking the final export and stay listed as warnings. It
+    changes nothing in the plan: every base-fill rule, the suspect-image safety rule included, still applies;
+    an inspection plan still needs a reviewed plan for the final export."""
+    body = await episode_json(request)
+    with LOCK:
+        p = project_or_404(id)
+        if p.get("is_demo"):
+            raise HTTPException(422, "Start your own project rather than signing off the fictional sample.")
+        st = episode.base_signoff(p)
+        if body.get("sign") is True:
+            if not st["findings"]:
+                raise HTTPException(422, "There are no base-image findings to sign off.")
+            if body.get("digest") != st["digest"]:
+                raise HTTPException(409, "The base-image findings changed since this page showed them. Read them again, then sign off.")
+            checkpoint(p, "Sign off base images")
+            e = copy.deepcopy(episode.state(p))
+            e["base_signoff"] = {"at": now(), "digest": st["digest"], "findings": [f["detail"] for f in st["findings"]]}
+            p["episode"] = e
+        elif body.get("sign") is False:
+            checkpoint(p, "Take back the base-image sign-off")
+            e = copy.deepcopy(episode.state(p))
+            e.pop("base_signoff", None)
+            p["episode"] = e
+        else:
+            raise HTTPException(422, 'Send {"sign": true, "digest": …} to sign off, or {"sign": false} to take it back.')
+        saved = save_project(p)
+    return {"project": saved, "signoff": base_signoff_view(saved)}
 
 
 @app.get("/api/projects/{id}/episode/plan.md")

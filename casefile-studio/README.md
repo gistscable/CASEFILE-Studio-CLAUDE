@@ -21,6 +21,12 @@ checks it again. **Set this narration to … words a minute** sets the narration
 recording too. Only the speaking speeds up or slows down, in your voice's own pitch; every pause keeps its length.
 Off unless ticked. See [COLAB-VOICE.md](COLAB-VOICE.md#set-the-speed-words-a-minute-v0498).
 
+**Sign off the base images.** When the base-image pool is small, the **Base images** card lists findings (repeats,
+tag fallbacks, missing files) that block the final export. If you accept the fills as they are, tick **Sign off the
+base images**: those findings stop blocking the final export and stay listed as warnings. Nothing in the plan
+changes, a suspect's image is still never put on a line about the victim or family, and an inspection draft still
+needs a reviewed plan. If a rebuild changes the findings, the card asks you to sign off again. Off unless ticked.
+
 ## New in v0.4.97 — each line of a cinematic graphic on its own time
 
 Every line a cinematic graphic reveals (a list item, a step, a date, an outcome, the marked words) is listed under

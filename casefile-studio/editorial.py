@@ -408,11 +408,13 @@ def inspect(project, check_files=True):
         import episode
 
         for issue in episode.issues(project):
+            signed = issue.get("signed_off") is True  # v0.4.98 base images you signed off: a warning, not a block
             add(
                 issue["code"],
-                issue["title"],
+                issue["title"] + (" (signed off)" if signed else ""),
                 issue["detail"],
                 "setup",
+                "warning" if signed else "error",
                 draft_block=issue["blocks_draft"],
             )
     errors = [i for i in items if i["blocks_final"]]

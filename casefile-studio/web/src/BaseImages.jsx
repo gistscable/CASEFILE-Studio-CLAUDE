@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Images, Shuffle, Info, AlertTriangle } from "lucide-react";
+import { Images, Shuffle, Info, AlertTriangle, ShieldCheck } from "lucide-react";
 
 const NAMES = { V: "Victim", S: "Suspect", C: "Scene" };
 const tagLine = (tags) =>
@@ -44,6 +44,7 @@ export default function BaseImages({ project, api, plan, disabled, save }) {
     e.base_hold,
     plan?.timeline_digest || "",
     e.guide?.hash || "",
+    e.base_signoff?.digest || "",
   ].join("|");
   useEffect(() => {
     let live = true;
@@ -178,6 +179,39 @@ export function BaseImagesView({ project, report, plan, disabled, save }) {
           ))}
         </ul>
       )}
+      <BaseSignoff signoff={report?.signoff} locked={locked} save={save} />
     </section>
+  );
+}
+
+// v0.4.98 Your sign-off on the base images: the findings above stop blocking the final export.
+export function BaseSignoff({ signoff, locked, save }) {
+  if (!signoff || !signoff.count) return null;
+  const when = signoff.signed_at ? new Date(signoff.signed_at).toLocaleString() : "";
+  return (
+    <div className={`ep-base-signoff${signoff.valid ? " on" : ""}${signoff.changed ? " changed" : ""}`}>
+      <Check
+        checked={signoff.valid}
+        disabled={locked}
+        label="Sign off the base images: I accept these fills as they are"
+        note={
+          `The ${signoff.count === 1 ? "finding" : `${signoff.count} findings`} above stop blocking the final export and stay listed as warnings. ` +
+          "Nothing in the plan changes, and the rule that keeps a suspect's image off a line about the victim or family still applies. " +
+          "An inspection draft still needs a reviewed plan for the final export. If a rebuild changes these findings, you are asked to sign again."
+        }
+        onChange={(v) => save("/episode/base-signoff", "POST", v ? { sign: true, digest: signoff.digest } : { sign: false })}
+      />
+      {signoff.valid && when && (
+        <p className="ep-small ep-base-signed">
+          <ShieldCheck size={12} /> Signed off by you on {when}.
+        </p>
+      )}
+      {signoff.changed && (
+        <p className="ep-small ep-base-resign">
+          <AlertTriangle size={12} /> You signed off on {when || "an earlier plan"}, but the findings have changed since. Read them again and
+          tick the box to sign off these ones.
+        </p>
+      )}
+    </div>
   );
 }
