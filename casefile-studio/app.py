@@ -43,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.4.99", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.5.0", docs_url="/api/docs")
 
 
 @app.middleware("http")
@@ -1291,6 +1291,50 @@ async def motion_draft(id: str, request: Request):
     return {"item": item}
 
 
+@app.post("/api/projects/{id}/motion/cinematic/new")
+async def motion_cinematic_new(id: str, request: Request):
+    """v0.5.0 A new cinematic graphic from scratch at `at` (timeline seconds): the design with nothing typed yet, for
+    your own words (not saved: the editor adds it)."""
+    import cinematic
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    p = project_or_404(id)
+    try:
+        at = max(0.0, float(body.get("at") or 0.0))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Choose where it comes up.")
+    try:
+        item = cinematic.scratch(str(body.get("collection") or niches.collection(p)), str(body.get("category") or ""), at)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"item": item}
+
+
+@app.post("/api/projects/{id}/motion/cinematic/retype")
+async def motion_cinematic_retype(id: str, request: Request):
+    """v0.5.0 A cinematic graphic with your words (`payload`, line times `at`) or shown with another layout of the same
+    words (`collection`/`category`); not saved: the editor puts it in place."""
+    import cinematic
+    body = await request.json()
+    project_or_404(id)
+    item = cinematic.normalise_item(body.get("item") if isinstance(body, dict) else None)
+    if not item:
+        raise HTTPException(422, "Not a cinematic graphic.")
+    try:
+        out = cinematic.retype(item, collection=body.get("collection") or None, category=body.get("category") or None,
+                               payload=body.get("payload") if isinstance(body.get("payload"), dict) else None,
+                               at=body.get("at") if isinstance(body.get("at"), dict) else None)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(422, str(e))
+    for k in ("id", "status", "source", "hide_captions", "look", "fx", "photos"):
+        if k in item:
+            out[k] = item[k]
+    return {"item": cinematic.normalise_item(out) or out}
+
+
 @app.post("/api/projects/{id}/motion/try")
 async def motion_try(id: str, request: Request):
     """v0.4.90 A type of graphic to preview before adding it (nothing is saved): the passage you chose, else the
@@ -1417,6 +1461,10 @@ async def motion_plan(id: str, request: Request):
         out = motiongfx.preview_plan(DATA, p, item, _motion_photo(p, item))
     except (OSError, ValueError) as e:
         raise HTTPException(422, f"Could not prepare the preview: {e}")
+    if item["template"] == "cinematic" and item.get("typed"):  # v0.5.0 what is still to be typed for it to be drawn
+        import cinetyped
+        out["missing"] = cinetyped.missing(item["collection"], item["category"], item["payload"])
+        out["typed_at"] = item["typed"].get("at") or {}
     motiongfx.warm(DATA, out["hash"], out["unique"], paused=lambda: RENDER_LOCK._value == 0)
     return out
 

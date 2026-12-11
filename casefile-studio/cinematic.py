@@ -39,6 +39,7 @@ from pathlib import Path
 from PIL import Image
 
 import cinelines as CL
+import cinetyped as CT
 import motion
 from cinegfx import anim as A
 from cinegfx import core
@@ -69,11 +70,16 @@ def catalog():
     """The collections and their categories, for the editor (new niches appear here on their own)."""
     return {"collections": [
         {"key": c.key, "label": c.label,
-         "categories": [{"key": k.key, "label": k.label, "about": k.about, "looks": _looks(k)} for k in c.categories.values()]}
+         "categories": [{"key": k.key, "label": k.label, "about": k.about, "looks": _looks(k),
+                         # v0.5.0 the words you can type (cinetyped) and the other layouts of the same words
+                         "fields": CT.public(c.key, k.key),
+                         "alts": [{"collection": a, "category": b, "label": registry()[a].categories[b].label}
+                                  for a, b, _ in CT.alternatives(c.key, k.key) if b in registry()[a].categories]}
+                        for k in c.categories.values()]}
         for c in sorted(registry().values(), key=lambda c: (c.key != DEFAULT_COLLECTION, c.label))], "default": DEFAULT_COLLECTION,
         "dim": {"min": L.DIM[0], "max": L.DIM[1], "default": L.DIM[2]},
         "type": {"styles": [{"key": k, "label": lab} for k, (lab, _) in L.STYLES.items()], "size": list(L.SIZE),
-                 "place": list(L.PLACE)},
+                 "place": list(L.PLACE), "free": list(L.FREE_PLACE)},
         # v0.4.96 each graphic's own motion, sound and stacking (normalise_fx)
         "fx": {"enters": ENTERS, "exits": EXITS, "sfx": SFX_MODES, "limits": {k: list(v) for k, v in FX_LIMITS.items()},
                "default": FX_DEFAULT, "early": EARLY}}
@@ -472,25 +478,112 @@ def _window(project, window):
     return (a, b) if 0 <= a < b <= n else None
 
 
+# v0.5.0 the design a passage gets when nothing in it calls for one (its words go into the design's main field)
+FALLBACK = {"truecrime": "steps", "documentary": "document", "entertainment": "post", "football": "stats", "combat": "tape"}
+SCRATCH_DUR = 6.0   # seconds: a graphic started from scratch (it grows when a line needs longer)
+
+
 def draft(project, start, end, collection=DEFAULT_COLLECTION, category="auto", item_id=None, prev=None, window=None):
     """A graphic from a passage you chose: the best category for it ("auto") or the one you asked for.
-    Returns (item, options); raises ValueError with what the passage lacks."""
+    Returns (item, options). v0.5.0 never refuses: when the passage has nothing for the design (or for any design),
+    the graphic is still made from what the passage has, its words typed by you (`forced`; the item's `note` says so)."""
     coll = registry().get(collection)
     if not coll:
         raise ValueError("Unknown collection.")
+    if category != "auto" and category not in coll.categories:
+        raise ValueError("Unknown cinematic graphic.")
     opts, win = options(project, start, end, collection, window)
-    if not win:
-        raise ValueError("There is no narration in this passage.")
+    pub = [{k: v for k, v in o.items() if k != "beat"} for o in opts]
     pick = opts[0] if (category == "auto" and opts) else next((o for o in opts if o["category"] == category), None)
-    if not pick:
-        if category == "auto":
-            raise ValueError("Nothing in this passage calls for a cinematic graphic: " + _needs(coll))
-        cat = coll.categories.get(category)
-        raise ValueError(f"This passage has no {cat.label.lower() if cat else category}: {cat.about if cat else ''}".strip())
-    it = make_item(project, pick["beat"], item_id=item_id, source="manual", status="draft", prev=prev)
-    if not it:
-        raise ValueError("The passage's words could not be timed.")
-    return it, [{k: v for k, v in o.items() if k != "beat"} for o in opts]
+    if pick:
+        it = make_item(project, pick["beat"], item_id=item_id, source="manual", status="draft", prev=prev)
+        if it:
+            return it, pub
+    key = category if category != "auto" else (FALLBACK.get(collection) if FALLBACK.get(collection) in coll.categories
+                                               else next(iter(coll.categories)))
+    return forced(project, start, end, coll, key, win, item_id=item_id, prev=prev), pub
+
+
+def forced(project, start, end, coll, key, win, item_id=None, prev=None):
+    """v0.5.0 A design the passage has nothing (strong enough) for: what its detector can still read in the whole passage,
+    drawn from the narration as usual; else the design with your words, the passage's sentences in its main field."""
+    cat = coll.categories[key]
+    sents = []
+    if win:
+        st, times, _ = story_for(project)
+        a, b = win
+        try:
+            r = cat.detect(st, a, b)
+        except Exception:  # noqa: BLE001 — a detector that cannot read this passage: the words are typed instead
+            r = None
+        if r:
+            score, payload, reasons = r
+            it = make_item(project, core.Beat(coll.key, key, a, b, round(float(score), 3), payload, reasons),
+                           item_id=item_id, source="manual", status="draft", prev=prev)
+            if it:
+                return it
+        sents = [(st.sentences[i].text, float(times[i][0])) for i in range(a, b) if times[i][0] is not None]
+    payload, at = CT.prefill(coll.key, key, sents)
+    s0 = max(0.0, (sents[0][1] - LEAD) if sents else float(start))
+    span = (max(t for _, t in sents) - s0 + 2.0) if sents else 0.0
+    note = (f"This passage has nothing the {cat.label.lower()} reads on its own: its sentences are in the graphic for you "
+            f"to edit. Type the words you want; empty fields are not drawn.") if sents else \
+        f"A {cat.label.lower()} with your own words: type them in."
+    return typed_item(coll.key, key, s0, payload, at, item_id=item_id, dur=max(SCRATCH_DUR, span, float(end) - s0 if end else 0.0),
+                      window=win or (0, 0), note=note, prev=prev)
+
+
+def scratch(collection, category, at, item_id=None):
+    """v0.5.0 A new graphic from scratch at the playhead: the design with nothing typed yet (no passage)."""
+    coll = registry().get(collection)
+    if not coll or category not in coll.categories:
+        raise ValueError("Unknown cinematic graphic.")
+    return typed_item(collection, category, float(at or 0.0), CT.blank(collection, category), {}, item_id=item_id,
+                      dur=SCRATCH_DUR, note=f"A {coll.categories[category].label.lower()} with your own words: type them in.")
+
+
+def typed_item(collection, category, start, payload, at, item_id=None, dur=None, window=(0, 0), note="", prev=None):
+    """A cinematic graphic drawn from words you type (cinetyped), starting at `start` (on a frame)."""
+    cat = registry()[collection].categories[category]
+    s = math.floor(max(0.0, float(start)) * FPS + 1e-6) / FPS
+    it = {"id": item_id or "cg" + hashlib.sha1(f"typed|{collection}|{category}|{s}|{os.urandom(6).hex()}".encode()).hexdigest()[:10],
+          "template": "cinematic", "status": "draft", "start": round(s, 3), "end": 0.0, "hide_captions": True, "source": "manual",
+          "reason": note[:240], "collection": collection, "category": category, "score": 0.0, "window": [int(window[0]), int(window[1])],
+          "text": "", "payload": payload, "words": [], "dur": float(dur or SCRATCH_DUR), "pauses": [],
+          "photos": dict((prev or {}).get("photos") or {}), "label": cat.label, "typed": {"at": at}}
+    out = normalise_item(it)
+    if not out:
+        raise ValueError("The graphic could not be made.")
+    return out
+
+
+def retype(item, collection=None, category=None, payload=None, at=None):
+    """v0.5.0 The same graphic with your words (`payload`, `at`), or another layout of them (`collection`/`category`, one of
+    cinetyped.alternatives). A graphic made from the narration keeps its lines' times on the narration."""
+    it = json.loads(json.dumps(item))
+    coll, key = it["collection"], it["category"]
+    pay = payload if isinstance(payload, dict) else it["payload"]
+    typed = dict(it.get("typed") or {"from": "narration"})
+    if isinstance(at, dict):
+        typed["at"] = {**(typed.get("at") or {}), **at}
+    if collection or category:
+        to = (collection or coll, category or key)
+        if to != (coll, key):
+            if not it.get("typed"):  # first the lines' times on the narration, then the words carried over
+                it = normalise_item(dict(it, typed=typed, payload=pay)) or it
+                typed, pay = dict(it["typed"]), it["payload"]
+            conv, new_at = CT.convert(coll, key, pay, *to, at=typed.get("at"))
+            if conv is None:
+                raise ValueError("That design does not show these words.")
+            cat = registry()[to[0]].categories[to[1]]
+            it.update(collection=to[0], category=to[1], label=cat.label, payload=conv)
+            it.pop("line_at", None)
+            typed = {"at": new_at}
+            pay = conv
+    out = normalise_item(dict(it, payload=pay, typed=typed))
+    if not out:
+        raise ValueError("The graphic could not be made.")
+    return out
 
 
 def _needs(coll):
@@ -507,10 +600,40 @@ def _num(v, lo, hi, d):
     return d if not math.isfinite(x) else max(lo, min(hi, x))
 
 
+def _typed_words(it, typed):
+    """v0.5.0 A graphic with your own words (cinetyped): what you typed cleaned, each line's time, and the word clock
+    the graphic is drawn from made of your words. `typed.from == "narration"`: you have just started typing into a graphic
+    made from the narration, so its lines keep the times the narration gave them."""
+    coll, key = it["collection"], it["category"]
+    payload = CT.clean(coll, key, it.get("payload") if isinstance(it.get("payload"), dict) else {})
+    start = round(_num(it.get("start"), 0.0, 86400.0, 0.0), 3)
+    at = typed.get("at") if isinstance(typed.get("at"), dict) else {}
+    if typed.get("from") == "narration" and isinstance(it.get("text"), str) and isinstance(it.get("words"), list) and it["words"]:
+        try:
+            tl = Timeline(it["text"], [Word(str(w[0]), float(w[1]), float(w[2]), int(w[3]), int(w[4])) for w in it["words"]],
+                          float(it.get("dur") or 1.0), [])
+            at = {**CT.narration_at(coll, key, it.get("payload") or {}, tl, start), **at}
+        except (TypeError, ValueError, IndexError, KeyError):
+            pass
+    at = CT.clean_at(coll, key, payload, at, start)
+    _, text, words, pauses, need = CT.compile(coll, key, payload, at, start)
+    dur = max(_num(it.get("dur"), 0.5, 600.0, need), need, 0.5)
+    out = dict(it, payload=payload, text=text, words=words, pauses=pauses, dur=round(dur, 3), typed={"at": at}, start=start)
+    out.pop("line_at", None)
+    return out
+
+
+def is_typed(item):
+    return isinstance(item.get("typed"), dict)
+
+
 def normalise_item(it, n=0, image_assets=None):
     if not isinstance(it, dict) or it.get("template") != "cinematic":
         return None
     cat = _category(it)
+    typed = bool(cat and isinstance(it.get("typed"), dict) and CT.spec(it.get("collection"), it.get("category")))
+    if typed:
+        it = _typed_words(it, it["typed"])
     words = it.get("words")
     text = it.get("text")
     if not cat or not isinstance(text, str) or not isinstance(words, list) or not words or not isinstance(it.get("payload"), dict):
@@ -556,11 +679,15 @@ def normalise_item(it, n=0, image_assets=None):
     }
     # v0.4.97 each line on its own time: the lines the design reveals (derived: what the editor lists) and the ones you
     # moved (`line_at`, timeline seconds to the millisecond; kept only when moved, so an untouched graphic is unchanged)
-    lns = CL.lines(out)
-    out["lines"] = CL.public(lns)
-    la = CL.clean_line_at(it.get("line_at"), lns, start)
-    if la:
-        out["line_at"] = la
+    if typed:  # v0.5.0 your own words: every line has its time in `typed.at` (cinetyped)
+        out["typed"] = it["typed"]
+        out["lines"] = []
+    else:
+        lns = CL.lines(out)
+        out["lines"] = CL.public(lns)
+        la = CL.clean_line_at(it.get("line_at"), lns, start)
+        if la:
+            out["line_at"] = la
     try:  # where the next graphic covers it (motion.normalise sets it from the list; kept for the preview)
         cut = int(it.get("cut") or 0)
     except (TypeError, ValueError):
@@ -629,7 +756,10 @@ def retime(item, start=None, end=None):
     it.pop("cut_fade", None)
     s0 = float(it["start"])
     old_end = s0 + max(1, int(round((float(it["dur"]) + 0.6) * FPS))) / FPS  # v0.4.97 its own end (a moved line may hold it longer)
-    if start is not None:
+    if start is not None and it.get("typed"):  # v0.5.0 your own words: it may come up anywhere (its lines keep their times)
+        s = math.floor(_num(start, 0.0, 86400.0, s0) * FPS + 1e-6) / FPS
+        it["start"] = round(s, 3)
+    elif start is not None:
         first, last = s0 + it["words"][0][1], s0 + it["words"][-1][1]
         s = _num(start, max(0.0, first - EARLY), max(0.0, last), s0)
         s = math.floor(s * FPS + 1e-6) / FPS
@@ -643,6 +773,11 @@ def retime(item, start=None, end=None):
     target = old_end if end is None else _num(end, s + 0.5 + 0.6, s + 600.0, old_end)
     if end is not None or start is not None:
         it["dur"] = round(max(0.5, min(600.0, target - s - 0.6)), 3)
+    if end is not None and isinstance(it.get("typed"), dict) and isinstance(it["typed"].get("at"), dict):
+        # v0.5.0 your own words: a line timed after the new end comes in early enough to be read before it goes
+        need = round(s + float(it["dur"]) - LAST_HOLD, 3)
+        it["typed"]["at"] = {k: (round(max(s, need), 3) if isinstance(v, (int, float)) and v > need else v)
+                             for k, v in it["typed"]["at"].items()}
     if end is not None and it.get("line_at"):
         # v0.4.97 "Goes at" set: a line you moved later is brought back so it is still read before the graphic goes
         # (never earlier than its narration time; a line already on screen by then is left where it is)
@@ -763,9 +898,13 @@ def normalise_look(v, project=False, image_assets=None):
         out["mirror"] = v["mirror"]
     pl = v.get("place")
     if isinstance(pl, dict):
-        q = {"scale": round(_num(pl.get("scale"), L.PLACE[0], L.PLACE[1], 1.0), 3),
+        free = pl.get("free") is True  # v0.5.0 placed by you: any design, a wider size range (cinegfx look.FREE_PLACE)
+        lo, hi = L.FREE_PLACE if free else L.PLACE
+        q = {"scale": round(_num(pl.get("scale"), lo, hi, 1.0), 3),
              "x": round(_num(pl.get("x"), -1.0, 1.0, 0.0), 3), "y": round(_num(pl.get("y"), -1.0, 1.0, 0.0), 3)}
         if q != {"scale": 1.0, "x": 0.0, "y": 0.0} or not project:
+            if free:
+                q["free"] = True
             out["place"] = q
     return out
 
@@ -968,9 +1107,15 @@ def build(item, files=None):
     cat = _category(item)
     if not cat:
         raise ValueError("Unknown cinematic graphic.")
-    beat = core.Beat(item["collection"], item["category"], *item["window"], item.get("score", 0.0), item["payload"], [])
+    payload = item["payload"]
+    graphic = cat.graphic
+    if item.get("typed"):  # v0.5.0 your own words, drawn as typed (cinetyped: the design's numbers worked out from them)
+        payload = CT.compile(item["collection"], item["category"], payload, item["typed"].get("at"), float(item["start"]))[0]
+        if not CT.ready(item["collection"], item["category"], payload):
+            graphic = Untyped  # what the design needs is not typed yet: its background only
+    beat = core.Beat(item["collection"], item["category"], *item["window"], item.get("score", 0.0), payload, [])
     style = item.get("style") or {}
-    g = cat.graphic(beat, L.theme_for(cat, style.get("colors"), style.get("type")), timeline(item), _assets(item, files))
+    g = graphic(beat, L.theme_for(cat, style.get("colors"), style.get("type")), timeline(item), _assets(item, files))
     g.place = L.placement((style.get("type") or {}).get("place"), D.W, D.H) if (style.get("type") or {}).get("place") else None  # v0.4.64
     used = backdrop_used(item, files)
     dim = float(style.get("dim") or L.DIM[2])
@@ -984,6 +1129,15 @@ def build(item, files=None):
         while len(_GRAPHICS) > 8:
             _GRAPHICS.popitem(last=False)
     return g
+
+
+class Untyped(core.Graphic):
+    """v0.5.0 A graphic whose words are not typed yet (the design needs them to be drawn): its background only."""
+    def build(self):
+        pass
+
+    def draw(self, canvas, t):
+        pass
 
 
 def _picture(path, dim):

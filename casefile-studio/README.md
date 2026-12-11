@@ -13,6 +13,25 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.5.0 — edit cinematic graphics like motion graphics, in every set
+
+Cinematic graphics (true crime, documentary, football, combat, entertainment: all 65 designs) now work like the
+motion graphics:
+
+- **Your own words.** Select a graphic: the **Words** section has a box for each field and each line, filled from the
+  narration. Type in any box and the graphic draws exactly what you typed. An empty box is not drawn. Add or remove
+  lines, and give each line its own time (**At** · **set to playhead**).
+- **Any type on any passage.** Pick sentences and any type: it is always made. If the passage has nothing that type
+  reads, its sentences go into the graphic for you to edit. "Automatic" on such a passage gives a simple design
+  (steps, a document, a post, stats or a tale of the tape).
+- **New cinematic graphic at the playhead.** Start one from scratch, with empty boxes for your words.
+- **Place it freely.** Any design, even a full-screen one, can go anywhere on screen, from 30% to full size.
+- **Another layout** where a design has one (steps ↔ list, quote ↔ transcript, stats ↔ trophies, journey ↔ legacy,
+  revenue ↔ funding), keeping your words.
+
+A graphic you don't type into looks and times exactly as before. **Suggest cinematic graphics** still takes its words
+only from the narration.
+
 ## New in v0.4.99 — one producer sign-off for everything that blocks the final export
 
 **Producer sign-off — skip the itemized review** (Review & export → Advanced) now also accepts every other check

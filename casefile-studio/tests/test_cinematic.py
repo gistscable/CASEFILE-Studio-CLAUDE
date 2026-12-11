@@ -155,8 +155,9 @@ def test_api_catalog_suggest_draft_and_edit(isolated):
     assert o["options"][0]["category"] == "legal" and len(o["sentences"]) == 2
     d = client.post(f"/api/projects/{pid}/motion/draft", json={"template": "cinematic", "category": "auto", "start": leg["start"], "end": leg["end"]})
     assert d.status_code == 200 and d.json()["item"]["category"] == "legal" and d.json()["item"]["status"] == "draft"
-    bad = client.post(f"/api/projects/{pid}/motion/draft", json={"template": "cinematic", "category": "timeline", "start": leg["start"], "end": leg["end"]})
-    assert bad.status_code == 422 and "timeline" in bad.json()["detail"].lower()
+    # v0.5.0 a category the passage has nothing for is still made (never refused): its sentences in it, to edit
+    forced = client.post(f"/api/projects/{pid}/motion/draft", json={"template": "cinematic", "category": "timeline", "start": leg["start"], "end": leg["end"]})
+    assert forced.status_code == 200 and forced.json()["item"]["category"] == "timeline"
     # remaking a graphic as another category keeps its sentences (the window), whatever the times
     tl = next(x for x in cine if x["category"] == "timeline")
     rem = client.post(f"/api/projects/{pid}/motion/draft", json={"template": "cinematic", "category": "timeline", "start": tl["start"], "end": tl["end"],
