@@ -8129,3 +8129,26 @@ body.resizing-row * {
   border-color: var(--gold);
   color: var(--gold);
 }
+
+/* v0.5.0 the words of a cinematic graphic (a box for each field and list item) */
+.mg-typed-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.mg-typed-row .mg-typed-field {
+  flex: 1 1 120px;
+  min-width: 0;
+  margin: 3px 0;
+  font-size: 11px;
+}
+.mg-typed-row .cs-check.mg-typed-field {
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+.mg-typed-list {
+  margin: 8px 0;
+}
+.mg-typed-list > .btn {
+  margin-top: 2px;
+}

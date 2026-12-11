@@ -566,7 +566,7 @@ def detect_location(story, a, b):
 class LocationGraphic(Graphic):
     def build(self):
         p = self.p
-        self.t_e = max(0.3, self.at(p["event"].split()[-1], default=0.5) - 0.1)
+        self.t_e = max(0.3, self.at((p["event"].split() or [""])[-1], default=0.5) - 0.1)  # v0.5.0 an event not typed (yet)
         self.t_p = max(self.t_e + 0.2, self.at(p["place"], default=self.t_e + 0.6) - 0.05)
         self.hit = self.tl.phrase(p["place"])
         self.t_r = max(self.t_p + 0.5, self.at(p["region"].split(",")[0], default=self.t_p + 0.9) - 0.05) if p.get("region") else None
