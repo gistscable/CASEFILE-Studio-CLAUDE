@@ -49,6 +49,7 @@ from cinegfx import story as S
 from cinegfx import text as T
 from cinegfx.timing import Timeline, Word
 
+TYPED_ENGINE = 1    # v0.5.1 bump when only graphics of your own words draw differently (theirs are made again, no others)
 ENGINE = 5          # bump when the drawing or the item format changes: cached frames are made again
 FPS = motion.FPS    # the app's motion layer rate (frames are sampled from the graphic at this rate)
 LEAD = 0.45         # the graphic comes up this long before the first narrated word of its passage
@@ -1087,7 +1088,10 @@ def item_hash(item, W, H, files=None):
         keep["fx"] = {k: v for k, v in keep["fx"].items() if k in VISUAL_FX}
         if not keep["fx"]:
             keep.pop("fx")
-    return hashlib.sha1(json.dumps([ENGINE, motion.ENGINE, keep, W, H, _photo_sig(files)], sort_keys=True).encode()).hexdigest()[:20]
+    sig = [ENGINE, motion.ENGINE, keep, W, H, _photo_sig(files)]
+    if keep.get("typed"):
+        sig.append(TYPED_ENGINE)  # v0.5.1 a graphic of your own words is drawn again when their drawing changes
+    return hashlib.sha1(json.dumps(sig, sort_keys=True).encode()).hexdigest()[:20]
 
 
 # ====================================================================== drawing
@@ -1114,8 +1118,12 @@ def build(item, files=None):
         if not CT.ready(item["collection"], item["category"], payload):
             graphic = Untyped  # what the design needs is not typed yet: its background only
     beat = core.Beat(item["collection"], item["category"], *item["window"], item.get("score", 0.0), payload, [])
+    beat.typed = bool(item.get("typed"))  # v0.5.1 known while the design builds (g.typed below is set after)
     style = item.get("style") or {}
     g = graphic(beat, L.theme_for(cat, style.get("colors"), style.get("type")), timeline(item), _assets(item, files))
+    g.typed = bool(item.get("typed"))  # v0.5.1 a design may lay out your own words differently (never the narration's)
+    if item.get("typed"):
+        g.draw = D.guard(g.draw)  # v0.5.1 your own words stay inside their boxes and the frame, whatever their length
     g.place = L.placement((style.get("type") or {}).get("place"), D.W, D.H) if (style.get("type") or {}).get("place") else None  # v0.4.64
     used = backdrop_used(item, files)
     dim = float(style.get("dim") or L.DIM[2])

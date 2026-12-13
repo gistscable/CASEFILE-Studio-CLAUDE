@@ -79,7 +79,7 @@ def _whose(story, text, a, b):
 
 def _money_text(st, f=1.0):
     """How an amount is shown: the narration's digits (counted up to them), with M / B for millions / billions."""
-    if f >= 1:
+    if f >= 1 or st.get("num") is None:  # v0.5.1 a price typed without a number (or none yet) is shown as typed
         return f"{st['prefix']}{st['digits']}{st['suffix']}"
     return f"{st['prefix']}{K.fmt_value(st['num'] * f, st['decimals'])}{st['suffix']}"
 
@@ -309,10 +309,17 @@ class FundingGraphic(Graphic):
             D.blit(c, D.rounded(int(w), int(h) + 8, 8, col), x, base - h, e * e_out)
             D.rect(c, x, base - 1, x + w, base + 3, th.c("bg"), e * e_out)
             D.text(c, _money_text(r, f), th.display, int(min(76, w * 0.36)), th.ink, x + w / 2, base - h - 96, e * e_out, anchor="c")
-            rs = K.fit(r["round"].upper(), th.heading, w, 40, 20)
-            D.text(c, r["round"].upper(), th.heading, rs, th.ink, x + w / 2, base + 22, e * e_out, anchor="c")
+            rs, rl = K.fit_block(r["round"].upper(), th.heading, int(w), 40, 20, 1, 2, floor=14)  # v0.5.1 two lines when longer
+            for j, ln in enumerate(rl):
+                D.text(c, ln, th.heading, rs, th.ink, x + w / 2, base + 22 + j * int(rs * 1.2), e * e_out, anchor="c")
             if r.get("year"):
-                D.text(c, r["year"], th.label, 26, th.muted, x + w / 2, base + 80, e * e_out, anchor="c", tracking=0.14)
+                yy = base + 80 + (len(rl) - 1) * int(rs * 1.2)
+                if D.measure(r["year"], th.label, 26, 0.14)[0] <= w + gap - 12:
+                    D.text(c, r["year"], th.label, 26, th.muted, x + w / 2, yy, e * e_out, anchor="c", tracking=0.14)
+                else:  # v0.5.1 longer words (your own): wrapped under its own bar, never into the next one
+                    ys = K.fit(r["year"], th.label, w, 20, 12, 0.14, lines=2)
+                    for j, ln in enumerate(D.wrap(r["year"], th.label, ys, int(w), 0.14)[:3]):
+                        D.text(c, ln, th.label, ys, th.muted, x + w / 2, yy + j * D.lead(th.label, ys * 1.35), e * e_out, anchor="c", tracking=0.14)
 
 
 # ============================================================ 4. DEAL (deal)
@@ -378,7 +385,15 @@ class DealGraphic(Graphic):
         ea = A.ease(t, self.t0 + 0.4, 0.4, A.out_cubic)
         if ea > 0:
             D.rect(c, 960 + 100 - 200 * ea, 402, 960 + 100, 408, th.c("accent"), e_out)
-            D.text(c, p["verb"], th.label, 22, th.accent, 960, 360, ea * e_out, anchor="c", tracking=0.2)
+            verb = p["verb"] or ""
+            if D.measure(verb, th.label, 22, 0.2)[0] <= 220:
+                D.text(c, verb, th.label, 22, th.accent, 960, 360, ea * e_out, anchor="c", tracking=0.2)
+            else:  # v0.5.1 longer words stay in the gap between the two boxes, above the arrow
+                vs = K.fit(verb, th.label, 220, 22, 13, 0.2, lines=3)
+                vl = D.wrap(verb, th.label, vs, 220, 0.2)[:3]
+                lh = D.lead(th.label, round(vs * 1.3))
+                for j, ln in enumerate(vl):
+                    D.text(c, ln, th.label, vs, th.accent, 960, 380 - vs - (len(vl) - 1 - j) * lh, ea * e_out, anchor="c", tracking=0.2)
             hx = 960 + 100 - 200 * ea
             _poly(c, [(hx - 26, 405), (hx + 2, 389), (hx + 2, 421)], th.accent, ea * e_out)
         ep = A.ease(t, self.t_p, A.FAST)

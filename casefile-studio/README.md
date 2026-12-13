@@ -13,6 +13,15 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.5.1 — your words stay inside their boxes
+
+Words you type into a cinematic graphic (or that a passage puts there) no longer fall out of their containers. In every
+design of every set, longer words wrap onto more lines and get smaller inside their own box, card, row or column. They
+never run past the edge of the frame or over the next item. A graphic filled from a whole passage gets a short label
+where the design has a label, and the full sentence where it has a card or a row. A list can't grow past the number of
+items its design has room for (for example, two fighters on a punch graphic and three rows on a record graphic).
+Graphics you haven't typed into look exactly as before.
+
 ## New in v0.5.0 — edit cinematic graphics like motion graphics, in every set
 
 Cinematic graphics (true crime, documentary, football, combat, entertainment: all 65 designs) now work like the

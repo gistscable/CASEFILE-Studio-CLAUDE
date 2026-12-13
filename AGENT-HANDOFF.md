@@ -1877,3 +1877,16 @@ The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soun
 - **Tests:** `tests/test_v050.py` (205: scratch/typed/odd/one-line renders for all 65; untouched unchanged plus typing keeps it drawable; any type on an unrelated passage; exact words and times; lists; cleaning; alternatives; free place; retime; API) and `tests/js/motionTyped.test.mjs`. Updated `test_cinematic.py` and `test_v090.py` (the refusals are gone).
 - **Version:** 0.5.0.
 
+## v0.5.1 — Typed words stay inside their containers (all 65 designs)
+- **Ask:** "why are the words falling out of their containers" (project 1a5bbba59d244274: true-crime listing, scene 7, and digital, scene 17). Text must stay inside its boxes for any typed or forced text, in every design.
+- **Cause:** `cinetyped.prefill` put whole narration sentences into label-sized fields, and most designs fitted text to one line with a minimum size, then drew it past its box.
+- **Prefill:** `PRIME_LIMIT`/`NAMED`/`_cut`/`_prime_text` cut or name sentences for label fields only; card and row designs keep whole sentences.
+- **Guard (typed items only):** `draw._GUARD` (wrapped round `cinematic.build` frames when `g.typed`) shrinks, then ends with "…", any single line wider than the box it starts in (a box at least 1.35× the text size). `TYPED_ENGINE` is in `item_hash`. This is the last resort; the designs wrap first.
+- **`_kit`:** `fit_lines`, `typed_lines`, and `fit_block(text, key, maxw, start, minimum, lines, cap, floor)` → (size, lines). The last is identical to fit + wrap whenever the approved fit kept every word, and otherwise smaller, down to `floor`, before any "…".
+- **Designs:** wrapping or scaling in listing, digital, findings, messages (scroll), turning (`_question_layout`, typed only; span label wipe), contradiction (sizes down to 20), evidence, statement, transcript, dossier, money, route, matchcard (row scale, VS guard), tape, scorecard (judge, "for"), funding (round, year), deal (verb in the gap), study (stacked row when it overruns), bracket (team, stage, chip, outcome), score (digits fitted to 145 px), transfer (from, year, note chip, subject), road subject, lineup (occasion, formation), chart (verb labels), faith/psychology/entertainment fields. Every branch keeps the old drawing when the text fits, so untouched graphics are byte-identical. This was checked by md5 of settled frames for all 65 examples, both untouched and retyped from narration.
+- **Anchor markers:** typed `*_phrase` fields become `⟦N⟧` word-clock markers in `compile`, so a design must never draw a `*_phrase` value. Football bracket drew `outcome_phrase`: `_derive` now moves typed outcome words to `outcome_words` and derives won/lost.
+- **List caps:** `cinetyped.FITS` lowers `max` where a design has room for fewer items (punches fighters 2, counter rows 3, impact/figures/stats 6, digital 8, findings 6). The editor reads `max` from the schema.
+- **None numbers:** guards in `_money_text`, entertainment_more and combat_more for `num=None`.
+- **Tests:** `tests/test_v051.py` (76: every design with sentence-long words stays in the frame with no markers; nine designs that spilled draw every word with no "…", no spill and no outside; list caps; bracket outcome). 16 of them fail on v0.5.0.
+- **Version:** 0.5.1.
+

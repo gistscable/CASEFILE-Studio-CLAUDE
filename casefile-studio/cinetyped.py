@@ -364,6 +364,16 @@ BASE = {
 }
 
 
+# v0.5.1 how many items a design has room for (its detector never makes more): a list cannot grow past it
+FITS = {("combat", "punches", "fighters"): 2, ("combat", "counter", "rows"): 3, ("entertainment", "impact", "stats"): 6,
+        ("documentary", "figures", "stats"): 6, ("football", "stats", "stats"): 6, ("truecrime", "digital", "items"): 8,
+        ("truecrime", "findings", "items"): 6}
+for (_c, _k, _l), _n in FITS.items():
+    for _ln in SCHEMA[_c][_k]:
+        if _ln["id"] == _l:
+            _ln["max"] = min(_ln["max"], _n)
+
+
 def spec(collection, category):
     return (SCHEMA.get(collection) or {}).get(category)
 
@@ -686,6 +696,11 @@ def _num(v):
 def _derive(collection, category, p):
     """The numbers and keys a design works out from its words (as its detector would from the narration)."""
     key = (collection, category)
+    if key == ("football", "bracket") and p.get("outcome") not in (None, "", "won", "lost"):
+        # v0.5.1 the words you type under the trophy are drawn as typed (outcome_phrase is only their time on the
+        # narration); won or lost is read from them, as the detector reads the narration's
+        p["outcome_words"] = p["outcome"]
+        p["outcome"] = "lost" if re.search(r"\b(?:lost|lose|losing|runners?-up|beaten|defeat(?:ed)?)\b", p["outcome"], re.I) else "won"
     if key == ("combat", "record"):
         vals = {r["label"]: r["value"] for r in p.get("rows") or []}
         p["w"], p["l"], p["d"] = (int(vals.get(k) or 0) for k in ("WINS", "LOSSES", "DRAWS"))
@@ -982,6 +997,60 @@ def all_public():
 
 # ====================================================================== from a passage the design has nothing for
 
+# v0.5.1 how long a sentence of the passage may be in a design's main field when it is made from a passage it has
+# nothing for: a label on a map, a name in a tree or a card's caption takes a short headline cut from the sentence
+# (the narration's own words, K.headline); 0 or absent: the whole sentence (a row, a message, a quote).
+PRIME_LIMIT = {
+    "combat": {"tape": 40, "journey": 48, "legacy": 48, "scorecard": 24, "weighin": 24, "punches": 24, "reign": 16,
+               "matchcard": 24, "feud": 48, "counter": 40},
+    "entertainment": {"career": 48, "impact": 40, "releases": 28, "chart": 28, "boxoffice": 40},
+    "truecrime": {"timeline": 60, "legal": 48, "dossier": 48, "money": 40, "relations": 24, "location": 40},
+    "documentary": {"timeline": 60, "figures": 40, "arc": 48, "route": 24, "family": 24, "funding": 24, "ring": 60,
+                    "brain": 60, "sacred": 40, "ages": 30},
+    "football": {"stats": 40, "bracket": 24, "tactics": 40, "risefall": 48, "compare": 40, "transfer": 24,
+                 "trophies": 40, "road": 24},
+}
+
+
+NAMED = {("documentary", "route"), ("truecrime", "relations"), ("combat", "matchcard"), ("documentary", "family"),
+         ("truecrime", "location"), ("football", "bracket"), ("football", "transfer"), ("football", "road"),
+         ("combat", "weighin"), ("combat", "punches"), ("combat", "scorecard"), ("documentary", "sacred")}
+_LEAD = re.compile(r"^(?:in|at|on|after|before|during|by|from|within|over|when|while|as|since|until|later|then|but|and|so)\b[^,]{0,70},\s*", re.I)
+_SMALL = re.compile(r"[\s,;:—–-]+(?:the|a|an|of|for|to|in|on|at|with|and|or|but|by|his|her|their|its|from|as|into|after|"
+                    r"over|that|which|who|was|were|is|had|has|have|be|been|would|could|she|he|they)$", re.I)
+
+
+def _cut(s, limit):
+    """A sentence cut to `limit` characters: its leading time or place phrase dropped, cut at a word, never on a small word."""
+    s = re.sub(r"\s+", " ", s).strip().rstrip(".!?")
+    rest = _LEAD.sub("", s, count=1)
+    if len(rest.split()) >= 3:
+        s = rest[:1].upper() + rest[1:]
+    if len(s) > limit:
+        s = s[:limit + 1].rsplit(" ", 1)[0] if " " in s[:limit + 1] else s[:limit]
+        while True:
+            t = _SMALL.sub("", s).rstrip(" ,;:—–-")
+            if t == s or not t:
+                break
+            s = t
+    return s
+
+
+def _prime_text(collection, category, s, kind="text"):
+    """A sentence of the passage as the design's main field holds it (see PRIME_LIMIT): a name it says for a design
+    of names (a stop, a person), else the sentence cut short."""
+    limit = PRIME_LIMIT.get(collection, {}).get(category, 0)
+    if not limit or kind == "long" or len(s) <= limit:
+        return _text(s)
+    if (collection, category) in NAMED:
+        for m in re.finditer(r"\b[A-Z][\w’'.-]+(?:\s+(?:of\s+|de\s+|van\s+)?[A-Z][\w’'.-]+)*", s):
+            if m.start() == 0 and " " not in m.group(0):
+                continue  # the capital that starts the sentence
+            if len(m.group(0)) <= limit and m.group(0).lower() not in ("i", "the"):
+                return _text(m.group(0).rstrip(".’'"))
+    return _text(_cut(s, limit))
+
+
 def prefill(collection, category, sentences):
     """A blank design with the passage's sentences in its main field ([(text, timeline seconds)]): each sentence an item
     of its main list at the time it is said, or the passage in its main field. Returns (payload, at)."""
@@ -996,10 +1065,10 @@ def prefill(collection, category, sentences):
         items = []
         for i, (s, t) in enumerate(sentences[:min(lst["max"], 6)]):
             if lst["t"] == "ls":
-                items.append(_text(s))
+                items.append(_prime_text(collection, category, s))
             else:
                 el = _blank_el(lst)
-                _set(el, f["k"], _text(s))
+                _set(el, f["k"], _prime_text(collection, category, s, f["kind"]))
                 items.append(el)
             at[f"{lst['id']}.{i}"] = round(float(t), 3)
         p[lst["id"]] = items
@@ -1007,7 +1076,10 @@ def prefill(collection, category, sentences):
     sc = next((ln for ln in sp if ln["t"] in ("s", "g") and any(f["prime"] for f in ln["fields"])), None)
     if sc:
         f = next(f for f in sc["fields"] if f["prime"])
-        _set(p, f["k"], _text(" ".join(s for s, _ in sentences), MAX_LONG if f["kind"] == "long" else MAX_TEXT))
+        whole = " ".join(s for s, _ in sentences)
+        if PRIME_LIMIT.get(collection, {}).get(category) and f["kind"] != "long":
+            whole = _prime_text(collection, category, sentences[0][0])  # a place, a name: from the first sentence
+        _set(p, f["k"], _text(whole, MAX_LONG if f["kind"] == "long" else MAX_TEXT))
         at[sc["id"]] = round(float(sentences[0][1]), 3)
     return clean(collection, category, p), at
 

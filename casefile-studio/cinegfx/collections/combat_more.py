@@ -211,14 +211,25 @@ class ScorecardGraphic(Graphic):
                 D.text(c, "JUDGE", th.label, 22, th.muted, x + 30, y + 40, e * e_out, tracking=0.18)
                 jn = card["judge"].upper()
                 js = K.fit(jn, th.heading, w - 60, 38, 20)
-                D.text(c, jn, th.heading, js, th.ink, x + 30, y + 76, e * e_out)
+                if D.measure(jn, th.heading, js)[0] <= w - 60:
+                    D.text(c, jn, th.heading, js, th.ink, x + 30, y + 76, e * e_out)
+                else:  # v0.5.1 a longer name (your own words): two lines above the score
+                    js = K.fit(jn, th.heading, w - 60, 22, 13, lines=2)
+                    for j, ln in enumerate(D.wrap(jn, th.heading, js, int(w - 60))[:2]):
+                        D.text(c, ln, th.heading, js, th.ink, x + 30, y + 74 + j * D.lead(th.heading, js * 1.2), e * e_out)
             sc = f"{card['a']}–{card['b']}"
             ss = K.fit(sc, th.display, w - 60, 130, 60)
             D.text(c, sc, th.display, ss, th.ink, x + w / 2, y + 150 + (130 - ss) * 0.5, e * e_out, anchor="c")
             if card["for"]:
                 fw = ("FOR " + card["for"]).upper()
                 fs = K.fit(fw, th.label, w - 60, 26, 16, tracking=0.12)
-                D.text(c, fw, th.label, fs, th.accent, x + w / 2, y + h - 66, e * e_out, anchor="c", tracking=0.12)
+                if D.measure(fw, th.label, fs, 0.12)[0] <= w - 60:
+                    D.text(c, fw, th.label, fs, th.accent, x + w / 2, y + h - 66, e * e_out, anchor="c", tracking=0.12)
+                else:  # v0.5.1 longer words: two lines at the foot of the card
+                    fs = K.fit(fw, th.label, w - 60, 18, 11, tracking=0.12, lines=2)
+                    fl = D.wrap(fw, th.label, fs, int(w - 60), 0.12)[:2]
+                    for j, ln in enumerate(fl):
+                        D.text(c, ln, th.label, fs, th.accent, x + w / 2, y + h - 78 + j * D.lead(th.label, fs * 1.35), e * e_out, anchor="c", tracking=0.12)
         if self.t_dec:
             e = A.prog(t, self.t_dec, 0.4)
             if e > 0:
@@ -406,7 +417,7 @@ class WeighinGraphic(Graphic):
             D.rect(c, cx - 160, gy1, cx + 160, gy0, th.bg2, e * e_out)
             D.rect(c, cx - 160, gy0 - (gy0 - gy1) * min(1.02, max(0, frac)), cx + 160, gy0, colr, 0.85 * e * e_out)
             if pc > 0:
-                num = K.fmt_value(f["num"] * A.out_cubic(pc)) if pc < 1 else f["value"]
+                num = K.fmt_value(f["num"] * A.out_cubic(pc)) if pc < 1 and f["num"] is not None else f["value"]
                 txt = f"{num} {f['unit']}"
                 vs = K.fit(f"{f['value']} {f['unit']}", th.display, 300, 72, 36)
                 D.text(c, txt, th.display, vs, th.ink, cx, gy0 + 20, min(1, pc * 3) * e_out, anchor="c")
@@ -652,7 +663,7 @@ class ReignGraphic(Graphic):
             pc = A.prog(t, r["t"], 0.9)
             bw = (1260 - 440) * r["num"] / self.big * A.out_cubic(pc)
             D.rect(c, 440, y, 440 + max(4, bw), y + rh * 0.55, th.accent if r["num"] == self.big else th.accent2, e * e_out)
-            val = (K.fmt_value(r["num"] * A.out_cubic(pc)) if pc < 1 else r["value"]) + " " + r["unit"]
+            val = (K.fmt_value(r["num"] * A.out_cubic(pc)) if pc < 1 and r["num"] is not None else r["value"]) + " " + r["unit"]
             vs = int(min(56, rh * 0.42))
             D.text(c, val, th.display, vs, th.ink, 440 + max(4, bw) + 24, y + (rh * 0.55 - vs * 1.2) / 2, e * e_out)
 
@@ -712,22 +723,25 @@ class MatchcardGraphic(Graphic):
             D.text(c, ev, th.display, es, th.ink, 960, 96 + (96 - es) * 0.6, ek * e_out, anchor="c")
         D.rect(c, 960 - 300 * ek, 222, 960 + 300 * ek, 226, th.accent, e_out)
         y = 270
+        total = sum(230 if x["main"] else 150 for x in self.bouts)
+        k = min(1.0, (1030 - y) / max(1, total))  # v0.5.1 more bouts than the card holds (your own): every row smaller
         for x in self.bouts:
             e = A.ease(t, x["t"], 0.35, A.out_quint)
             big = x["main"]
-            h = 230 if big else 150
+            h = (230 if big else 150) * k
             if e > 0:
                 if big:
                     D.text(c, "MAIN EVENT", th.label, 24, th.accent, 960, y, e * e_out, anchor="c", tracking=0.24)
-                ny = y + (44 if big else 10)
-                fs0 = 84 if big else 56
+                ny = y + (44 if big else 10) * k
+                fs0 = int((84 if big else 56) * k) if k < 1 else (84 if big else 56)
                 for side, nm in ((0, x["a"]), (1, x["b"])):
                     name = nm.upper()
-                    fs = K.fit(name, th.display, 700, fs0, 28)
+                    fs = K.fit(name, th.display, 700, fs0, min(28, fs0))
                     off = (-60 if side == 0 else 60) * (1 - e)
                     D.text(c, name, th.display, fs, th.ink, (880 if side == 0 else 1040) + off, ny + (fs0 - fs) * 0.6, e * e_out,
                            anchor="r" if side == 0 else "l")
-                D.text(c, "VS", th.heading, 34 if big else 26, th.accent2, 960, ny + fs0 * 0.42, e * e_out, anchor="c")
+                if x["a"] and x["b"]:  # v0.5.1 a bout with one name typed so far: no "VS" to nobody
+                    D.text(c, "VS", th.heading, int((34 if big else 26) * min(1.0, k + 0.1)) if k < 1 else (34 if big else 26), th.accent2, 960, ny + fs0 * 0.42, e * e_out, anchor="c")
             y += h
 
 

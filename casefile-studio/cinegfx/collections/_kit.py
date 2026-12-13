@@ -465,6 +465,48 @@ def fit(text, key, maxw, start, minimum=18, tracking=0.0, lines=1):
     return D.fit_size(text, key, int(maxw), int(start), int(minimum), tracking, lines)
 
 
+def fit_lines(text, key, maxw, start, minimum=18, lines=2, floor=None):
+    """v0.5.1 (size, wrapped lines) for text in `lines` lines of `maxw`: the largest size from `start` down to `minimum`
+    at which it fits; past that, more lines at `floor` (default `minimum`) until it fits (your own words are never cut)."""
+    maxw, start, minimum = int(maxw), int(start), int(minimum)
+    s = D.fit_size(text, key, maxw, start, minimum, 0.0, lines)
+    out = D.wrap(text, key, s, maxw)
+    if len(out) <= lines and all(D.measure(ln, key, s)[0] <= maxw for ln in out):
+        return s, out
+    s = int(floor or minimum)
+    return s, D.wrap(text, key, s, maxw)
+
+
+def fit_block(text, key, maxw, start, minimum, lines, cap, floor=18):
+    """v0.5.1 (size, lines) of a paragraph that may take at most `cap` lines: the approved fit (`lines` lines from
+    `start` down to `minimum`), and when it needs more than `cap` lines there (a longer text: your own words) smaller
+    still, down to `floor`, so that no word is left out. Identical to fit + wrap[:cap] whenever that kept every word."""
+    size = fit(text, key, maxw, start, minimum, lines=lines)
+    out = D.wrap(text, key, size, int(maxw))
+    if len(out) <= cap:
+        return size, out
+    while size > floor and len(out) > cap:
+        size -= 2
+        out = D.wrap(text, key, size, int(maxw))
+    if len(out) > cap:  # past the floor: the last line ends the text with …
+        out = out[:cap]
+        while out[-1] and D.measure(out[-1] + "…", key, size)[0] > maxw:
+            out[-1] = out[-1].rsplit(" ", 1)[0] if " " in out[-1] else out[-1][:-1]
+        out[-1] = out[-1].rstrip(",;: ") + "…"
+    return size, out
+
+
+def typed_lines(lines, shown):
+    """v0.5.1 the typed-out prefix `shown` (a count of characters of the lines joined by spaces) split over `lines`."""
+    out, left = [], shown
+    for ln in lines:
+        if left <= 0:
+            break
+        out.append(ln[:left])
+        left -= len(ln) + 1
+    return out
+
+
 def no_record():
     """Drawing into an off-screen sprite: its text is not the frame's (the layout check reads the frame only)."""
     class _Off:

@@ -285,7 +285,17 @@ class FindingsGraphic(Graphic):
             lx = x0 + 70 + 40 * (1 - er)
             room = 968 - _chip(r["status"], th, r["kind"]).width - 70 - 24  # v0.4.66: a long label never runs under its chip
             ls = D.fit_size(r["label"], th.heading, room, 56, 34)
-            D.text(c, r["label"], th.heading, ls, th.ink, lx, y + (56 - ls) * 0.5, e_out, clip=(x0 + 60, y - 10, x0 + 70 + 700 * er, y + D.lead(th.heading, 90)))
+            if D.measure(r["label"], th.heading, ls)[0] <= min(room, 700):
+                D.text(c, r["label"], th.heading, ls, th.ink, lx, y + (56 - ls) * 0.5, e_out, clip=(x0 + 60, y - 10, x0 + 70 + 700 * er, y + D.lead(th.heading, 90)))
+            else:  # v0.5.1 a finding longer than its row's line (your own words): wrapped in the row, smaller
+                from . import _kit as K
+                ls, lines = K.fit_lines(r["label"], th.heading, room, 28, 22, 2)
+                if len(lines) > 2:
+                    ls, lines = K.fit_lines(r["label"], th.heading, room, 20, 17, 3)
+                lh = int(ls * 1.12)
+                top = y + max(0, (D.lead(th.heading, 68) - len(lines) * lh) / 2) - 2
+                for j, ln in enumerate(lines):
+                    D.text(c, ln, th.heading, ls, th.ink, lx, top + j * lh, e_out, clip=(x0 + 60, y - 10, x0 + 70 + (room + 10) * er, y + D.lead(th.heading, 72)))
             sub = r.get("note") or (f"{r['source'].split()[-1]} said" if r.get("source") else "")
             if r["kind"] == "ruled" and r.get("evidence"):
                 sub = "“" + r["evidence"] + "”"
@@ -773,11 +783,14 @@ class ContradictionGraphic(Graphic):
 
     def _fit(self):
         self.fs, self.dy = 44, 0
-        for fs in self.FS:
+        typed = getattr(self, "typed", False) or getattr(self.beat, "typed", False)
+        for fs in self.FS + ((42, 40, 38, 36, 34, 32, 30, 28, 26, 24, 22, 20) if typed else ()):  # v0.5.1 your own words: smaller
             b = self._bottom(fs)
             if b <= self.BOTTOM:
                 self.fs, self.dy = fs, int(min(140, max(0, (self.BOTTOM - b) / 2)))
                 return
+        if typed:
+            self.fs = 20
 
     def _sentence_start(self, t):
         best = 0.0
@@ -1327,6 +1340,16 @@ class DigitalGraphic(Graphic):
             self.cue(self.route[-1]["t"] + 0.3, "pulse-low-2", -8, "tracked")
         self.cue(self.out, "rwhoosh-1", -10, "out")
 
+    def _label_size(self, K):
+        """v0.5.1 The size the labels that do not fit on one line are drawn at: two lines if it can, else three."""
+        if getattr(self, "_lsz", None) is None:
+            long = [it["label"] for it in self.items if D.measure(it["label"], self.th.heading, 40)[0] > 690]
+            sizes = [K.fit_lines(x, self.th.heading, 690, 34, 24, 2)[0] for x in long]
+            if any(len(K.fit_lines(x, self.th.heading, 690, 34, 24, 2)[1]) > 2 for x in long):
+                sizes = [K.fit_lines(x, self.th.heading, 690, 24, 18, 3)[0] for x in long]
+            self._lsz = min(sizes or [34])
+        return self._lsz
+
     def _t_station(self):
         for r in self.route:
             if r["what"] == self.p.get("place"):
@@ -1359,13 +1382,24 @@ class DigitalGraphic(Graphic):
             D.blit(c, D.rounded(760, 200, 4, th.c("bg2"), th.c("accent", 70), 2), x0, y, ei * e_out)
             D.rect(c, x0, y, x0 + 6, y + 200, th.accent, ei * e_out)
             D.text(c, f"E{i + 1:02d}", "mono", 18, th.muted, x0 + 30, y + 22, ei * e_out)
-            D.text(c, A.typed(it["label"], t, it["t"], 40), th.heading, 40, th.ink, x0 + 30, y + 46, e_out)
-            if it.get("detail"):
+            dy = 0
+            if D.measure(it["label"], th.heading, 40)[0] <= 690:
+                D.text(c, A.typed(it["label"], t, it["t"], 40), th.heading, 40, th.ink, x0 + 30, y + 46, e_out)
+            else:  # v0.5.1 a label longer than the card's line (your own words): wrapped, smaller, typed out the same way
+                from . import _kit as K
+                sz = self._label_size(K)  # one size for every card that wraps
+                lines = D.wrap(it["label"], th.heading, sz, 690)
+                lh = int(sz * 1.3)
+                shown = len(A.typed(it["label"], t, it["t"], 40 * max(1, len(lines))))
+                for j, ln in enumerate(K.typed_lines(lines, shown)):
+                    D.text(c, ln, th.heading, sz, th.ink, x0 + 30, y + 54 + j * lh, e_out)
+                dy = 54 + len(lines) * lh + 6 - 104
+            if it.get("detail") and y + 104 + dy + 30 <= y + 196 - (40 if it.get("status") else 0):
                 dl = D.wrap(it["detail"], th.body, 22, 690)[:1]
                 if not self.route and dl and dl[0] != it["detail"]:
                     dl = [dl[0].rstrip(",;: ")]  # a cut line never ends on a dangling comma
                 for j, line in enumerate(dl):
-                    D.text(c, line, th.body, 23, th.muted, x0 + 30, y + 104 + j * 30, A.ease(t, it["t"] + 0.4, A.FAST) * e_out)
+                    D.text(c, line, th.body, 23, th.muted, x0 + 30, y + 104 + dy + j * 30, A.ease(t, it["t"] + 0.4, A.FAST) * e_out)
             if it.get("status"):
                 es = A.prog(t, it["ts"], A.SNAP)
                 if es > 0:
@@ -1620,7 +1654,7 @@ class TurningGraphic(Graphic):
                         cw = D.measure(cr, "mono", 14)[0]
                         D.rect(c, 1890 - cw - 14, 1030, 1904, 1064, "#000000", 0.6 * e)
                         D.text(c, cr, "mono", 14, "#FFFFFF", 1890, 1039, 0.85 * e, anchor="r")
-            lines = _break_question(p["question"].upper(), th.display)
+            qs, qlh, lines = _question_layout(p["question"].upper(), th.display, bool(self.photo_key), getattr(self, "typed", False))
             k, y = 0, 300
             for line in lines:
                 x = 1040 if flip else 120
@@ -1632,11 +1666,11 @@ class TurningGraphic(Graphic):
                         is_last = k == len(self.qwords) - 1
                         colr = th.accent if is_last else th.ink
                         dy = 26 * (1 - A.out_smooth(ew))
-                        x += D.text(c, wtxt + " ", th.display, 132, colr, x, y + dy, min(1, ew * 3), clip=(0, y - 10, 1920, y + 160))
+                        x += D.text(c, wtxt + " ", th.display, qs, colr, x, y + dy, min(1, ew * 3), clip=(0, y - 10, 1920, y + qlh + 10))
                     else:
-                        x += D.measure(wtxt + " ", th.display, 132)[0]
+                        x += D.measure(wtxt + " ", th.display, qs)[0]
                     k += 1
-                y += 150
+                y += qlh
             # tension line across the pause
             el = A.prog(t, self.t_q_end, max(0.2, self.t_cut - self.t_q_end))
             if el > 0:
@@ -1660,8 +1694,13 @@ class TurningGraphic(Graphic):
         if p.get("days"):
             ed = A.ease(tc, 0.7, A.FAST)
             span = p["span_label"].upper() if p.get("span_label") else f"{p['days']} DAYS"  # v0.4.66: the narration's own span
-            D.text(c, f"{span} AFTER THE {(p.get('incident') or 'incident').upper()}", th.label, 30, th.accent, tx + 8, 468, ed * e_out, tracking=0.16,
-                   clip=(tx, 450, tx + 1000 * ed, 450 + D.lead(th.label, 70)))
+            rel, rs, rw = f"{span} AFTER THE {(p.get('incident') or 'incident').upper()}", 30, 1000
+            if getattr(self, "typed", False):  # v0.5.1 your own words: the wipe spans the whole line, fitted to the room
+                room = (1380 - 180 if self.photo_key else 1680) - 8
+                rs = D.fit_size(rel, th.label, int(room), 30, 14, 0.16)
+                rw = max(1000, D.measure(rel, th.label, rs, 0.16)[0] + 24)
+            D.text(c, rel, th.label, rs, th.accent, tx + 8, 468 + (30 - rs) * 0.6, ed * e_out, tracking=0.16,
+                   clip=(tx, 450, tx + rw * ed, 450 + D.lead(th.label, 70)))
         ea = A.ease(t, self.t_arrest - 0.05, A.FAST)
         if ea > 0:
             txt = f"{p['who']} {p['event']}".upper().strip()
@@ -1694,14 +1733,30 @@ class TurningGraphic(Graphic):
             D.rect(c, 0, 0, D.W, D.H, "#FFFFFF", fl * 0.9)
 
 
-def _break_question(q, key="inter-black"):
+def _question_layout(q, key, photo, typed=False):
+    """v0.5.1 (size, line step, lines) of the question: 132 px in lines of 760 as approved; a longer question (your own
+    words) smaller, in lines as wide as the room beside the photograph, so that it ends above the tension line."""
+    lines = _break_question(q, key)
+    width = 760 if photo else 1680
+    if not typed or len(lines) <= 5 and all(D.measure(ln, key, 132)[0] <= (1800 if not photo else 900) for ln in lines):
+        return 132, 150, lines
+    size = 120
+    while True:
+        lines = _break_question(q, key, size, width if size < 132 else 760)
+        lh = int(size * 1.14)
+        if (len(lines) * lh <= 520 and all(D.measure(ln, key, size)[0] <= width for ln in lines)) or size <= 36:
+            return size, lh, lines
+        size -= 6
+
+
+def _break_question(q, key="inter-black", size=132, width=760):
     words = q.split()
-    if len(words) <= 3:
+    if len(words) <= 3 and size == 132:
         return [q]
     lines, cur = [], []
     for w in words:
         cur.append(w)
-        if D.measure(" ".join(cur), key, 132)[0] > 760 and len(cur) > 1:
+        if D.measure(" ".join(cur), key, size)[0] > width and len(cur) > 1:
             lines.append(" ".join(cur[:-1]))
             cur = [w]
     lines.append(" ".join(cur))
