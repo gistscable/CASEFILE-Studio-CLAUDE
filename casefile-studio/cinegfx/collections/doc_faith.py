@@ -58,8 +58,7 @@ class VerseGraphic(Graphic):
         self.q0, self.q1 = K.read_window(self, p["quote"])
         self.q0 = max(self.q0, self.t_ref + 0.4)
         q = "“" + p["quote"] + "”"
-        self.fs = K.fit(q, th.body, 1440, 76, 34, lines=4)
-        self.lines = D.wrap(q, th.body, self.fs, 1440)[:5]
+        self.fs, self.lines = K.fit_block(q, th.body, 1440, 76, 34, 4, 5)
         self.lh = int(D.lead(th.body, self.fs) * 1.28)
         self.top = 540 - (self.lh * len(self.lines)) / 2 + 30
         self.cue(0.05, "paper-1", -12, "page")
@@ -151,8 +150,7 @@ class SacredGraphic(Graphic):
             maxw = 1920 - pw - 200
         e = A.ease(t, self.t0, 0.5, A.out_cubic)
         name = p["name"].upper()
-        ns = K.fit(name, th.display, maxw, 120, 48, lines=2)
-        lines = D.wrap(name, th.display, ns, maxw)[:2]
+        ns, lines = K.fit_block(name, th.display, maxw, 120, 48, 2, 2, floor=28)
         lh = ns * 1.12
         top = 400 - (lh * (len(lines) - 1)) / 2
         D.text(c, "THE PLACE", th.label, 24, th.accent, 120, top - 60, A.ease(t, 0.1, A.FAST) * e_out, tracking=0.3)
@@ -252,8 +250,7 @@ class AgesGraphic(Graphic):
             if it.get("hedge"):
                 D.text(c, it["hedge"].upper(), th.label, 20, th.muted, x, (y - 60 - ds * 1.2 - 30) if up else (y + 48), ef * e_out, anchor="c", tracking=0.25)
             D.text(c, date, th.display, ds, th.ink, x, (y - 50 - ds * 1.2) if up else (y + 50 + (30 if it.get("hedge") else 0)), ef * e_out, anchor="c")
-            fs = K.fit(it["label"], th.body, cw, 36, 22, lines=3)
-            lines = D.wrap(it["label"], th.body, fs, cw)[:3]
+            fs, lines = K.fit_block(it["label"], th.body, cw, 36, 22, 3, 3, floor=14)
             lh = D.lead(th.body, fs) * 1.2
             ly = (y - 90 - ds * 1.2 - (34 if it.get("hedge") else 0) - lh * len(lines)) if up else (y + 70 + ds * 1.2 + (30 if it.get("hedge") else 0))
             for j, ln in enumerate(lines):

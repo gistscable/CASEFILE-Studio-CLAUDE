@@ -331,6 +331,8 @@ class ListingGraphic(Graphic):
         rh, gap = 96, 22
         y0 = 290 + max(0, (5 - len(items)) * (rh + gap) // 3)
         size = min(K.fit(x, th.body, 1300, 40, 26) for x in items)
+        if len(items) > 5 or any(D.measure(x, th.body, size)[0] > 1300 for x in items):
+            return self._draw_long(c, t, items, eo)  # v0.5.1 longer items than a list of names (your own words)
         for i, (txt, t0) in enumerate(zip(items, self.ts)):
             e = A.ease(t, t0, A.FAST)
             if e <= 0:
@@ -340,6 +342,34 @@ class ListingGraphic(Graphic):
             D.blit(c, _panel(1500, rh, 10, th.c("bg2")), x, y, e * eo)
             D.text(c, f"{i + 1:02d}", th.label, 28, th.accent, x + 34, y + (rh - 34) / 2, e * eo, tracking=0.06)
             D.text(c, txt, th.body, size, th.ink, x + 112, y + (rh - size * 1.2) / 2, e * eo)
+        _progress(self, c, t)
+
+
+    def _draw_long(self, c, t, items, eo):
+        """v0.5.1 Items too long for one line: each wraps (up to three lines), every row the same type size, the rows
+        as tall as their lines and the list kept between the heading and the progress line."""
+        th = self.th
+        top, bottom = 250, 975
+        n = len(items)
+        for size, minimum in ((40, 26), (26, 20)):
+            size = min(K.fit_lines(x, th.body, 1300, size, minimum, 2)[0] for x in items)
+            wrapped = [D.wrap(x, th.body, size, 1300) for x in items]
+            lh = int(size * 1.25)
+            hs = [max(84, len(w) * lh + 36) for w in wrapped]
+            gap = max(10, min(22, (bottom - top - sum(hs)) // max(1, n - 1)))
+            if sum(hs) + gap * (n - 1) <= bottom - top:
+                break
+        y = top + max(0, (bottom - top - sum(hs) - gap * (n - 1)) // 3)
+        for i, (lines, h, t0) in enumerate(zip(wrapped, hs, self.ts)):
+            e = A.ease(t, t0, A.FAST)
+            if e > 0:
+                x = 150 - 36 * (1 - e)
+                D.blit(c, _panel(1500, h, 10, th.c("bg2")), x, y, e * eo)
+                D.text(c, f"{i + 1:02d}", th.label, 28, th.accent, x + 34, y + (h - 34) / 2, e * eo, tracking=0.06)
+                ty = y + (h - len(lines) * lh) / 2 + (lh - size * 1.2) / 2
+                for j, ln in enumerate(lines):
+                    D.text(c, ln, th.body, size, th.ink, x + 112, ty + j * lh, e * eo)
+            y += h + gap
         _progress(self, c, t)
 
 
@@ -398,8 +428,7 @@ class QuoteGraphic(Graphic):
         label = (p.get("who") or "Statement").upper()
         _kicker(self, c, t, label, x=190, y=300, t0=self.t_bar)
         full = "\u201c" + p["quote"] + "\u201d"
-        size = K.fit(full, th.body, 1440, 64, 34, lines=5)
-        lines = D.wrap(full, th.body, size, 1440)[:5]
+        size, lines = K.fit_block(full, th.body, 1440, 64, 34, 5, 5)
         lh = D.lead(th.body, int(size * 1.3))
         y0 = 352
         eb = A.ease(t, self.t_bar, 0.4)
@@ -566,7 +595,7 @@ def detect_location(story, a, b):
 class LocationGraphic(Graphic):
     def build(self):
         p = self.p
-        self.t_e = max(0.3, self.at(p["event"].split()[-1], default=0.5) - 0.1)
+        self.t_e = max(0.3, self.at((p["event"].split() or [""])[-1], default=0.5) - 0.1)  # v0.5.0 an event not typed (yet)
         self.t_p = max(self.t_e + 0.2, self.at(p["place"], default=self.t_e + 0.6) - 0.05)
         self.hit = self.tl.phrase(p["place"])
         self.t_r = max(self.t_p + 0.5, self.at(p["region"].split(",")[0], default=self.t_p + 0.9) - 0.05) if p.get("region") else None
@@ -666,8 +695,7 @@ class EvidenceGraphic(Graphic):
         th, p = self.th, self.p
         eo = K.e_out(self, t)
         e = A.ease(t, self.t0, 0.36)
-        size = K.fit(p["finding"], th.body, 1320 - 112, 46, 28, lines=4)
-        lines = D.wrap(p["finding"], th.body, size, 1320 - 112)[:4]
+        size, lines = K.fit_block(p["finding"], th.body, 1320 - 112, 46, 28, 4, 4)
         lh = D.lead(th.body, int(size * 1.36))
         h = 214 + lh * len(lines) + 64
         x0, y0, w = 300, 540 - h / 2 + 30 * (1 - e), 1320

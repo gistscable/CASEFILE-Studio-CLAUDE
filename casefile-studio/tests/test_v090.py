@@ -98,7 +98,9 @@ def test_the_passage_you_chose_or_what_it_lacks(quiet_road):
     assert ok.status_code == 200 and ok.json()["origin"] == "chosen"
     bad = client.post(f"/api/projects/{pid}/motion/try", json={"template": "cinematic", "category": "timeline",
                                                                "start": s[money]["start"], "end": s[money]["end"]})
-    assert bad.status_code == 422 and "timeline" in bad.json()["detail"].lower()
+    # v0.5.0 never refused: the passage's words go in it for you to edit (the item says so)
+    assert bad.status_code == 200 and bad.json()["origin"] == "chosen" and bad.json()["item"]["category"] == "timeline"
+    assert bad.json()["item"].get("typed") and "edit" in bad.json()["item"]["reason"]
 
 
 def test_add_this_graphic_adds_exactly_what_was_shown(quiet_road):

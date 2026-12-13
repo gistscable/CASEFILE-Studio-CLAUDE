@@ -327,7 +327,9 @@ class BracketGraphic(Graphic):
         ts = K.fit(title, th.display, 1300, 84, 44)
         D.text(c, title, th.display, ts, th.ink, 120, 146 + (84 - ts) * 0.6, e_out, clip=(120, 140, 120 + 1500 * A.ease(t, 0.15, 0.45), 270))
         if p.get("team") and p.get("competition"):
-            D.text(c, p["team"].upper(), th.heading, 32, th.muted, 1800, 170, ek * e_out, anchor="r", tracking=0.06)
+            room = 1800 - (120 + D.measure(title, th.display, ts)[0]) - 50  # v0.5.1 a longer name (your own) never runs into the title
+            tms = K.fit(p["team"].upper(), th.heading, max(160, room), 32, 16, 0.06)
+            D.text(c, p["team"].upper(), th.heading, tms, th.muted, 1800, 170 + (32 - tms) * 0.5, ek * e_out, anchor="r", tracking=0.06)
         cy, ch = 600, 300
         # the route behind the cards
         for i in range(len(self.rounds) - 1):
@@ -346,19 +348,35 @@ class BracketGraphic(Graphic):
             x, w = self.xs[i], self.cw
             y0 = cy - ch / 2 + 24 * (1 - A.out_smooth(e))
             D.blit(c, D.rounded(int(w), ch, 14, th.c("bg2"), th.c("accent" if r["result"] == "W" else "muted", 150), 2), x, y0, e * e_out)
-            D.text(c, r["stage"] or f"ROUND {i + 1}", th.label, 22, th.accent, x + 22, y0 + 26, e * e_out, tracking=0.16)
+            stg = r["stage"] or f"ROUND {i + 1}"
+            ss = K.fit(stg, th.label, int(w - 44), 22, 12, 0.16)
+            if D.measure(stg, th.label, ss, 0.16)[0] <= w - 44:
+                D.text(c, stg, th.label, ss, th.accent, x + 22, y0 + 26, e * e_out, tracking=0.16)
+            else:  # v0.5.1 a longer stage (your own words): two small lines above the opponent
+                ss = K.fit(stg, th.label, int(w - 44), 14, 10, 0.16, lines=2)
+                for j, ln in enumerate(D.wrap(stg, th.label, ss, int(w - 44), 0.16)[:2]):
+                    D.text(c, ln, th.label, ss, th.accent, x + 22, y0 + 18 + j * D.lead(th.label, ss * 1.3), e * e_out, tracking=0.16)
             opp = r["opponent"].upper()
-            os_ = K.fit(opp, th.heading, w - 44, 58, 26, lines=2)
-            lines = D.wrap(opp, th.heading, os_, int(w - 44))[:2]
+            os_, lines = K.fit_block(opp, th.heading, int(w - 44), 58, 26, 2, 2, floor=16)
             for j, line in enumerate(lines):
                 D.text(c, line, th.heading, os_, th.ink, x + 22, y0 + 74 + j * D.lead(th.heading, os_ * 1.15), e * e_out)
             chip = (("W" if r["result"] == "W" else "L" if r["result"] == "L" else "D") + (" " + r["score"] if r["score"] else ""))
             ec = A.prog(t, r["t"] + 0.2, A.SNAP)
             if ec > 0:
                 colr = th.accent if r["result"] == "W" else th.accent2 if r["result"] == "L" else th.muted
-                cwid = D.measure(chip, th.label, 28, 0.06)[0] + 36
-                D.blit(c, D.rounded(int(cwid), 52, 8, (0, 0, 0, 0), D.col(colr), 2), x + 22, y0 + ch - 76, min(1, ec * 2) * e_out)
-                D.text(c, chip, th.label, 28, colr, x + 40, y0 + ch - 67, min(1, ec * 2) * e_out, tracking=0.06)
+                cs = K.fit(chip, th.label, int(w - 44 - 36), 28, 14, 0.06)  # v0.5.1 a longer score (your own) stays in its card
+                if D.measure(chip, th.label, cs, 0.06)[0] <= w - 44 - 36:
+                    cwid = min(w - 44, D.measure(chip, th.label, cs, 0.06)[0] + 36)
+                    D.blit(c, D.rounded(int(cwid), 52, 8, (0, 0, 0, 0), D.col(colr), 2), x + 22, y0 + ch - 76, min(1, ec * 2) * e_out)
+                    D.text(c, chip, th.label, cs, colr, x + 40, y0 + ch - 67 + (28 - cs) * 0.5, min(1, ec * 2) * e_out, tracking=0.06)
+                else:  # longer still: a taller chip, two lines, growing up from the same foot
+                    cs = K.fit(chip, th.label, int(w - 44 - 36), 18, 11, 0.06, lines=2)
+                    cl = D.wrap(chip, th.label, cs, int(w - 44 - 36), 0.06)[:2]
+                    lh = D.lead(th.label, cs * 1.3)
+                    chh = int(len(cl) * lh + 22)
+                    D.blit(c, D.rounded(int(w - 44), chh, 8, (0, 0, 0, 0), D.col(colr), 2), x + 22, y0 + ch - 24 - chh, min(1, ec * 2) * e_out)
+                    for j, ln in enumerate(cl):
+                        D.text(c, ln, th.label, cs, colr, x + 40, y0 + ch - 24 - chh + 11 + j * lh, min(1, ec * 2) * e_out, tracking=0.06)
         if self.trophy and self.t_out:
             et = A.prog(t, self.t_out, 0.35)
             if et > 0:
@@ -366,9 +384,9 @@ class BracketGraphic(Graphic):
                 sz = max(2, int(230 * s))
                 won = self.won
                 D.blit(c, K.icon("trophy", sz, th.accent if won else th.muted), 1690 - sz / 2, cy - 40 - sz / 2, e_out)
-                words = (p.get("outcome_phrase") or "").upper()
-                fs = K.fit(words, th.heading, 330, 34, 20, lines=2)
-                for j, line in enumerate(D.wrap(words, th.heading, fs, 330)[:2]):
+                words = (p.get("outcome_words") or p.get("outcome_phrase") or "").upper()  # v0.5.1 your own words, as typed
+                fs, wl = K.fit_block(words, th.heading, 330, 34, 20, 2, 3, floor=14)
+                for j, line in enumerate(wl):
                     D.text(c, line, th.heading, fs, th.ink, 1690, cy + 110 + j * D.lead(th.heading, fs * 1.2), min(1, et * 2) * e_out, anchor="c")
 
 
@@ -642,9 +660,9 @@ class TacticsGraphic(Graphic):
                 continue
             D.blit(c, D.disc(36, th.c("accent")), x0, y + 2, e * e_out)
             D.text(c, str(n["n"]), th.label, 22, th.bg, x0 + 18, y + 7, e * e_out, anchor="c")
-            lines = D.wrap(n["label"], th.heading, 30, 380)[:2]
+            ns, lines = K.fit_block(n["label"], th.heading, 380, 30, 30, 2, 2, floor=16)
             for j, line in enumerate(lines):
-                D.text(c, line, th.heading, 30, th.ink, x0 + 56 + 14 * (1 - e), y + j * D.lead(th.heading, 38), e * e_out)
+                D.text(c, line, th.heading, ns, th.ink, x0 + 56 + 14 * (1 - e), y + j * D.lead(th.heading, 38), e * e_out)
             y += D.lead(th.heading, 38) * len(lines) + 26
 
 
@@ -752,8 +770,8 @@ class RiseFallGraphic(Graphic):
             sz = max(2, int(30 * A.out_back(e, 1.8)))
             D.blit(c, D.disc(sz, D.col(colr), th.c("ink"), 3), x - sz / 2, y - sz / 2, e_out)
             D.text(c, str(q["year"]), th.display, 44, th.ink, x, self.AXIS + 22, min(1, e * 2) * e_out, anchor="c")
-            lines = D.wrap(q["label"], th.heading, 28, self.card_w)[:3]
-            lh = D.lead(th.heading, 34)
+            qs, lines = K.fit_block(q["label"], th.heading, self.card_w, 28, 28, 3, 3, floor=16)
+            lh = D.lead(th.heading, 34) if qs == 28 else D.lead(th.heading, int(qs * 1.22))
             hgt = lh * len(lines)
             below = q["dir"] == "down"
             ty = (y + 34) if below else (y - 34 - hgt)
@@ -761,7 +779,7 @@ class RiseFallGraphic(Graphic):
             D.rect(c, x - 1, (ty + hgt + 10) if below else (y + 18), x + 1, self.AXIS - 4, th.muted, 0.35 * min(1, e * 2) * e_out)
             ec = A.ease(t, q["t"] + 0.35, A.FAST)
             for j, line in enumerate(lines):
-                D.text(c, line, th.heading, 28, th.ink, x, ty + j * lh + 10 * (1 - ec), ec * e_out, anchor="c")
+                D.text(c, line, th.heading, qs, th.ink, x, ty + j * lh + 10 * (1 - ec), ec * e_out, anchor="c")
 
 
 # ============================================================ registration

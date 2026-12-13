@@ -244,12 +244,17 @@ class DossierGraphic(Graphic):
         vw = width - lw
         for i, r in enumerate(self.rows):
             er = A.ease(t, r["t"], A.FAST)
-            vs = K.fit(r["value"], th.heading, vw, 46, 26, lines=2)
-            lines = D.wrap(r["value"], th.heading, vs, vw)[:2]
+            vs, lines = K.fit_block(r["value"], th.heading, vw, 46, 26, 2, 2, floor=16)
             lh = D.lead(th.heading, int(vs * 1.22))
             h = max(lh * len(lines), D.lead(th.label, 30)) + 26
+            ls, llines = 20, [r["label"]]
+            if D.measure(r["label"], th.label, 20, 0.14)[0] > lw - 24:  # v0.5.1 a longer label (your own): in its column
+                ls = K.fit(r["label"], th.label, lw - 24, 20, 13, 0.14, lines=2)
+                llines = D.wrap(r["label"], th.label, ls, lw - 24, 0.14)
+                h = max(h, D.lead(th.label, int(ls * 1.35)) * len(llines) + 30)
             if er > 0:
-                D.text(c, r["label"], th.label, 20, th.muted, x0, y + 10, er * e_out, tracking=0.14)
+                for j, ln in enumerate(llines):
+                    D.text(c, ln, th.label, ls, th.muted, x0, y + 10 + j * D.lead(th.label, int(ls * 1.35)), er * e_out, tracking=0.14)
                 for j, line in enumerate(lines):
                     D.text(c, line, th.heading, vs, th.ink, x0 + lw + 30 * (1 - er), y + j * lh, er * e_out)
                 D.rect(c, x0, y + h - 12, x0 + width * er, y + h - 11, th.ink, 0.14 * e_out)
@@ -378,8 +383,7 @@ class TranscriptGraphic(Graphic):
             px = x0 + (x1 - x0) * play
             D.rect(c, px - 1, mid - amp - 22, px + 2, mid + amp + 22, th.ink, 0.9 * e_out)
         # the line, lit word by word as it is read
-        size = K.fit("“" + p["quote"] + "”", th.body, 1500, 66, 34, lines=4)
-        lines = self._lines(size)[:4]
+        size, lines = K.fit_block("“" + p["quote"] + "”", th.body, 1500, 66, 34, 4, 4)  # v0.5.1 = _lines(size)[:4] when that holds it all
         lh = D.lead(th.body, int(size * 1.28))
         y0 = 520
         eq = A.ease(t, self.q0 - 0.3, A.FAST)
@@ -499,7 +503,10 @@ class MessagesGraphic(Graphic):
         for e in self.items:
             if e["kind"] == "text":
                 size = K.fit(e["text"], th.body, bw - 44, 30, 22, lines=3)
-                lines = D.wrap(e["text"], th.body, size, bw - 44)[:3]
+                lines = D.wrap(e["text"], th.body, size, bw - 44)
+                if len(lines) > 3:  # v0.5.1 a longer message (your own words): all of it, the thread scrolls (draw)
+                    size = 22
+                    lines = D.wrap(e["text"], th.body, size, bw - 44)
                 lh = D.lead(th.body, int(size * 1.3))
                 w = min(bw, int(max(D.measure(ln, th.body, size)[0] for ln in lines)) + 44)
                 h = lh * len(lines) + 30
@@ -534,7 +541,14 @@ class MessagesGraphic(Graphic):
         D.text(c, (other or me).title(), th.heading, hs, th.ink, px + self.PW / 2, py + 62, ep * e_out, anchor="c")
         D.rect(c, px + 30, py + 122, px + self.PW - 30, py + 123, th.ink, 0.15 * ep * e_out)
         y = py + 150
-        for e in self._layout():
+        lay = self._layout()
+        # v0.5.1 a thread longer than the screen scrolls up as each message comes in, like a phone (never past its glass)
+        bottom = py + self.PH - 34
+        shown = sum((e["h"] + e["foot"] + 18) * A.out_cubic(min(1.0, A.prog(t, e["t"], A.FAST) * 1.5)) for e in lay)
+        scroll = max(0.0, y + shown - 18 - bottom)
+        clip = (px, py + 128, px + self.PW, bottom + 16) if scroll > 0 or y + sum(e["h"] + e["foot"] + 18 for e in lay) - 18 > bottom else None
+        y -= scroll
+        for e in lay:
             ee = A.prog(t, e["t"], A.FAST)
             if ee <= 0:
                 y += e["h"] + e["foot"] + 18
@@ -544,22 +558,22 @@ class MessagesGraphic(Graphic):
                 right = e["side"] == "right"
                 bx = px + (self.PW - 40 - e["w"] if right else 40)
                 fill = th.c("accent") if right else th.c("bg", 255)
-                D.blit(c, _panel(e["w"], e["h"], 26, fill), bx, y + 14 * (1 - s), min(1, ee * 2) * e_out)
+                D.blit(c, _panel(e["w"], e["h"], 26, fill), bx, y + 14 * (1 - s), min(1, ee * 2) * e_out, clip=clip)
                 ink = "#FFFFFF" if right else th.ink
                 for j, ln in enumerate(e["lines"]):
-                    D.text(c, ln, th.body, e["size"], ink, bx + 22, y + 13 + j * e["lh"] + 14 * (1 - s), min(1, ee * 2) * e_out)
+                    D.text(c, ln, th.body, e["size"], ink, bx + 22, y + 13 + j * e["lh"] + 14 * (1 - s), min(1, ee * 2) * e_out, clip=clip)
                 if e["time"]:
                     D.text(c, e["time"], th.label, 16, th.muted, bx + (e["w"] - 6 if right else 6), y + e["h"] + 8,
-                           A.ease(t, e["t"] + 0.2, A.FAST) * e_out, anchor="r" if right else "l", tracking=0.08)
+                           A.ease(t, e["t"] + 0.2, A.FAST) * e_out, anchor="r" if right else "l", tracking=0.08, clip=clip)
             else:
                 line = _call_line(e)
                 ls = K.fit(line, th.label, self.PW - 140, 18, 13, 0.1)
                 w = D.measure(line, th.label, ls, 0.1)[0] + 70
                 cx = px + self.PW / 2
-                D.blit(c, _panel(int(w), 40, 20, th.c("bg"), th.c("accent2" if e["kind"] == "missed" else "muted", 160), 2), cx - w / 2, y, min(1, ee * 2) * e_out)
-                D.blit(c, D.disc(14, th.c("accent2" if e["kind"] == "missed" else "accent")), cx - w / 2 + 20, y + 13, min(1, ee * 2) * e_out)
+                D.blit(c, _panel(int(w), 40, 20, th.c("bg"), th.c("accent2" if e["kind"] == "missed" else "muted", 160), 2), cx - w / 2, y, min(1, ee * 2) * e_out, clip=clip)
+                D.blit(c, D.disc(14, th.c("accent2" if e["kind"] == "missed" else "accent")), cx - w / 2 + 20, y + 13, min(1, ee * 2) * e_out, clip=clip)
                 D.text(c, line, th.label, ls, th.ink, cx - w / 2 + 46, y + _mid(th.label, ls, 40),
-                       min(1, ee * 2) * e_out, tracking=0.1)
+                       min(1, ee * 2) * e_out, tracking=0.1, clip=clip)
             y += e["h"] + e["foot"] + 18
 
 
@@ -656,8 +670,7 @@ class DistanceGraphic(Graphic):
         el = A.ease(t, t0 + 0.1, A.FAST)
         ly = y + (r + 34)
         D.text(c, sub, th.label, 18, th.accent, x, ly, el * _e_out(self, t), anchor="c", tracking=0.18)
-        size = K.fit(label, th.heading, 520, 40, 24, lines=2)
-        lines = D.wrap(label, th.heading, size, 520)[:2]
+        size, lines = K.fit_block(label, th.heading, 520, 40, 24, 2, 2, floor=16)
         lh = D.lead(th.heading, int(size * 1.2))
         for j, ln in enumerate(lines):
             D.text(c, ln, th.heading, size, th.ink, x, ly + D.lead(th.label, 34) + j * lh, el * _e_out(self, t), anchor="c")
@@ -839,10 +852,20 @@ class MoneyGraphic(Graphic):
                     for j, ln in enumerate(D.wrap(upper(r["date"]), th.label, dsz, 340, 0.06)[:2]):
                         D.text(c, ln, th.label, dsz, th.ink, x0, y + 18 + j * D.lead(th.label, int(dsz * 1.35)), er * e_out, tracking=0.06)
                 ls = K.fit(r["label"], th.heading, 640, 38, 22)
-                D.text(c, r["label"], th.heading, ls, th.ink, x0 + 380 + 30 * (1 - er), y + 8, er * e_out)
-                sub_y = y + 8 + D.lead(th.heading, int(ls * 1.3))
+                asz = K.fit(r["amount"], th.display, 520, 72, 40)
+                if D.measure(r["amount"], th.display, asz)[0] > 520:  # v0.5.1 a longer amount (your own): smaller
+                    asz = K.fit(r["amount"], th.display, 520, 40, 20)
+                room = int(x1 - D.measure(r["amount"], th.display, asz)[0] - 40 - (x0 + 380))
+                if D.measure(r["label"], th.heading, ls)[0] <= room:
+                    D.text(c, r["label"], th.heading, ls, th.ink, x0 + 380 + 30 * (1 - er), y + 8, er * e_out)
+                    sub_y = y + 8 + D.lead(th.heading, int(ls * 1.3))
+                else:  # v0.5.1 an entry that would run into its amount (your own words): wrapped before it
+                    ls, lls = K.fit_block(r["label"], th.heading, max(200, room), 30, 18, 2, 3, floor=14)
+                    for j, ln in enumerate(lls):
+                        D.text(c, ln, th.heading, ls, th.ink, x0 + 380 + 30 * (1 - er), y + 8 + j * D.lead(th.heading, int(ls * 1.2)), er * e_out)
+                    sub_y = y + 8 + D.lead(th.heading, int(ls * 1.2)) * len(lls) + 4
                 if r.get("detail"):
-                    ds = K.fit(r["detail"], th.body, 640, 20, 14)
+                    ds = K.fit(r["detail"], th.body, min(640, max(200, room)), 20, 14)
                     D.text(c, r["detail"], th.body, ds, th.muted, x0 + 382, sub_y, A.ease(t, r["t"] + 0.25, A.FAST) * e_out)
                     sub_y += D.lead(th.body, 32)
                 if r.get("beneficiary") and r["tb"] is not None:
@@ -856,7 +879,6 @@ class MoneyGraphic(Graphic):
                                min(1, eb * 3) * e_out, tracking=0.12)
                 ea = A.ease(t, r["t"], 0.7, A.out_cubic)
                 amt = _amount_at(r["amount"], ea)
-                asz = K.fit(r["amount"], th.display, 520, 72, 40)
                 D.text(c, amt, th.display, asz, th.accent if r["kind"] != "debt" else th.accent2, x1, y + 2, er * e_out, anchor="r")
                 D.rect(c, x0, y + row_h - 14, x0 + (x1 - x0) * er, y + row_h - 13, th.ink, 0.18 * e_out)
             y += row_h

@@ -2396,6 +2396,7 @@ function App() {
                 notify((r.added ? `${r.added} ${what}${r.added > 1 ? "s" : ""} suggested.${guided} Review each one, then approve it.` : `Nothing in the narration calls for a ${what}.`) + (r.guide_note ? ` ${r.guide_note}` : ""), "info");
               }}
               onDraft={async (body) => (await api(`/api/projects/${project.id}/motion/draft`, "POST", body)).item}
+              onCinematic={(kind, body) => api(`/api/projects/${project.id}/motion/cinematic/${kind}`, "POST", body)}
               onPresent={async (body = {}) => {
                 await flushSave();
                 const r = await api(`/api/projects/${project.id}/motion/present`, "POST", body);

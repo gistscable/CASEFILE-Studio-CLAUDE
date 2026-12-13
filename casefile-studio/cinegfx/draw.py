@@ -3,6 +3,7 @@ frame (alpha_composite at an offset), so a frame costs a few blits instead of re
 Diagonals and circles are supersampled 3x then reduced, so edges stay crisp without any blur filter."""
 from __future__ import annotations
 
+import threading
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
@@ -118,6 +119,8 @@ def blit(canvas: Image.Image, im: Image.Image, x: float, y: float, alpha: float 
     """Composite `im` at (x, y). `clip` = (x0, y0, x1, y1) in canvas coords: a hard mask (wipe reveals)."""
     if alpha <= 0.002 or im is None:
         return
+    if im.info.get("panel"):
+        _box(x, y, x + im.width, y + im.height, alpha)
     x, y = int(round(x)), int(round(y))
     sx0, sy0, sx1, sy1 = 0, 0, im.width, im.height
     if clip:
@@ -136,9 +139,81 @@ def blit(canvas: Image.Image, im: Image.Image, x: float, y: float, alpha: float 
 RECORD = None  # v0.4.64: a list to collect every text drawn (layout checks in the tests); None in use (no cost)
 
 
+# v0.5.1 Your own words in a cinematic graphic are free (a whole sentence where the design had a two-word label), so
+# while such a graphic draws, each line of text is kept inside the box it starts in (the panel, card or row drawn
+# under it) and inside the frame: a line wider than its room is drawn smaller, down to a floor, and only past the
+# floor are its last words left out (…). Graphics of the narration's own words never take this path (pixel-identical).
+_GUARD = threading.local()
+GUARD_PAD = 14      # px kept clear inside a box
+GUARD_EDGE = 40     # px kept clear inside the frame
+GUARD_FLOOR = 0.42  # the smallest share of its size a line is drawn at (never under 14 px)
+
+
+def guard(draw):
+    """`draw(canvas, t)` with its text kept inside its boxes and the frame."""
+    def guarded(canvas, t):
+        prev = getattr(_GUARD, "boxes", None)
+        _GUARD.boxes = []
+        try:
+            return draw(canvas, t)
+        finally:
+            _GUARD.boxes = prev
+    guarded.guarded = True
+    return guarded
+
+
+def _box(x0, y0, x1, y1, alpha):
+    boxes = getattr(_GUARD, "boxes", None)
+    if boxes is not None and alpha > 0.05 and x1 - x0 > 24 and y1 - y0 > 16 and (x1 - x0) * (y1 - y0) < 0.5 * W * H:
+        boxes.append((x0, y0, x1, y1))
+
+
+def _room(boxes, x, y, size, anchor):
+    """(left, right): the room a line anchored at x has: inside the smallest box its anchor point is in, else the frame."""
+    py = y + size * 0.6
+    # a box the line sits in: room around it (not a highlight drawn tight behind a word) and its start inside
+    inside = [b for b in boxes if b[0] <= x <= b[2] and b[1] <= py <= b[3] and b[3] - b[1] >= size * 1.35]
+    if inside:
+        b = min(inside, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        pad = min(GUARD_PAD, (b[2] - b[0]) * 0.05)
+        lo, hi = max(b[0] + pad, GUARD_EDGE), min(b[2] - pad, W - GUARD_EDGE)
+    else:
+        lo, hi = GUARD_EDGE, W - GUARD_EDGE
+    if anchor == "c":
+        return max(0.0, 2 * min(x - lo, hi - x))
+    if anchor == "r":
+        return max(0.0, x - lo)
+    return max(0.0, hi - x)
+
+
+def _fit_line(s, key, size, tracking, room):
+    """(text, size) for a line in `room` px: smaller first, then its last words left out."""
+    floor = min(size, max(14, int(size * GUARD_FLOOR)))
+    sz = size
+    while sz > floor and measure(s, key, sz, tracking)[0] > room:
+        sz -= max(1, sz // 20)
+    sz = max(sz, floor)
+    if measure(s, key, sz, tracking)[0] <= room:
+        return s, sz
+    words = s.split()
+    while len(words) > 1 and measure(" ".join(words) + "…", key, sz, tracking)[0] > room:
+        words.pop()
+    return " ".join(words).rstrip(",;:—–- ") + "…", sz
+
+
 def text(canvas, s, key, size, color, x, y, alpha=1.0, tracking=0.0, anchor="l", clip=None):
     if not s:
         return 0
+    boxes = getattr(_GUARD, "boxes", None)
+    if boxes is not None:
+        room = _room(boxes, x, y, size, anchor)
+        if room > 0 and measure(s, key, size, tracking)[0] > room:
+            s2, sz = _fit_line(s, key, size, tracking, room)
+            if sz != size:  # keep the line's middle where it was
+                a0, d0 = font(key, size).getmetrics()
+                a1, d1 = font(key, sz).getmetrics()
+                y += (a0 + d0 - a1 - d1) / 2
+            s, size = s2, sz
     sp = sprite(s, key, size, col(color), tracking)
     if anchor == "c":
         x -= sp.width / 2
@@ -155,6 +230,7 @@ def rect(canvas, x0, y0, x1, y1, color, alpha=1.0):
     x0, y0, x1, y1 = int(round(x0)), int(round(y0)), int(round(x1)), int(round(y1))
     if x1 <= x0 or y1 <= y0 or alpha <= 0.002:
         return
+    _box(x0, y0, x1, y1, alpha)
     c = col(color)
     a = int(c[3] * alpha)
     if a >= 255:
@@ -165,6 +241,7 @@ def rect(canvas, x0, y0, x1, y1, color, alpha=1.0):
 
 
 def outline(canvas, x0, y0, x1, y1, color, width=2, alpha=1.0):
+    _box(x0, y0, x1, y1, alpha)
     rect(canvas, x0, y0, x1, y0 + width, color, alpha)
     rect(canvas, x0, y1 - width, x1, y1, color, alpha)
     rect(canvas, x0, y0, x0 + width, y1, color, alpha)
@@ -176,7 +253,9 @@ def rounded(w: int, h: int, r: int, fill: tuple, border: tuple | None = None, bw
     big = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
     d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), r * SS, fill=fill, outline=border, width=bw * SS if border else 0)
-    return big.resize((w, h), Image.LANCZOS)
+    im = big.resize((w, h), Image.LANCZOS)
+    im.info["panel"] = True  # v0.5.1 a box text sits in (see guard)
+    return im
 
 
 @lru_cache(maxsize=256)

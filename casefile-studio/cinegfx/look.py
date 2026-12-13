@@ -48,6 +48,7 @@ TYPE_ROLES = ("display", "heading", "body", "label")
 SIZED = ("heading", "body", "label")   # Text size scales the reading text; display type (dates, headlines) is composed and fitted
 SIZE = (0.85, 1.15)                    # the widest Text size range offered (a category may hold less)
 PLACE = (0.8, 1.0)                     # how small the layout may be made when placed in the frame
+FREE_PLACE = (0.3, 1.0)                # v0.5.0 a graphic you place yourself (`place.free`): any design, this small
 NUDGE = 0.015                          # at full size, how far it may be nudged (fraction of the frame), keeping the safe area
 
 
@@ -197,7 +198,12 @@ def resolve_type(cat, font=None, size=None, mirror=None, place=None):
         else:
             notes.append(f"{cat.label} keeps its layout: it cannot be mirrored.")
     if isinstance(place, dict) and place:
-        if lk.get("place"):
+        if place.get("free") is True:  # v0.5.0 placed by you: any design (a full-screen one too), from 30% to full size
+            sc = _f(place.get("scale"), FREE_PLACE[0], FREE_PLACE[1], 1.0)
+            x, y = _f(place.get("x"), -1, 1, 0.0), _f(place.get("y"), -1, 1, 0.0)
+            if (sc, x, y) != (1.0, 0.0, 0.0):
+                out["place"] = {"scale": sc, "x": x, "y": y}
+        elif lk.get("place"):
             sc = _f(place.get("scale"), PLACE[0], PLACE[1], 1.0)
             x, y = _f(place.get("x"), -1, 1, 0.0), _f(place.get("y"), -1, 1, 0.0)
             if (sc, x, y) != (1.0, 0.0, 0.0):

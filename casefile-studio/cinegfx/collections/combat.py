@@ -197,7 +197,14 @@ class TapeGraphic(Graphic):
             el, er = A.ease(t, r["tl"], A.FAST), A.ease(t, r["tr"], A.FAST)
             if el <= 0 and er <= 0:
                 continue
-            D.text(c, r["label"], th.label, 24, th.muted, cx, y + 30, max(el, er) * e_out, anchor="c", tracking=0.2)
+            if D.measure(r["label"], th.label, 24, 0.2)[0] <= 320:
+                D.text(c, r["label"], th.label, 24, th.muted, cx, y + 30, max(el, er) * e_out, anchor="c", tracking=0.2)
+            else:  # v0.5.1 a longer label (your own words): smaller, in two lines, between the values
+                ls = K.fit(r["label"], th.label, 320, 22, 13, 0.2, lines=2)
+                ll = D.wrap(r["label"], th.label, ls, 320, 0.2)
+                lh = int(ls * 1.4)
+                for j, ln in enumerate(ll):
+                    D.text(c, ln, th.label, ls, th.muted, cx, y + 42 - lh * len(ll) / 2 + j * lh, max(el, er) * e_out, anchor="c", tracking=0.2)
             eb = A.ease(t, max(r["tl"], r["tr"]) + 0.3, A.FAST)
             for side, e, val in ((0, el, r["left"]), (1, er, r["right"])):
                 if e <= 0:
@@ -205,7 +212,8 @@ class TapeGraphic(Graphic):
                 edge = r["edge"] == side
                 colr = colors[side] if edge else th.ink
                 vx = cx - 170 if side == 0 else cx + 170
-                w = D.text(c, val, th.display, 76, colr, vx + (20 if side == 0 else -20) * (1 - A.out_smooth(e)), y, e * e_out,
+                vs = K.fit(val, th.display, 560, 76, 30)  # v0.5.1 a longer value (your own) stays on its side
+                w = D.text(c, val, th.display, vs, colr, vx + (20 if side == 0 else -20) * (1 - A.out_smooth(e)), y + (76 - vs) * 0.6, e * e_out,
                            anchor="r" if side == 0 else "l")
                 if edge and eb > 0:  # the edge: the value underlined in its corner's colour
                     x0 = vx - w if side == 0 else vx

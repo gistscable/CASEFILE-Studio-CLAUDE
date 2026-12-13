@@ -159,8 +159,7 @@ class ReleasesGraphic(Graphic):
             if self.film:
                 D.blit(c, K.icon("play", int(sz * 0.22), th.accent), x + sz * 0.39, y + sz * 0.16, e * e_out)
             title = w["title"].upper()
-            fs = K.fit(title, th.heading, sz - 40, 44, 18, lines=3)
-            lines = D.wrap(title, th.heading, fs, sz - 40)[:3]
+            fs, lines = K.fit_block(title, th.heading, sz - 40, 44, 18, 3, 3, floor=12)
             lh = D.lead(th.heading, fs)
             ty = y + sz * (0.62 if self.film else 0.5) - lh * len(lines) / 2
             for j, line in enumerate(lines):
@@ -263,8 +262,20 @@ class ChartGraphic(Graphic):
                 D.blit(c, K.icon("crown", 70, th.accent), x - 35, y - 118, min(1, e) * e_out)
             num = f"#{q['pos']}"
             ty = y + 44 if y < 760 else y - 150
+            verb = q["verb"] or ""
+            room = min(560, (x1 - x0 - 260) / max(1, n - 1) - 24)
+            vl = None
+            if D.measure(verb, th.label, 22, 0.16)[0] > room:  # v0.5.1 longer words (your own): smaller lines, clear of the next point
+                vs = K.fit(verb, th.label, room, 20, 12, 0.16, lines=2)
+                vl = D.wrap(verb, th.label, vs, int(room), 0.16)[:3]
+                if y >= 760:  # above the point: the extra lines lift the label
+                    ty -= (len(vl) - 1) * D.lead(th.label, vs * 1.35)
             D.text(c, num, th.display, 64, th.ink, x, ty, min(1, e) * e_out, anchor="c")
-            D.text(c, q["verb"], th.label, 22, th.muted, x, ty + 80, min(1, e) * e_out, anchor="c", tracking=0.16)
+            if vl is None:
+                D.text(c, verb, th.label, 22, th.muted, x, ty + 80, min(1, e) * e_out, anchor="c", tracking=0.16)
+            else:
+                for j, line in enumerate(vl):
+                    D.text(c, line, th.label, vs, th.muted, x, ty + 80 + j * D.lead(th.label, vs * 1.35), min(1, e) * e_out, anchor="c", tracking=0.16)
 
 
 # ============================================================ 3. AWARDS AND NOMINATIONS (awards)
@@ -393,8 +404,7 @@ class PostGraphic(Graphic):
         self.words = words
         self.photo_key = self.assets.find(person=p["who"])[0] if p.get("who") else None
         th = self.th
-        self.fs = K.fit(p["quote"], th.body, 1260, 66, 30, lines=5)
-        self.lines = D.wrap(p["quote"], th.body, self.fs, 1260)[:6]
+        self.fs, self.lines = K.fit_block(p["quote"], th.body, 1260, 66, 30, 5, 6)
         self.cue(0.05, "whoosh-short-2", -10, "card")
         self.cue(0.35, "notify-1", -12, "the post")
         self.cue(self.out, "rwhoosh-2", -9, "out")
@@ -544,7 +554,7 @@ class BoxofficeGraphic(Graphic):
             for k in range(3):
                 D.blit(c, D.disc(10, th.c("bg")), bx + 18, by + bh * (0.25 + 0.25 * k) - 5, e * e_out)
             st = r["stat"]
-            shown = st["num"] * f
+            shown = (st["num"] or 0) * f
             dec = st["decimals"]
             txt = f"{st['prefix']}{K.fmt_value(shown, dec) if f < 1 else st['digits']}{st['suffix']}"
             D.text(c, txt, th.display, int(bh * 0.95), th.ink, bx + w + 24, by - bh * 0.02, e * e_out)

@@ -75,6 +75,7 @@ export function normaliseCinematic(it) {
 // clock the other way, so every word and reveal lands when it is said. The start goes on a frame, from EARLY before
 // the first word up to the last word; the end gives the graphic its exit there (at least 0.5 s after the start).
 export const RETIME_EARLY = 3.0;
+export const TYPED_HOLD = 1.0; // the server's LAST_HOLD: a typed line stays on screen at least this long before the exit
 export function retimeCinematic(it, { start, end } = {}) {
   const fps = CINEMATIC_FPS;
   const out = { ...it, words: it.words.map((w) => [...w]), pauses: (it.pauses || []).map((p) => [...p]) };
@@ -82,6 +83,18 @@ export function retimeCinematic(it, { start, end } = {}) {
   delete out.cut_fade;
   const s0 = +it.start;
   const oldEnd = s0 + Math.max(1, Math.round((+it.dur + 0.6) * fps)) / fps;
+  if (it.typed) {
+    // v0.5.0 your own words: it may come up anywhere, each line keeps its own time (the server's cinematic.retime)
+    if (start !== undefined && start !== null && Number.isFinite(+start)) out.start = r3(Math.floor(Math.max(0, +start) * fps + 1e-6) / fps);
+    const s = +out.start;
+    const target = end === undefined || end === null || !Number.isFinite(+end) ? Math.max(oldEnd, s + 1.1) : Math.min(s + 600, Math.max(s + 1.1, +end));
+    out.dur = r3(Math.max(0.5, Math.min(600, target - s - 0.6)));
+    if (end !== undefined && end !== null && out.typed.at) {
+      const need = r3(s + out.dur - TYPED_HOLD);
+      out.typed = { ...out.typed, at: Object.fromEntries(Object.entries(out.typed.at).map(([k, v]) => [k, +v > need ? r3(Math.max(s, need)) : v])) };
+    }
+    return normaliseCinematic(out);
+  }
   if (start !== undefined && start !== null && Number.isFinite(+start)) {
     const first = s0 + it.words[0][1], last = s0 + it.words[it.words.length - 1][1];
     let s = Math.min(Math.max(0, last), Math.max(Math.max(0, first - RETIME_EARLY), +start));
@@ -271,4 +284,55 @@ export function addFromTry(res, collection) {
   if (it.template === "cinematic") return { template: "cinematic", collection, category: ps.category || it.category, start: ps.start, end: ps.end, ...(ps.window ? { window: ps.window } : {}) };
   if (it.template === "sports") return { template: "sports", family: ps.family || it.family, start: ps.start, end: ps.end };
   return { template: it.template, start: ps.start, end: ps.end };
+}
+
+// v0.5.0 Cinematic graphics with your own words (the server's cinetyped.py draws them). A line is a field of the design
+// or one item of a list; `typed.at` holds each line's time (timeline seconds, to the millisecond).
+export function getPath(obj, path) {
+  if (!path) return obj;
+  let cur = obj;
+  for (const part of path.split(".")) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = Array.isArray(cur) ? cur[+part] : cur[part];
+  }
+  return cur;
+}
+
+export function setPath(obj, path, value) {
+  if (!path) return value;
+  const [head, ...rest] = path.split(".");
+  const isIdx = /^\d+$/.test(head);
+  const base = Array.isArray(obj) ? [...obj] : obj && typeof obj === "object" ? { ...obj } : isIdx ? [] : {};
+  const k = isIdx && Array.isArray(base) ? +head : head;
+  base[k] = rest.length ? setPath(base[k], rest.join("."), value) : value;
+  return base;
+}
+
+// The line keys of a design for a payload, in reading order: "fact", "items.0", "items.1"…
+export function typedLines(fields, payload) {
+  const out = [];
+  for (const ln of fields || []) {
+    if (ln.t === "s" || ln.t === "g") out.push({ key: ln.id, line: ln, index: null });
+    else (Array.isArray(payload?.[ln.id]) ? payload[ln.id] : []).forEach((_, i) => out.push({ key: `${ln.id}.${i}`, line: ln, index: i }));
+  }
+  return out;
+}
+
+// A list item added (after `index`, or at the end) or removed: the times of the items after it move with them.
+export function editList(item, listId, op, index, fresh) {
+  const pay = item.payload || {};
+  const list = Array.isArray(pay[listId]) ? [...pay[listId]] : [];
+  const at = { ...((item.typed && item.typed.at) || {}) };
+  const keyed = list.map((_, i) => at[`${listId}.${i}`]);
+  for (const k of Object.keys(at)) if (k.startsWith(listId + ".")) delete at[k];
+  if (op === "add") {
+    const pos = index === null || index === undefined ? list.length : index + 1;
+    list.splice(pos, 0, JSON.parse(JSON.stringify(fresh ?? "")));
+    keyed.splice(pos, 0, undefined);
+  } else {
+    list.splice(index, 1);
+    keyed.splice(index, 1);
+  }
+  keyed.forEach((v, i) => { if (v !== undefined) at[`${listId}.${i}`] = v; });
+  return { payload: { ...pay, [listId]: list }, typed: { ...(item.typed || { from: "narration" }), at } };
 }

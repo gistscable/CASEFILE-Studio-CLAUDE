@@ -256,8 +256,7 @@ class ScoreGraphic(Graphic):
             off = (-80 if side == 0 else 80) * (1 - et)
             D.rect(c, x0 + off, 270, x0 + 620 + off, 276, th.accent if won else th.muted, et * e_out)
             words = name.upper()
-            fs = K.fit(words, th.display, 620, 92, 40, lines=2)
-            lines = D.wrap(words, th.display, fs, 620)[:2]
+            fs, lines = K.fit_block(words, th.display, 620, 92, 40, 2, 2, floor=24)
             lh = D.lead(th.display, fs * 1.08)
             y0 = 300 + (2 - len(lines)) * lh * 0.5
             for j, line in enumerate(lines):
@@ -267,7 +266,11 @@ class ScoreGraphic(Graphic):
         es = A.prog(t, self.t_score, 0.4)
         if es > 0:
             k = A.out_back(es, 1.4)
-            size = max(8, int(200 * (0.6 + 0.4 * k)))
+            full = 200
+            wide = max(D.measure(str(p["left"]), th.display, 200)[0], D.measure(str(p["right"]), th.display, 200)[0])
+            if wide > 145:  # v0.5.1 a longer score (two digits, your own words) stays clear of the names
+                full = max(40, int(200 * 145 / wide))
+            size = max(8, int(full * (0.6 + 0.4 * k)))
             a_ = min(1, es * 2.5) * e_out
             D.text(c, str(p["left"]), th.display, size, th.ink, 905, 330 + (200 - size) * 0.5, a_, anchor="r")
             D.text(c, str(p["right"]), th.display, size, th.ink, 1015, 330 + (200 - size) * 0.5, a_, anchor="l")
@@ -526,6 +529,8 @@ class TransferGraphic(Graphic):
         D.text(c, "TRANSFERS", th.label, 24, th.accent, 120, 104, ek * e_out, tracking=0.22)
         name = (p.get("subject") or "").upper()
         ns = K.fit(name, th.display, 1680, 84, 40)
+        if D.measure(name, th.display, ns)[0] > 1680:  # v0.5.1 a longer name (your own words) still fits the width
+            ns = K.fit(name, th.display, 1680, 40, 18)
         D.text(c, name, th.display, ns, th.ink, 120, 140 + (84 - ns) * 0.6, e_out, clip=(120, 130, 120 + 1700 * A.ease(t, 0.15, 0.45), 260))
         first, last = self.xs[0], self.xs[-1] + self.cw
         pr = A.ease(t, 0.2, max(0.6, self.moves[-1]["t"] - 0.2), A.in_out_cubic) if len(self.moves) > 1 else A.ease(t, 0.2, 0.6)
@@ -537,14 +542,21 @@ class TransferGraphic(Graphic):
             w = self.cw
             sz = max(2, int(26 * A.out_back(min(1, e * 1.4), 1.8)))
             D.blit(c, D.disc(sz, th.c("accent"), th.c("bg"), 3), x - sz / 2 + 13, self.Y - sz / 2, e_out)
-            D.text(c, str(m["year"]), th.display, 76, th.ink, x, self.Y - 150 + 14 * (1 - e), e * e_out)
+            yr = str(m["year"])
+            ysz = 76 if D.measure(yr, th.display, 76)[0] <= w - 10 else K.fit(yr, th.display, w - 10, 76, 20)
+            D.text(c, yr, th.display, ysz, th.ink, x, self.Y - 150 + (76 - ysz) * 0.6 + 14 * (1 - e), e * e_out)
             if m["from"]:
                 frm = m["from"].upper()
                 fs = K.fit(frm, th.label, w - 10, 24, 16, tracking=0.1)
-                D.text(c, frm, th.label, fs, th.muted, x, self.Y + 40, e * e_out, tracking=0.1)
+                if D.measure(frm, th.label, fs, 0.1)[0] <= w - 10:
+                    D.text(c, frm, th.label, fs, th.muted, x, self.Y + 40, e * e_out, tracking=0.1)
+                else:  # v0.5.1 longer words: two smaller lines in the same room, never into the next stop
+                    fs = K.fit(frm, th.label, w - 10, 16, 10, tracking=0.1, lines=2)
+                    fl = D.wrap(frm, th.label, fs, int(w - 10), 0.1)[:2]
+                    for j, line in enumerate(fl):
+                        D.text(c, line, th.label, fs, th.muted, x, self.Y + 26 + j * D.lead(th.label, fs * 1.3), e * e_out, tracking=0.1)
             to = m["to"].upper()
-            ts = K.fit(to, th.heading, w - 10, 44, 22, lines=2)
-            lines = D.wrap(to, th.heading, ts, int(w - 10))[:2]
+            ts, lines = K.fit_block(to, th.heading, int(w - 10), 44, 22, 2, 2, floor=14)
             ty = self.Y + 80
             for j, line in enumerate(lines):
                 D.text(c, line, th.heading, ts, th.ink, x, ty + j * D.lead(th.heading, ts * 1.15), e * e_out)
@@ -562,8 +574,17 @@ class TransferGraphic(Graphic):
                     note = m["note"].upper()
                     nfs = K.fit(note, th.label, w - 44, 22, 14, tracking=0.08)
                     nw = D.measure(note, th.label, nfs, 0.08)[0] + 28
-                    D.blit(c, D.rounded(int(min(w, nw)), 44, 6, (0, 0, 0, 0), D.col(th.accent2), 2), x, ty, min(1, en * 2) * e_out)
-                    D.text(c, note, th.label, nfs, th.accent2, x + 14, ty + 22 - nfs * 0.62, min(1, en * 2) * e_out, tracking=0.08)
+                    if nw - 28 <= w - 44:
+                        D.blit(c, D.rounded(int(min(w, nw)), 44, 6, (0, 0, 0, 0), D.col(th.accent2), 2), x, ty, min(1, en * 2) * e_out)
+                        D.text(c, note, th.label, nfs, th.accent2, x + 14, ty + 22 - nfs * 0.62, min(1, en * 2) * e_out, tracking=0.08)
+                    else:  # v0.5.1 a longer note (your own words): a taller chip, every word in it
+                        nfs = K.fit(note, th.label, w - 44, 16, 11, tracking=0.08, lines=3)
+                        nl = D.wrap(note, th.label, nfs, int(w - 44), 0.08)[:3]
+                        lh = D.lead(th.label, nfs * 1.35)
+                        hh = int(len(nl) * lh + 22)
+                        D.blit(c, D.rounded(int(w), hh, 6, (0, 0, 0, 0), D.col(th.accent2), 2), x, ty, min(1, en * 2) * e_out)
+                        for j, line in enumerate(nl):
+                            D.text(c, line, th.label, nfs, th.accent2, x + 14, ty + 11 + j * lh, min(1, en * 2) * e_out, tracking=0.08)
 
 
 _ROAD_COLORS = ("accent", "accent2", "muted")
@@ -613,6 +634,8 @@ class RoadGraphic(Graphic):
         D.text(c, "CLUB CAREER", th.label, 24, th.accent, self.X0, 104, ek * e_out, tracking=0.22)
         name = (p.get("subject") or "").upper()
         ns = K.fit(name, th.display, 1680, 84, 40)
+        if D.measure(name, th.display, ns)[0] > 1680:  # v0.5.1 a longer name (your own words) still fits the width
+            ns = K.fit(name, th.display, 1680, 40, 18)
         D.text(c, name, th.display, ns, th.ink, self.X0, 140 + (84 - ns) * 0.6, e_out, clip=(120, 130, 120 + 1700 * A.ease(t, 0.15, 0.45), 260))
         n = len(self.stops)
         for i, (s, (xa, xb)) in enumerate(zip(self.stops, self.xs)):
@@ -624,8 +647,7 @@ class RoadGraphic(Graphic):
             ea = A.ease(t, s["t"] + 0.15, A.FAST)
             club = s["to"].upper()
             cw = xb - xa - 8
-            fs = self.cfs
-            lines = D.wrap(club, th.heading, fs, int(cw))[:2]
+            fs, lines = K.fit_block(club, th.heading, int(cw), self.cfs, self.cfs, 2, 2, floor=14)
             lh = D.lead(th.heading, fs * 1.12)
             for j, line in enumerate(lines):
                 D.text(c, line, th.heading, fs, th.ink, xa, self.Y - 60 - (len(lines) - j) * lh + 12 * (1 - ea), ea * e_out)
@@ -749,11 +771,11 @@ class TrophiesGraphic(Graphic):
             pc = A.prog(t, r["t"], 0.6)
             big = int(min(96, rh * 0.62))
             D.text(c, K.counted(r, pc), th.display, big, th.ink, 300, y + (rh - 18 - big * 1.05) / 2, e * e_out, anchor="r")
-            lines = D.wrap(r["label"], th.label, 22, 380)[:2]
+            ls_, lines = K.fit_block(r["label"], th.label, 380, 22, 22, 2, 2, floor=14)
             lh = D.lead(th.label, 28)
             ly = y + (rh - 18 - lh * len(lines)) / 2
             for j, line in enumerate(lines):
-                D.text(c, line, th.label, 22, th.muted, 330, ly + j * lh, e * e_out, tracking=0.12)
+                D.text(c, line, th.label, ls_, th.muted, 330, ly + j * lh, e * e_out, tracking=0.12)
             k = min(12, int(r["num"]))
             sz = int(min(96, rh - 34))
             gap = min(sz + 14, (1800 - 760) / max(1, k))
@@ -897,11 +919,27 @@ class LineupGraphic(Graphic):
                 D.text(c, line, th.display, fs, th.ink, 120, y + j * D.lead(th.display, fs * 1.08), ek * e_out)
             y += len(D.wrap(words, th.display, fs, 780)[:2]) * D.lead(th.display, fs * 1.08) + 36
         if p.get("occasion"):
-            D.text(c, p["occasion"].upper(), th.heading, 32, th.muted, 120, y, ek * e_out, tracking=0.06)
-            y += 70
+            occ = p["occasion"].upper()
+            if D.measure(occ, th.heading, 32, 0.06)[0] <= 780:
+                D.text(c, occ, th.heading, 32, th.muted, 120, y, ek * e_out, tracking=0.06)
+                y += 70
+            else:  # v0.5.1 a longer occasion (your own words) wraps left of the pitch
+                os_, ol = K.fit_block(occ, th.heading, 760, 32, 22, 2, 3, floor=16)
+                for j, line in enumerate(ol):
+                    D.text(c, line, th.heading, os_, th.muted, 120, y + j * D.lead(th.heading, os_ * 1.25), ek * e_out, tracking=0.06)
+                y += len(ol) * D.lead(th.heading, os_ * 1.25) + 34
         ef = A.ease(t, self.t_form, A.FAST)
         if ef > 0:
-            D.text(c, p["formation"], th.display, 200, th.accent, 120, max(y + 10, 500) + 24 * (1 - A.out_smooth(ef)), ef * e_out)
+            form = p["formation"] or ""
+            fy = max(y + 10, 500) + 24 * (1 - A.out_smooth(ef))
+            if D.measure(form, th.display, 200)[0] <= 780:
+                D.text(c, form, th.display, 200, th.accent, 120, fy, ef * e_out)
+            else:  # v0.5.1 longer words stay left of the pitch and above the foot of the frame
+                fs2, fl = K.fit_block(form, th.display, 780, 200, 40, 2, 3, floor=24)
+                while fs2 > 24 and fy + len(fl) * D.lead(th.display, fs2 * 1.05) > 1000:
+                    fs2, fl = fs2 - 4, D.wrap(form, th.display, fs2 - 4, 780)
+                for j, line in enumerate(fl):
+                    D.text(c, line, th.display, fs2, th.accent, 120, fy + j * D.lead(th.display, fs2 * 1.05), ef * e_out)
         for pl in self.players:
             e = A.prog(t, pl["t"], 0.3)
             if e <= 0:

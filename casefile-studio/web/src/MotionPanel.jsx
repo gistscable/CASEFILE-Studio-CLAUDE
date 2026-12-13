@@ -1,6 +1,6 @@
 import React from "react";
 import { Plus, Trash2, Check, RotateCcw, Play, Sparkles, X, Shuffle, Film, Trophy } from "lucide-react";
-import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic, cleanLineAt } from "./motion.js";
+import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic, cleanLineAt, getPath, setPath, typedLines, editList } from "./motion.js";
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
 import { useNiches, nicheOf } from "./NichePicker.jsx";
@@ -190,7 +190,7 @@ function Placement({ value, onChange, disabled, range }) {
   const set = (patch) => onChange({ ...p, ...patch });
   return (
     <div className="mg-place-box">
-      <Step label="Layout size" value={p.scale} display={pct(p.scale)} step={0.05} min={lo} max={hi} disabled={disabled} onChange={(x) => set({ scale: r2(x) })} />
+      <Step label="Layout size" value={p.scale} display={pct(p.scale)} step={lo < 0.5 ? 0.1 : 0.05} min={lo} max={hi} disabled={disabled} onChange={(x) => set({ scale: r2(x) })} />
       <div className="mg-place-row">
         <span>Position</span>
         <div className="mg-place" role="group" aria-label="Position in the frame">
@@ -201,9 +201,9 @@ function Placement({ value, onChange, disabled, range }) {
           })}
         </div>
       </div>
-      <Step label="Nudge across" value={p.x} display={p.x === 0 ? "centre" : `${p.x < 0 ? "←" : "→"} ${Math.round(Math.abs(p.x) * 100)}`} step={0.1} min={-1} max={1}
+      <Step label="Nudge across" value={p.x} display={p.x === 0 ? "centre" : `${p.x < 0 ? "←" : "→"} ${Math.round(Math.abs(p.x) * 100)}`} step={0.05} min={-1} max={1}
         disabled={disabled} onChange={(x) => set({ x: r2(x) })} />
-      <Step label="Nudge up/down" value={p.y} display={p.y === 0 ? "centre" : `${p.y < 0 ? "↑" : "↓"} ${Math.round(Math.abs(p.y) * 100)}`} step={0.1} min={-1} max={1}
+      <Step label="Nudge up/down" value={p.y} display={p.y === 0 ? "centre" : `${p.y < 0 ? "↑" : "↓"} ${Math.round(Math.abs(p.y) * 100)}`} step={0.05} min={-1} max={1}
         disabled={disabled} onChange={(y) => set({ y: r2(y) })} />
     </div>
   );
@@ -252,6 +252,7 @@ function GraphicType({ own, setLook, cat, style, catalog, disabled }) {
   const [lo, hi] = lk.size || [1, 1];
   const proj = (k, text) => `Project${style && from[k] !== "graphic" ? ` (${text})` : ""}`;
   const placeRange = catalog?.type?.place || [0.8, 1];
+  const freeRange = catalog?.type?.free || [0.3, 1];
   return (
     <>
       <div className="mg-sets-head">Type and layout</div>
@@ -272,13 +273,21 @@ function GraphicType({ own, setLook, cat, style, catalog, disabled }) {
           options={[["", proj("mirror", ty.mirror ? "mirrored" : "as designed")], ["design", "As designed"], ["mirror", `Mirrored: ${lk.mirror.toLowerCase()}`]]}
           onChange={(v) => setLook({ mirror: v === "" ? undefined : v === "mirror" })} />
       )}
-      {lk.place ? (
+      {/* v0.5.0 placed by you: any design (a full-screen one too), any size from 30% (catalog.type.free) */}
+      <label className="cs-check">
+        <input type="checkbox" aria-label="Place it freely" checked={own.place?.free === true} disabled={disabled}
+          onChange={(e) => setLook({ place: e.target.checked ? { ...FULL, ...(own.place || ty.place || {}), free: true } : undefined })} />
+        Place it freely (any size and position{lk.place ? "" : ", although it is designed to fill the screen"})
+      </label>
+      {own.place?.free === true ? (
+        <Placement value={own.place} range={freeRange} disabled={disabled} onChange={(pl) => setLook({ place: { ...pl, free: true } })} />
+      ) : lk.place ? (
         <>
           <Placement value={own.place || ty.place || FULL} range={placeRange} disabled={disabled} onChange={(pl) => setLook({ place: pl })} />
           {own.place && <button className="text-link" disabled={disabled} onClick={() => setLook({ place: undefined })}>Use the project's size and position</button>}
         </>
       ) : (
-        <p className="micro-note block">{cat?.label || "This graphic"} fills the screen: it keeps its size and position.</p>
+        <p className="micro-note block">{cat?.label || "This graphic"} fills the screen: it keeps its size and position unless you place it freely.</p>
       )}
     </>
   );
@@ -394,7 +403,150 @@ function LineTimes({ sel, disabled, time, update }) {
   );
 }
 
-function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, previewStatus, time }) {
+// v0.5.0 The words of a cinematic graphic, like a motion graphic's: a box for each field and list item, pre-filled from
+// the narration; what you type is drawn exactly as typed (an empty field is not drawn). Each line has its own time.
+// The server (cinetyped.py) checks every field; the boxes commit when you leave them.
+function TypedField({ f, value, onChange, disabled, id }) {
+  const label = f.label;
+  if (f.kind === "choice") {
+    const opts = f.opts || [];
+    const idx = Math.max(0, opts.findIndex((o) => o[0] === value));
+    return (
+      <label className="field mg-field mg-typed-field">
+        {label}
+        <select aria-label={label} value={String(idx)} disabled={disabled} onChange={(e) => onChange(opts[+e.target.value][0])}>
+          {opts.map((o, i) => <option key={i} value={String(i)}>{o[1]}</option>)}
+        </select>
+      </label>
+    );
+  }
+  if (f.kind === "check") {
+    return (
+      <label className="cs-check mg-typed-field">
+        <input type="checkbox" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        {label}
+      </label>
+    );
+  }
+  const shown = Array.isArray(value) ? value.join(", ") : value === null || value === undefined ? "" : String(value);
+  const commit = (raw) => {
+    if (raw === shown) return;
+    if (f.kind === "int") onChange(raw.trim() === "" ? null : raw.trim());
+    else if (f.kind === "names") onChange(raw.split(",").map((x) => x.trim()).filter(Boolean));
+    else onChange(raw);
+  };
+  const common = {
+    "aria-label": label, placeholder: f.hint ? `${label} (e.g. ${f.hint})` : label, key: id + "|" + shown, defaultValue: shown, disabled,
+    maxLength: f.kind === "long" ? 600 : 300, onBlur: (e) => commit(e.target.value),
+  };
+  return (
+    <label className="field mg-field mg-typed-field">
+      {label}{f.req ? " *" : ""}
+      {f.kind === "long" ? <textarea rows={3} {...common} />
+        : <input {...common} inputMode={f.kind === "int" ? "numeric" : undefined} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />}
+      {f.kind === "date" && <small className="micro-note">A date, e.g. 2021-03-04 or March 4, 2021</small>}
+    </label>
+  );
+}
+
+function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, onNarration }) {
+  const fields = cat?.fields;
+  if (!fields) return null;
+  const pay = sel.payload || {};
+  const typed = sel.typed;
+  const at = { ...(info && info.id === sel.id ? info.typed_at || {} : {}), ...((typed && typed.at) || {}) };
+  const put = (patch) => {
+    const out = { typed: typed || { from: "narration" }, ...patch };
+    update(sel.id, out);
+  };
+  const setField = (path, v) => put({ payload: setPath(pay, path, v) });
+  const setAt = (key, v) => put({ typed: { ...(typed || { from: "narration" }), at: { ...((typed && typed.at) || {}), [key]: round3(v) } } });
+  const missing = info && info.id === sel.id ? info.missing || [] : [];
+  const rows = typedLines(fields, pay);
+  const lineTime = (key, fixed) =>
+    fixed ? <small className="micro-note">comes up with the graphic</small> : typed ? (
+      <div className="mg-still">
+        <Step label="At" value={at[key] ?? sel.start} display={clock(at[key] ?? sel.start)} typed={parseClock} step={0.1} min={0} max={86400} disabled={disabled}
+          onChange={(x) => setAt(key, x)} />
+        <button className="text-link" disabled={disabled} onClick={() => setAt(key, time)}>set to playhead</button>
+      </div>
+    ) : null;
+  return (
+    <>
+      <div className="section-label sub"><span>WORDS</span></div>
+      <p className="micro-note block">
+        {typed
+          ? "Your own words: each one is drawn exactly as you type it. An empty field or line is not drawn."
+          : "From your narration. Type in any box to change the words: they are drawn exactly as you type them, and each line keeps its time (change it below each line)."}
+      </p>
+      {missing.length > 0 && <p className="micro-note block mg-warn">Still to type before it is drawn: {missing.join("; ")}.</p>}
+      {(cat.alts || []).length > 0 && (
+        <div className="st-actions">
+          {cat.alts.map((a) => (
+            <button key={a.category} className="btn" disabled={disabled || !!busy} onClick={() => onAnother(a)}>
+              <Shuffle size={12} /> Another layout: {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {fields.map((ln) => {
+        if (ln.t === "s" || ln.t === "g") {
+          return (
+            <div key={ln.id} className="mg-line mg-typed">
+              <div className="mg-line-head"><b>{ln.label}</b></div>
+              <div className="mg-typed-row">
+                {ln.fields.map((f) => (
+                  <TypedField key={f.k} id={sel.id + ln.id + f.k} f={f} value={getPath(pay, f.k)} disabled={disabled} onChange={(v) => setField(f.k, v)} />
+                ))}
+              </div>
+              {lineTime(ln.id, ln.fixed)}
+            </div>
+          );
+        }
+        const list = Array.isArray(pay[ln.id]) ? pay[ln.id] : [];
+        const full = list.length >= (ln.max || 10);
+        return (
+          <div key={ln.id} className="mg-typed-list">
+            <div className="mg-sets-head">{ln.label}</div>
+            {list.map((el, i) => (
+              <div key={i} className="mg-line mg-typed">
+                <div className="mg-line-head">
+                  <b>{ln.item} {i + 1}</b>
+                  <span className="mg-line-links">
+                    <button className="text-link" disabled={disabled || full} title="Add a line after this one"
+                      onClick={() => put(editList(sel, ln.id, "add", i, ln.new))}>add after</button>
+                    <button className="text-link" disabled={disabled} onClick={() => put(editList(sel, ln.id, "remove", i))}>remove</button>
+                  </span>
+                </div>
+                <div className="mg-typed-row">
+                  {ln.t === "ls" ? (
+                    <TypedField id={sel.id + ln.id + i} f={{ ...ln.fields[0], label: ln.item, kind: ln.names ? "names" : "text" }} value={el} disabled={disabled}
+                      onChange={(v) => setField(`${ln.id}.${i}`, v)} />
+                  ) : ln.fields.map((f) => (
+                    <TypedField key={f.k} id={sel.id + ln.id + i + f.k} f={f} value={getPath(el, f.k)} disabled={disabled}
+                      onChange={(v) => setField(`${ln.id}.${i}.${f.k}`, v)} />
+                  ))}
+                </div>
+                {lineTime(`${ln.id}.${i}`, false)}
+              </div>
+            ))}
+            <button className="btn" disabled={disabled || full} onClick={() => put(editList(sel, ln.id, "add", null, ln.new))}>
+              <Plus size={12} /> Add {ln.item.toLowerCase()}
+            </button>
+          </div>
+        );
+      })}
+      {typed && !typed.at && <p className="micro-note">Timing the lines…</p>}
+      {typed && onNarration && (
+        <p className="micro-note block">
+          <button className="text-link" disabled={disabled || !!busy} onClick={onNarration}>Back to the narration's words</button> (your typing is dropped)
+        </p>
+      )}
+    </>
+  );
+}
+
+function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, onAnother, previewStatus, time }) {
   const cat = categoryOf(catalog, sel);
   const own = sel.look || {};
   const setLook = (patch) => update(sel.id, { look: cleanLook({ ...own, ...patch }) });
@@ -449,8 +601,9 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
           onChange={(v) => v !== sel.category && onRemake(sel, v)} />
       )}
       <p className="micro-note block">
-        It covers {clock(sel.start)}–{clock(sel.end)} and follows the narration word by word; every word on it is from your script.
-        To show another passage, make one from that passage.
+        {sel.typed
+          ? <>It covers {clock(sel.start)}–{clock(sel.end)}. Each line comes in at its own time; a line timed later makes it longer.</>
+          : <>It covers {clock(sel.start)}–{clock(sel.end)} and follows the narration word by word. Type below to use your own words.</>}
       </p>
       <label className="cs-check">
         <input type="checkbox" checked={sel.hide_captions} disabled={disabled} onChange={(e) => update(sel.id, { hide_captions: e.target.checked })} />
@@ -474,7 +627,7 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
             Every word still appears exactly when it is said: an earlier start shows the graphic before its first word (up to {F.early} s), a later
             one shows the words already said at once. A later end holds the last word longer.
           </p>
-          <LineTimes sel={sel} disabled={disabled} time={time} update={update} />
+          {!sel.typed && <LineTimes sel={sel} disabled={disabled} time={time} update={update} />}
           <Choice label="Entrance" value={fx.enter} options={F.enters} disabled={disabled} onChange={(v) => setFx({ enter: v })} />
           <Choice label="Exit" value={fx.exit} options={F.exits} disabled={disabled} onChange={(v) => setFx({ exit: v })} />
           <Step label="Entrance and exit speed" value={fx.speed} display={`${fx.speed}x`} step={0.25} min={F.limits.speed[0]} max={F.limits.speed[1]} disabled={disabled}
@@ -491,6 +644,9 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
           <p className="micro-note block">The sounds stay under the voice (they are lowered while anyone speaks). The speed changes only the entrance and exit, never when the words appear.</p>
         </>
       )}
+
+      <TypedWords sel={sel} cat={cat} info={info} disabled={disabled} busy={busy} time={time} update={update}
+        onAnother={(a) => onAnother(sel, a)} onNarration={sel.typed && sel.score > 0 && sel.window?.[1] > sel.window?.[0] ? () => onRemake(sel, sel.category, true) : null} />
 
       <div className="section-label sub"><span>PHOTOS</span></div>
       {slots === null && <p className="micro-note">Reading the graphic…</p>}
@@ -656,7 +812,7 @@ function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
   );
 }
 
-export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false }) {
+export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onCinematic, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false }) {
   const m = normaliseMotion(project.motion);
   const sel = m.items.find((x) => x.id === selectedId);
   const catalog = useCatalog();
@@ -790,11 +946,35 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       onSeek(item.start);
     });
 
-  // v0.4.62 the same passage made again as another category (it says what the passage lacks if it cannot be)
-  const remake = (it, category) =>
+  // v0.4.62 the same passage made again as another category. v0.5.0 never refused: what the passage has nothing for is
+  // made with the passage's sentences in it for you to edit; a graphic of your own words (no passage) keeps its place.
+  const remake = (it, category, narration = false) =>
     run("regen", async () => {
-      const fresh = await onDraft({ template: "cinematic", collection: it.collection, category, start: it.start, end: it.end, window: it.window, id: it.id });
-      update(it.id, { ...fresh, id: it.id, status: "draft", source: it.source, reason: it.reason, hide_captions: it.hide_captions, look: it.look });
+      const alt = !narration && it.typed && (categoryOf(catalog, it)?.alts || []).find((a) => a.category === category);
+      if (alt) return another(it, alt);
+      const passage = it.window && it.window[1] > it.window[0];
+      const fresh = passage || !onCinematic
+        ? await onDraft({ template: "cinematic", collection: it.collection, category, start: it.start, end: it.end, window: passage ? it.window : undefined, id: it.id })
+        : (await onCinematic("new", { collection: it.collection, category, at: it.start })).item;
+      const keep = { id: it.id, status: "draft", source: it.source, hide_captions: it.hide_captions, look: it.look, fx: it.fx };
+      update(it.id, { ...fresh, ...keep, reason: fresh.typed ? fresh.reason : it.reason, typed: fresh.typed, line_at: undefined });
+    });
+
+  // v0.5.0 the same words in another design that shows them (cinetyped.ALTS)
+  const another = (it, alt) =>
+    run("regen", async () => {
+      const r = await onCinematic("retype", { item: it, collection: alt.collection, category: alt.category });
+      update(it.id, { ...r.item, id: it.id, line_at: undefined });
+    });
+
+  // v0.5.0 a new cinematic graphic from scratch at the playhead (your own words, no passage)
+  const [fresh, setFresh] = React.useState(null);
+  const createNew = () =>
+    run("new", async () => {
+      const r = await onCinematic("new", { collection: coll.key, category: fresh, at: round3(time) });
+      setItems([...m.items, r.item]);
+      onSelect(r.item.id);
+      setFresh(null);
     });
 
   // v0.4.79 a sports graphic made again from its passage as another kind (only if the narration supports it there)
@@ -853,7 +1033,22 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
           <Plus size={12} /> Cinematic from a passage
         </button>
+        {onCinematic && (
+          <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setFresh(fresh ? null : coll.categories[0].key)}>
+            <Plus size={12} /> New cinematic graphic at the playhead
+          </button>
+        )}
       </div>
+      {fresh && coll && (
+        <div className="mg-pick">
+          <Choice label="Type" value={fresh} options={coll.categories.map((k) => [k.key, k.label])} disabled={disabled} onChange={setFresh} />
+          <p className="micro-note block">It comes up at {clock(time)} with empty boxes for your own words (nothing from the narration). An empty field is not drawn.</p>
+          <div className="st-actions">
+            <button className="btn primary" disabled={disabled || !!busy} onClick={createNew}>{busy === "new" ? "Making…" : "Add it"}</button>
+            <button className="text-link" onClick={() => setFresh(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <label className="cs-check">
         <input type="checkbox" aria-label="Use my editing guide for suggestions" checked={m.use_guide === true} disabled={disabled}
           onChange={(e) => save({ use_guide: e.target.checked || undefined })} />
@@ -917,7 +1112,8 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
                 <p className="micro-note">
                   <b>{tryShown ? "On the screen: " : "Ready: "}</b>
                   {tryRes.origin === "example"
-                    ? <>an example of {tryRes.label.toLowerCase()} with made-up words. Your narration has no passage for it{pick.from !== null ? " here" : " yet"}, so it can't be added.{tryRes.about ? ` It needs: ${tryRes.about}` : ""}</>
+                    ? <>an example of {tryRes.label.toLowerCase()} with made-up words. Your narration has no passage it reads on its own{pick.from !== null ? " here" : " yet"}{tryRes.about ? ` (it looks for: ${tryRes.about})` : ""}.
+                      {pick.template === "cinematic" ? " Click sentences below and make it anyway: their words go in it for you to edit." : ""}</>
                     : tryRes.origin === "chosen"
                       ? <>the passage you chose ({clock(tryRes.passage.start)}).</>
                       : <>from your narration at {clock(tryRes.passage.start)}, the nearest passage it fits. Click sentences below to use another.</>}
@@ -976,7 +1172,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       {sel && listOnly && <p className="micro-note block cc-right-hint">Its settings are in the right panel.</p>}
       {sel && !listOnly && sel.template === "cinematic" && (
         <CinematicEditor sel={sel} info={info} images={images} catalog={catalog} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom}
-          onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remake} previewStatus={previewStatus} time={time} />
+          onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remake} onAnother={another} previewStatus={previewStatus} time={time} />
       )}
       {sel && !listOnly && sel.template === "sports" && (
         <SportsEditor sel={sel} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} time={time} previewStatus={previewStatus}

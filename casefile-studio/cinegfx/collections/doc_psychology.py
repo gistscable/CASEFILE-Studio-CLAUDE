@@ -76,8 +76,7 @@ class ConceptGraphic(Graphic):
         p, th = self.p, self.th
         self.t0, self.t1 = K.read_window(self, p["def"])
         self.t_term = max(0.3, self.at(p["phrase"], default=0.5) - 0.05)
-        self.fs = K.fit(p["def"], th.body, 1560, 64, 30, lines=4)
-        self.lines = D.wrap(p["def"], th.body, self.fs, 1560)[:5]
+        self.fs, self.lines = K.fit_block(p["def"], th.body, 1560, 64, 30, 4, 5)
         self.ts = K.fit(p["term"], th.display, 1600, 170, 60)
         lh = int(D.lead(th.body, self.fs) * 1.25)
         self.top = max(200, 540 - (self.ts * 1.32 + 60 + lh * len(self.lines)) / 2)
@@ -155,8 +154,7 @@ class StudyGraphic(Graphic):
         fin = said[0].upper() + said[1:]
         self.f0, self.f1 = K.read_window(self, p["finding"])
         self.f0 = max(self.f0, self.t0 + 0.6)
-        self.fs = K.fit(fin, th.body, 1680, 60, 28, lines=3)
-        self.lines = D.wrap(fin, th.body, self.fs, 1680)[:4]
+        self.fs, self.lines = K.fit_block(fin, th.body, 1680, 60, 28, 3, 4)
         self.cue(0.05, "paper-1", -12, "card")
         self.cue(self.t0, "click-muted-1", -12, "the study")
         if self.t_part:
@@ -175,6 +173,8 @@ class StudyGraphic(Graphic):
             D.text(c, p["who"].upper(), th.heading, 48, th.muted, 120, y, A.ease(t, self.t0 + 0.2, A.FAST) * e_out, tracking=0.04)
             y += 110
         x = 120
+        if self._row_wide():
+            return self._draw_stacked(c, t, y, e_out)
         if self.t_part and p.get("part"):
             ep = A.ease(t, self.t_part, A.FAST)
             pt = p["part"]
@@ -186,6 +186,38 @@ class StudyGraphic(Graphic):
         if p.get("dur"):
             ed = A.ease(t, (self.t_part or self.t0) + 0.4, A.FAST)
             D.text(c, "FOR " + p["dur"].upper(), th.heading, 44, th.muted, x, y + 92, ed * e_out)
+        D.rect(c, 120, 660, 120 + 1680 * A.ease(t, self.f0 - 0.2, 0.5, A.out_cubic), 663, th.c("muted"), e_out * 0.6)
+        lh = int(D.lead(th.body, self.fs) * 1.25)
+        K.reveal(c, self.lines, th.body, self.fs, th.ink, 120, 710, lh, t, self.f0, self.f1, e_out)
+
+    def _row_wide(self):
+        """v0.5.1 whether the number, who and duration (your own words) overrun the one row they share."""
+        th, p = self.th, self.p
+        w = 0
+        if self.t_part and p.get("part"):
+            pt = p["part"]
+            w += D.measure(pt["n"].upper(), th.display, 150)[0] * 1.06 + 24 + D.measure(pt["who"].upper(), th.heading, 44)[0] * 1.08 + 80
+        if p.get("dur"):
+            w += D.measure("FOR " + p["dur"].upper(), th.heading, 44)[0]
+        return w > 1680
+
+    def _draw_stacked(self, c, t, y, e_out):
+        """v0.5.1 the same parts one under the other, each fitted to the width, above the rule at 660."""
+        th, p = self.th, self.p
+        rows = []
+        if self.t_part and p.get("part"):
+            pt = p["part"]
+            rows.append((pt["n"].upper(), th.display, 150, 50, th.accent, A.ease(t, self.t_part, A.FAST)))
+            rows.append((pt["who"].upper(), th.heading, 44, 20, th.ink, A.ease(t, self.t_part, A.FAST)))
+        if p.get("dur"):
+            rows.append(("FOR " + p["dur"].upper(), th.heading, 44, 20, th.muted, A.ease(t, (self.t_part or self.t0) + 0.4, A.FAST)))
+        sizes = [K.fit(txt, key, 1680, start, lo) for txt, key, start, lo, _, _ in rows]
+        total = sum(D.lead(r[1], sz * 1.3) for r, sz in zip(rows, sizes))
+        k = min(1.0, (640 - y) / max(1, total))  # the room down to the rule
+        for (txt, key, start, lo, col, e), sz in zip(rows, sizes):
+            sz = max(14, int(sz * k))
+            D.text(c, txt, key, sz, col, 120, y, e * e_out)
+            y += D.lead(key, sz * 1.3)
         D.rect(c, 120, 660, 120 + 1680 * A.ease(t, self.f0 - 0.2, 0.5, A.out_cubic), 663, th.c("muted"), e_out * 0.6)
         lh = int(D.lead(th.body, self.fs) * 1.25)
         K.reveal(c, self.lines, th.body, self.fs, th.ink, 120, 710, lh, t, self.f0, self.f1, e_out)
@@ -272,8 +304,7 @@ class RingGraphic(Graphic):
         ws = K.fit(who, th.heading, 1800 - tx, 64, 30)
         D.text(c, who, th.heading, ws, th.accent, tx, 380, ew * e_out)
         if p.get("rest"):
-            fs = K.fit(p["rest"], th.body, 1800 - tx, 48, 26, lines=4)
-            lines = D.wrap(p["rest"], th.body, fs, 1800 - tx)[:5]
+            fs, lines = K.fit_block(p["rest"], th.body, 1800 - tx, 48, 26, 4, 5)
             lh = int(D.lead(th.body, fs) * 1.2)
             for j, ln in enumerate(lines):
                 D.text(c, ln, th.body, fs, th.ink, tx, 380 + ws * 1.5 + j * lh, A.ease(t, self.t0 + 0.6 + 0.1 * j, A.FAST) * e_out)
