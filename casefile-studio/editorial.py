@@ -113,8 +113,21 @@ def narration_gate(project):
     return None
 
 
+def is_raw_footage_project(project):
+    """A footage-only edit uses its clips' own sound, not the narrated-episode gates."""
+    scenes = project.get("scenes") or []
+    return (
+        project.get("mode") == "footage"
+        and bool(scenes)
+        and not (project.get("episode") or {}).get("guide")
+        and ((project.get("episode") or {}).get("plan") or {}).get("mode") != "inspection"
+        and all(scene.get("direct_clip") is True for scene in scenes)
+    )
+
+
 def inspect(project, check_files=True):
     scenes = project.get("scenes", [])
+    raw_footage = is_raw_footage_project(project)
     assets = {a["id"]: a for a in project.get("assets", [])}
     sources = project.get("sources", [])
     review = project.get("review", {})
@@ -169,14 +182,14 @@ def inspect(project, check_files=True):
             "edit",
             draft_block=True,
         )
-    if project.get("script_dirty"):
+    if not raw_footage and project.get("script_dirty"):
         add(
             "unapplied_script",
             "Script changes are not applied",
             "Rebuild the timeline, or undo the script changes. Existing edits have not changed.",
             "script",
         )
-    if not script_approved(project):
+    if not raw_footage and not script_approved(project):
         add(
             "script_approval",
             "AI script needs producer approval",
@@ -184,7 +197,7 @@ def inspect(project, check_files=True):
             "script",
         )
     problems = script_problems(project)
-    if problems["unresolved"]:
+    if not raw_footage and problems["unresolved"]:
         add(
             "unresolved_claims",
             "Unresolved factual markers",
@@ -193,7 +206,7 @@ def inspect(project, check_files=True):
             + ". Resolve them before narration or publication.",
             "script",
         )
-    if problems["unknown_sources"]:
+    if not raw_footage and problems["unknown_sources"]:
         add(
             "unknown_sources",
             "Broken source references",
@@ -201,7 +214,7 @@ def inspect(project, check_files=True):
             + ", ".join(problems["unknown_sources"]),
             "research",
         )
-    if not project.get("is_demo"):
+    if not raw_footage and not project.get("is_demo"):
         if not sources:
             add(
                 "no_sources",
@@ -234,7 +247,7 @@ def inspect(project, check_files=True):
         and not scene.get("source_ids")
         and not source_ids(scene.get("narration", ""))
     ]
-    if not project.get("is_demo") and problems["references"] and unlinked:
+    if not raw_footage and not project.get("is_demo") and problems["references"] and unlinked:
         add(
             "unlinked_scene_claims",
             "Some narration has no scene source link",
@@ -250,7 +263,7 @@ def inspect(project, check_files=True):
         ("disclosure", "AI and reconstruction disclosure"),
         ("picture", "Picture, sound, and pacing"),
     ]:
-        if not review.get(field):
+        if not raw_footage and not review.get(field):
             add(
                 "review_" + field,
                 title + " not signed off",
@@ -259,7 +272,7 @@ def inspect(project, check_files=True):
 
     voice = assets.get(project.get("narration_id"))
     music = assets.get(project.get("music_id"))
-    if not voice:
+    if not voice and not raw_footage:
         add(
             "no_narration",
             "No narration track assigned",
@@ -377,6 +390,7 @@ def inspect(project, check_files=True):
                 "Rights notes missing: " + asset.get("name", id),
                 "Document the owner, license/permission, and required attribution in the media library. Notes are a record, not legal clearance.",
                 "edit",
+                severity="warning" if raw_footage else "error",
                 asset_id=id,
             )
         if check_files:
@@ -408,7 +422,7 @@ def inspect(project, check_files=True):
             "script",
             "warning",
         )
-    if project.get("episode"):
+    if project.get("episode") and not raw_footage:
         import episode
 
         for issue in episode.issues(project):
@@ -421,7 +435,7 @@ def inspect(project, check_files=True):
                 "warning" if signed else "error",
                 draft_block=issue["blocks_draft"],
             )
-    if project.get("episode"):
+    if project.get("episode") and not raw_footage:
         # v0.4.99 the other checks the producer signed off (exactly these) stop blocking; they stay listed
         for item in items:
             if item["code"].startswith("episode_") or not (item["blocks_final"] or item["blocks_draft"]):

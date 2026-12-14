@@ -21,6 +21,8 @@ Videos above 300 MB, above 1080p, or in a non-H.264 codec are automatically give
 
 For a direct clip with audio, **Create timed captions** uses the bundled faster-whisper engine locally, without an OpenAI key or provider upload. Choose the selected footage's audio or the uploaded narration audio. Optionally enable **Align wording to uploaded narration script**: Whisper supplies the word timings while the script supplies corrected wording. Without that option, captions preserve what Whisper heard. The first run downloads the selected speech model; later runs can use the local cache. Review recognition carefully, especially names. Captions attach to the clip and follow its split/trim edits. Download the generated SRT, or import an existing SRT for the selected clip; imported cues can also be aligned to the script. Script-aligned wording and caption timings feed the Edit page's caption-aware graphics.
 
+A footage-only project made entirely of direct clips can render a **final** export using each clip's source audio; it does not need a separate narration track or the scripted-episode sign-offs. Missing rights notes remain a preflight warning, and missing/unreadable media still blocks export. Mixed or guide-driven story projects retain their normal narration and editorial review requirements.
+
 ## New in v0.5.2 — upload files up to 10 GB (and set the limit yourself)
 
 The per-file upload limit is now **10 GB** (it was 512 MB). It's one line in `casefile-studio/app.py`:
