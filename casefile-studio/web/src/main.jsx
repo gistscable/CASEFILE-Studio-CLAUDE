@@ -149,6 +149,11 @@ function sceneMax(scene) {
   return scene?.insert_audio ? 21600 : 600;
 }
 
+function rawFootageProject(project) {
+  const scenes = project?.scenes || [];
+  return project?.mode === "footage" && !!scenes.length && !project?.episode?.guide && project?.episode?.plan?.mode !== "inspection" && scenes.every((scene) => scene.direct_clip === true);
+}
+
 function downloadProjectSnapshot(project, onBlocked) {
   const { undo, history, ...snapshot } = project;
   if (window.top !== window && onBlocked) {
@@ -7010,7 +7015,7 @@ function App() {
           onPreflight={() => setModal("preflight")}
           onClose={() => setModal(null)}
           onExport={startRender}
-          initialDraft={!exportFinal}
+          initialDraft={!rawFootageProject(project) && !exportFinal}
         />
       )}
       {modal === "inspector" && (
@@ -7521,6 +7526,7 @@ function ExportModal({
   const [resolution, setResolution] = useState("720p"),
     [draft, setDraft] = useState(initialDraft),
     [captions, setCaptions] = useState(project.captions);
+  const rawFootage = rawFootageProject(project);
   const allReviewed = Object.values(project.review).every(Boolean);
   const inspectionPlan = project.episode?.plan?.mode === "inspection";
   const [allowGuideGaps, setAllowGuideGaps] = useState(false);
@@ -7599,7 +7605,13 @@ function ExportModal({
             label="Burn in captions"
           />
         </div>
-        {!voice && (
+        {!voice && rawFootage && (
+          <div className="notice info">
+            <Volume2 size={16} />
+            <span>Raw-footage export uses each timeline clip’s source audio; a separate narration track is not required.</span>
+          </div>
+        )}
+        {!voice && !rawFootage && (
           <div className="notice warning">
             <VolumeX size={16} />
             <span>
@@ -7644,7 +7656,7 @@ function ExportModal({
             </span>
           </div>
         )}
-        {!draft && !allReviewed && (
+        {!draft && !allReviewed && !rawFootage && (
           <div className="notice warning">
             <ShieldCheck size={16} />
             <span>
@@ -7704,7 +7716,7 @@ function ExportModal({
             (draft && hasGuideGaps && !allowGuideGaps) ||
             (preflight && !preflight.ready_for_draft) ||
             (!draft &&
-              (inspectionPlan || !allReviewed || !preflight?.ready_for_final))
+              (inspectionPlan || (!rawFootage && !allReviewed) || !preflight?.ready_for_final))
           }
           onClick={() =>
             onExport({
