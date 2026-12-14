@@ -332,6 +332,8 @@ def sanitize_scene(scene, asset_ids):
         out["insert_audio"] = True
         if re.fullmatch(r"[a-f0-9]{12}", str(scene.get("soundbite_id") or "")):
             out["soundbite_id"] = scene["soundbite_id"]  # v0.4.91 a soundbite from the Edit page
+    if scene.get("direct_clip") is True and scene.get("direct_script"):
+        out["direct_script"] = str(scene["direct_script"])[:200000]
     if isinstance(scene.get("base_fill"), dict):
         fill = scene["base_fill"]
         out["base_fill"] = {
@@ -1907,33 +1909,8 @@ def transcribe(id: str, asset_id: str, request: Request):
     return spawn(id, "transcription", work)
 
 
-@app.post("/api/projects/{id}/assets/{asset_id}/local-captions")
-async def local_captions(id: str, asset_id: str, request: Request):
-    """Generate timed captions with the bundled local Whisper model; no API key or upload to a provider."""
-    with LOCK:
-        p = project_or_404(id)
-        asset = copy.deepcopy(next((a for a in p["assets"] if a["id"] == asset_id), None))
-    if not asset or asset.get("kind") != "video" or not asset.get("has_audio"):
-        raise HTTPException(422, "Choose a video that contains an audio track.")
-    if not autotiming.available():
-        raise HTTPException(503, f"Local speech recognition is unavailable: {autotiming.unavailable_reason() or 'rebuild the app image'}")
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
-    model = str(body.get("model") or "base")
-    if model not in autotiming.MODELS:
-        raise HTTPException(422, "Choose a supported local speech model.")
-    source = renderer.asset_path(asset)
-    cache = DATA / "cache" / "captions"
-    cache.mkdir(parents=True, exist_ok=True)
-    cache_file = cache / f"{asset_id}-{source.stat().st_size}-{source.stat().st_mtime_ns}-{model}.json"
-    cache_hit = cache_file.exists()
-    try:
-        if cache_hit:
-            words = json.loads(cache_file.read_text(encoding="utf-8"))
-        else:
-            words = await asyncio.to_thread(autotiming.transcribe, source, model, str(DATA / "models"))
-            atomic_json(cache_file, words)
-    except Exception as e:
-        raise HTTPException(422, f"Local transcription failed: {str(e)[:300]}")
+def caption_chunks(words, max_chars=42, max_seconds=5.0):
+    """Group timestamped words into readable caption blocks, keeping each time local to the clip."""
     captions, line, start, end = [], [], None, None
     for word in words:
         text = str(word.get("word", "")).strip()
@@ -1941,16 +1918,180 @@ async def local_captions(id: str, asset_id: str, request: Request):
             continue
         a, b = max(0.0, float(word["start"])), max(0.0, float(word["end"]))
         candidate = " ".join([*line, text])
-        if line and (len(candidate) > 42 or a - start > 5.0):
-            captions.append({"start": start, "end": max(start + 0.08, end), "text": " ".join(line)})
+        if line and (len(candidate) > max_chars or a - start > max_seconds):
+            captions.append({"start": round(start, 3), "end": round(max(start + 0.08, end), 3), "text": " ".join(line)})
             line, start = [], None
         if start is None:
             start = a
         line.append(text)
         end = b
     if line:
-        captions.append({"start": start, "end": max(start + 0.08, end), "text": " ".join(line)})
-    return {"captions": captions[:20000], "model": model, "local": True, "cached": cache_hit}
+        captions.append({"start": round(start, 3), "end": round(max(start + 0.08, end), 3), "text": " ".join(line)})
+    return captions[:20000]
+
+
+def project_caption_script(p, id):
+    """The producer's canonical script, if one is loaded (never inferred from raw footage)."""
+    if p.get("episode"):
+        sources = narration_sources(p, id)
+        return sources.get("script") or sources.get("locked") or p.get("script") or ""
+    return p.get("script") or ""
+
+
+@app.post("/api/projects/{id}/assets/{asset_id}/local-captions")
+async def local_captions(id: str, asset_id: str, request: Request):
+    """Transcribe audio or video locally; optionally align its words to the project's narration script."""
+    with LOCK:
+        p = project_or_404(id)
+        asset = copy.deepcopy(next((a for a in p["assets"] if a["id"] == asset_id), None))
+        scenes = copy.deepcopy(p.get("scenes") or [])
+        narration_id = p.get("narration_id")
+        script = project_caption_script(p, id)
+    if not asset or not asset.get("has_audio"):
+        raise HTTPException(422, "Choose an uploaded audio or video file that contains an audio track.")
+    if not autotiming.available():
+        raise HTTPException(503, f"Local speech recognition is unavailable: {autotiming.unavailable_reason() or 'rebuild the app image'}")
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    model = str(body.get("model") or "base")
+    if model not in autotiming.MODELS:
+        raise HTTPException(422, "Choose a supported local speech model.")
+    scene = next((s for s in scenes if s.get("id") == body.get("scene_id")), None) if body.get("scene_id") else None
+    if body.get("scene_id") and (not scene or not scene.get("direct_clip")):
+        raise HTTPException(422, "Select a direct timeline clip before applying captions.")
+    use_script = body.get("use_script") is True
+    if use_script and not str(script).strip():
+        raise HTTPException(422, "Import or add the narration script first, or turn off script alignment to transcribe what was heard.")
+    try:
+        source = renderer.asset_path(asset)
+        cache = DATA / "cache" / "captions"
+        cache.mkdir(parents=True, exist_ok=True)
+        cache_file = cache / f"{asset_id}-{source.stat().st_size}-{source.stat().st_mtime_ns}-{model}.json"
+        cache_hit = cache_file.exists()
+        if cache_hit:
+            heard = json.loads(cache_file.read_text(encoding="utf-8"))
+        else:
+            heard = await asyncio.to_thread(autotiming.transcribe, source, model, str(DATA / "models"))
+            atomic_json(cache_file, heard)
+    except Exception as e:
+        raise HTTPException(422, f"Local transcription failed: {str(e)[:300]}")
+    words, report = heard, None
+    if use_script:
+        try:
+            words, report = autotiming.align(str(script), heard)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if report["match"] < 0.6:
+            raise HTTPException(422, f"Only {report['match'] * 100:.0f}% of the script matched this audio. Use the footage/audio transcript as heard, or select the matching script/recording.")
+    source_start = 0.0
+    clip_duration = None
+    if scene:
+        clip_duration = float(scene.get("duration") or 0)
+        if asset_id == scene.get("asset_id"):
+            source_start = max(0.0, float(scene.get("trim_start") or 0))
+        elif asset_id == narration_id:
+            if scene.get("audio_start") is not None:
+                source_start = max(0.0, float(scene["audio_start"]))
+            else:
+                scene_index = next((i for i, item in enumerate(scenes) if item.get("id") == scene.get("id")), 0)
+                source_start = sum(max(0.0, float(item.get("duration") or 0)) for item in scenes[:scene_index])
+    window_end = source_start + clip_duration if clip_duration is not None else None
+    applied_words = []
+    for word in words:
+        a, b = float(word["start"]), float(word["end"])
+        if window_end is not None and (b <= source_start or a >= window_end):
+            continue
+        local_a = max(source_start, a) - source_start
+        local_b = min(window_end, b) - source_start if window_end is not None else b
+        if local_b <= local_a:
+            continue
+        applied_words.append({**word, "start": local_a, "end": local_b})
+    captions = caption_chunks(applied_words)
+    srt = autotiming.to_srt(applied_words) if applied_words else ""
+    return {
+        "captions": captions,
+        "srt": srt,
+        "script_text": " ".join(str(w.get("word", "")).strip() for w in applied_words) if use_script else "",
+        "script_aligned": bool(use_script),
+        "match": report["match"] if report else None,
+        "differences": report["difference_count"] if report else 0,
+        "model": model,
+        "local": True,
+        "cached": cache_hit,
+        "source_name": asset.get("name", "audio"),
+    }
+
+
+@app.post("/api/projects/{id}/scenes/{scene_id}/captions/import-srt")
+async def import_scene_srt(id: str, scene_id: str, request: Request):
+    """Import an SRT into one direct clip, optionally using the project script's spelling and word clock."""
+    body = await request.json()
+    srt_text = body.get("srt")
+    if not isinstance(srt_text, str) or len(srt_text) > 40_000_000:
+        raise HTTPException(422, "Upload an SRT file up to 40 MB.")
+    with LOCK:
+        p = project_or_404(id)
+        scene = copy.deepcopy(next((s for s in p.get("scenes", []) if s.get("id") == scene_id), None))
+        script = project_caption_script(p, id)
+    if not scene or not scene.get("direct_clip"):
+        raise HTTPException(422, "Select a direct timeline clip before importing captions.")
+    try:
+        _, lines, cues = captionfix.parse_srt(srt_text)
+        if not cues:
+            raise ValueError("No SRT cues found (number, a time line with -->, then the caption text).")
+        source_start = max(0.0, float(scene.get("trim_start") or 0))
+        source_end = source_start + float(scene.get("duration") or 0)
+        heard = []
+        srt_captions = []
+        for cue in cues:
+            time_line = lines[cue["time_line"]]
+            parts = time_line.split("-->", 1)
+            def parse_stamp(value):
+                match = re.search(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})", value.strip())
+                if not match:
+                    raise ValueError("An SRT cue has an invalid timestamp.")
+                ms = int((match.group(4) + "000")[:3])
+                return int(match.group(1)) * 3600 + int(match.group(2)) * 60 + int(match.group(3)) + ms / 1000
+            if len(parts) != 2:
+                raise ValueError("An SRT cue needs a start and end timestamp.")
+            a, b = parse_stamp(parts[0]), parse_stamp(parts[1])
+            if b <= a:
+                raise ValueError("An SRT cue ends before it starts.")
+            text = re.sub(r"<[^>]+>", "", " ".join(lines[n] for n in cue["text"])).strip()
+            text = re.sub(r"\s+", " ", text)
+            if not text or b <= source_start or a >= source_end:
+                continue
+            aa, bb = max(a, source_start), min(b, source_end)
+            srt_captions.append({"start": aa - source_start, "end": bb - source_start, "text": text})
+            token_list = re.findall(r"\S+", text)
+            weights = [max(1, len(re.sub(r"\W", "", token))) for token in token_list]
+            total_weight = sum(weights) or 1
+            t = aa
+            for token, weight in zip(token_list, weights):
+                e = t + (bb - aa) * weight / total_weight
+                heard.append({"word": token, "start": t, "end": max(t + 0.01, e)})
+                t = e
+        if not srt_captions:
+            raise ValueError("No SRT captions overlap the selected clip's current trim.")
+        script_words, report = None, None
+        if body.get("use_script") is True:
+            if not str(script).strip():
+                raise ValueError("Import or add the narration script first, or turn off script alignment.")
+            script_words, report = autotiming.align(str(script), heard)
+            if report["match"] < 0.6:
+                raise ValueError(f"Only {report['match'] * 100:.0f}% of the script matched this SRT. Choose the matching script or import without script alignment.")
+            local_words = [{**w, "start": max(source_start, float(w["start"])) - source_start,
+                            "end": min(source_end, float(w["end"])) - source_start}
+                           for w in script_words if float(w["end"]) > source_start and float(w["start"]) < source_end]
+            captions = caption_chunks(local_words)
+            direct_script = " ".join(str(w.get("word", "")).strip() for w in local_words)
+            out_srt = autotiming.to_srt(local_words)
+        else:
+            captions, direct_script, out_srt = srt_captions, "", srt_text
+    except (ValueError, TypeError, KeyError) as e:
+        raise HTTPException(422, str(e))
+    return {"captions": captions[:20000], "direct_script": direct_script,
+            "script_aligned": bool(body.get("use_script")), "match": report["match"] if report else None,
+            "srt": out_srt, "cue_count": len(srt_captions)}
 
 
 def apply_plan(p, plan, ai_generated=False):

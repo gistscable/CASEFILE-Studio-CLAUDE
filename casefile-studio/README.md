@@ -19,7 +19,7 @@ In **Edit → Media**, click a video and choose **Add full clip to timeline**, o
 
 Videos above 300 MB, above 1080p, or in a non-H.264 codec are automatically given a 720p H.264 preview copy when added. You can also choose **Make a lighter preview copy** for any video. The copy is only for browser playback; it does not replace or reduce export quality. Generating it can take time and needs extra disk space.
 
-For a direct clip with audio, **Create offline captions** uses the bundled faster-whisper engine locally, without an OpenAI key or provider upload. The first run downloads the selected speech model; later runs can use the local cache. Review recognition carefully, especially names. Captions attach to the clip and follow its split/trim edits.
+For a direct clip with audio, **Create timed captions** uses the bundled faster-whisper engine locally, without an OpenAI key or provider upload. Choose the selected footage's audio or the uploaded narration audio. Optionally enable **Align wording to uploaded narration script**: Whisper supplies the word timings while the script supplies corrected wording. Without that option, captions preserve what Whisper heard. The first run downloads the selected speech model; later runs can use the local cache. Review recognition carefully, especially names. Captions attach to the clip and follow its split/trim edits. Download the generated SRT, or import an existing SRT for the selected clip; imported cues can also be aligned to the script. Script-aligned wording and caption timings feed the Edit page's caption-aware graphics.
 
 ## New in v0.5.2 — upload files up to 10 GB (and set the limit yourself)
 
