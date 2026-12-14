@@ -135,6 +135,8 @@ import {
   validateUpload,
   sendUploadRequest,
   uploadLimits,
+  uploadLimitText,
+  setUploadLimit,
 } from "./Uploads.jsx";
 import { ProductionModal, PreflightModal } from "./ProductionTools.jsx";
 import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other stylesheet
@@ -802,6 +804,7 @@ function App() {
         }).catch(() => {});
         const b = await api("/api/bootstrap");
         setProjectList(b.projects);
+        setUploadLimit(b.config?.max_upload_mb); // v0.5.2 the server's per-file limit (MAX_UPLOAD_MB in app.py)
         setConfig(b.config);
         const last = preference.get("casefile-project");
         const requested = new URLSearchParams(window.location.search).get(
@@ -3066,7 +3069,7 @@ function App() {
             <div className="cc-empty">
               <Upload size={22} />
               <b>{q || unusedOnly ? "Nothing matches" : "Nothing here yet"}</b>
-              <span>{unusedOnly && !q ? "Everything here is already in your edit." : "Import photos, clips and audio. Media: 512 MB/file · 30 files/batch."}</span>
+              <span>{unusedOnly && !q ? "Everything here is already in your edit." : `Import photos, clips and audio. Media: ${uploadLimitText()}/file · 30 files/batch.`}</span>
             </div>
               )}
             </>
@@ -6377,7 +6380,7 @@ function App() {
               }}
             >
               <p className="media-upload-limits">
-                Media limit: {uploadLimits}. TXT/Markdown imports: 1 MB.
+                Media limit: {uploadLimits()}. TXT/Markdown imports: 1 MB.
               </p>
               {!assets.length && (
                 <div
@@ -6387,7 +6390,7 @@ function App() {
                   <Upload size={28} />
                   <h3>Bring your story material.</h3>
                   <p>Drop images, video, audio, or a TXT script here.</p>
-                  <small>Up to 512 MB per file · 30 files per batch</small>
+                  <small>Up to {uploadLimitText()} per file · 30 files per batch</small>
                 </div>
               )}
               {assets.map((a) => (

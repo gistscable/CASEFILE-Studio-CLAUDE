@@ -1890,3 +1890,11 @@ The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soun
 - **Tests:** `tests/test_v051.py` (76: every design with sentence-long words stays in the frame with no markers; nine designs that spilled draw every word with no "…", no spill and no outside; list caps; bracket outcome). 16 of them fail on v0.5.0.
 - **Version:** 0.5.1.
 
+## v0.5.2 — Upload limit 10 GB, one setting
+- **Ask:** "fix the 512 limit for now... hope it won't affect my rendering?" (they asked earlier where to change it if it's just a line).
+- **Server:** `app.MAX_UPLOAD_MB = 10240` (one line near the top of `app.py`), overridable with the env var `CASEFILE_MAX_UPLOAD_MB`. `upload_limit_text()` formats it ("10 GB"). The upload check and its message use it. `public_config` (in `/api/bootstrap` and `/api/config`) returns `max_upload_mb`.
+- **Browser:** `Uploads.jsx` now has `setUploadLimit(mb)` (called from the bootstrap in `main.jsx`), `maxFileBytes()`, `uploadLimitText()` and `uploadLimits()` (now a function). All hard-coded "512 MB" labels (EpisodeSetup narration/music/sources, SimpleDraft, main media panel and dropzone) read it. `fileSize` shows GB.
+- **Big files:** `renderer.waveform` timeout is now `120 + size_MB/25` s, and on timeout it returns `[]` (no waveform) instead of failing and deleting the upload. Probe and thumbnail read only the head of the file. Rendering is unchanged (ffmpeg seeks into sources). Starlette spools an upload to a temp file before it's copied into `data/media`, so an upload briefly needs about 2× its size free.
+- **Tests:** `tests/test_upload_limit_v052.py` (4).
+- **Version:** 0.5.2.
+
