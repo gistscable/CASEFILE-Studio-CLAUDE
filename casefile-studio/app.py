@@ -43,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.5.2", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.5.3", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -255,8 +255,8 @@ def sanitize_scene(scene, asset_ids):
     )
     try:
         minimum = 1 / renderer.FPS if "guide_gap" in scene else 0.5
-        # v0.4.95 a soundbite scene has no 10-minute cap (a long proceeding plays whole)
-        longest = 21600 if scene.get("insert_audio") is True else 600
+        # v0.5.3 full source clips and soundbites support long takes (up to six hours).
+        longest = 21600 if scene.get("insert_audio") is True or scene.get("direct_clip") is True else 600
         out["duration"] = round(
             min(longest, max(minimum, float(scene.get("duration", 5)))), 3
         )
@@ -285,6 +285,12 @@ def sanitize_scene(scene, asset_ids):
     out["asset_id"] = (
         scene.get("asset_id") if scene.get("asset_id") in asset_ids else None
     )
+    if scene.get("direct_clip") is True and out["asset_id"]:
+        out["direct_clip"] = True
+        try:
+            out["clip_volume"] = max(0.0, min(2.0, float(scene.get("clip_volume", 1.0))))
+        except (ValueError, TypeError):
+            raise HTTPException(422, "Clip volume must be a number.")
     out["motion"] = (
         scene.get("motion")
         if scene.get("motion")
@@ -350,7 +356,7 @@ def sanitize_scene(scene, asset_ids):
             out["source_crop_end"] = None
     out["captions_exact"] = scene.get("captions_exact") is True
     out["captions"] = []
-    for c in scene.get("captions", [])[: (20000 if scene.get("insert_audio") is True else 500)]:
+    for c in scene.get("captions", [])[: (20000 if scene.get("insert_audio") is True or scene.get("direct_clip") is True else 500)]:
         try:
             out["captions"].append(
                 {
@@ -737,6 +743,9 @@ async def update_project(id: str, request: Request):
                 sanitize_scene(s, {a["id"] for a in p["assets"]})
                 for s in changes["scenes"]
             ]
+            by_id = {a["id"]: a for a in p["assets"]}
+            if any(s.get("direct_clip") and by_id.get(s.get("asset_id"), {}).get("kind") != "video" for s in p["scenes"]):
+                raise HTTPException(422, "A timeline clip must reference an imported video.")
             if p.get("episode") and p["episode"].get("guide"):
                 # v0.4.33: the rebuild below regenerates guide scenes; keep the
                 # producer's choices (transition, replaced picture, name card…).
@@ -1138,6 +1147,34 @@ async def asset_preview(id: str, asset_id: str):
                 save_project(p)
     if asset.get("preview_error"):
         raise HTTPException(422, asset["preview_error"])
+    return asset
+
+
+@app.post("/api/projects/{id}/assets/{asset_id}/preview-proxy")
+async def asset_preview_proxy(id: str, asset_id: str):
+    """Build a smaller, browser-friendly editing copy. Final renders still use the original."""
+    with LOCK:
+        p = project_or_404(id)
+        asset = copy.deepcopy(next((a for a in p["assets"] if a["id"] == asset_id), None))
+    if not asset or asset.get("kind") != "video":
+        raise HTTPException(404, "Video not found.")
+    try:
+        source = renderer.asset_path(asset)
+        proxy = source.with_name(source.stem + "-preview.mp4")
+        if asset.get("preview_proxy_url") and proxy.exists():
+            return asset
+        await asyncio.to_thread(renderer.make_preview_proxy, source, proxy)
+    except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as e:
+        raise HTTPException(422, f"Could not make the preview copy: {str(e)[:250]}")
+    asset["preview_proxy_path"] = asset_reference(proxy)
+    asset["preview_proxy_url"] = f"/media/{id}/{proxy.name}"
+    with LOCK:
+        p = project_or_404(id)
+        for current in p["assets"]:
+            if current["id"] == asset_id:
+                current.update({k: asset[k] for k in ("preview_proxy_path", "preview_proxy_url")})
+                save_project(p)
+                break
     return asset
 
 
@@ -1868,6 +1905,52 @@ def transcribe(id: str, asset_id: str, request: Request):
         return {"scenes": len(scenes)}
 
     return spawn(id, "transcription", work)
+
+
+@app.post("/api/projects/{id}/assets/{asset_id}/local-captions")
+async def local_captions(id: str, asset_id: str, request: Request):
+    """Generate timed captions with the bundled local Whisper model; no API key or upload to a provider."""
+    with LOCK:
+        p = project_or_404(id)
+        asset = copy.deepcopy(next((a for a in p["assets"] if a["id"] == asset_id), None))
+    if not asset or asset.get("kind") != "video" or not asset.get("has_audio"):
+        raise HTTPException(422, "Choose a video that contains an audio track.")
+    if not autotiming.available():
+        raise HTTPException(503, f"Local speech recognition is unavailable: {autotiming.unavailable_reason() or 'rebuild the app image'}")
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    model = str(body.get("model") or "base")
+    if model not in autotiming.MODELS:
+        raise HTTPException(422, "Choose a supported local speech model.")
+    source = renderer.asset_path(asset)
+    cache = DATA / "cache" / "captions"
+    cache.mkdir(parents=True, exist_ok=True)
+    cache_file = cache / f"{asset_id}-{source.stat().st_size}-{source.stat().st_mtime_ns}-{model}.json"
+    cache_hit = cache_file.exists()
+    try:
+        if cache_hit:
+            words = json.loads(cache_file.read_text(encoding="utf-8"))
+        else:
+            words = await asyncio.to_thread(autotiming.transcribe, source, model, str(DATA / "models"))
+            atomic_json(cache_file, words)
+    except Exception as e:
+        raise HTTPException(422, f"Local transcription failed: {str(e)[:300]}")
+    captions, line, start, end = [], [], None, None
+    for word in words:
+        text = str(word.get("word", "")).strip()
+        if not text:
+            continue
+        a, b = max(0.0, float(word["start"])), max(0.0, float(word["end"]))
+        candidate = " ".join([*line, text])
+        if line and (len(candidate) > 42 or a - start > 5.0):
+            captions.append({"start": start, "end": max(start + 0.08, end), "text": " ".join(line)})
+            line, start = [], None
+        if start is None:
+            start = a
+        line.append(text)
+        end = b
+    if line:
+        captions.append({"start": start, "end": max(start + 0.08, end), "text": " ".join(line)})
+    return {"captions": captions[:20000], "model": model, "local": True, "cached": cache_hit}
 
 
 def apply_plan(p, plan, ai_generated=False):
