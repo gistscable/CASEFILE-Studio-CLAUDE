@@ -511,6 +511,9 @@ function App() {
     [mediaId, setMediaId] = useState(null),
     [frameSize, setFrameSize] = useState({ width: 640, height: 360 }),
     [fullMode, setFullMode] = useState(""),
+    [captionSourceMode, setCaptionSourceMode] = useState("footage"),
+    [captionUseScript, setCaptionUseScript] = useState(false),
+    [lastClipSrt, setLastClipSrt] = useState(null),
     [searchOpen, setSearchOpen] = useState(false), // v0.4.68
     [hoverLook, setHoverLook] = useState(null), // v0.4.69 the look you point at in Filters
     [mediaSort, setMediaSort] = useState("timeline"),
@@ -1794,14 +1797,47 @@ function App() {
   }
   async function captionDirectClip(scene) {
     if (locked || !scene?.direct_clip) return;
-    const source = assets.find((a) => a.id === scene.asset_id);
-    if (!source?.has_audio) return notify("This clip has no audio track to caption.", "info");
+    const sourceId = captionSourceMode === "narration" ? project?.narration_id : scene.asset_id;
+    const source = assets.find((a) => a.id === sourceId);
+    if (!source?.has_audio) return notify(captionSourceMode === "narration" ? "Upload narration audio first." : "This clip has no audio track to caption.", "info");
     setBusy(true);
     try {
-      const result = await api(`/api/projects/${project.id}/assets/${source.id}/local-captions`, "POST", { model: "base" });
-      const next = scenes.map((item) => item.id === scene.id ? { ...item, captions: result.captions } : item);
+      const result = await api(`/api/projects/${project.id}/assets/${source.id}/local-captions`, "POST", {
+        model: "base", scene_id: scene.id, use_script: captionUseScript,
+      });
+      const next = scenes.map((item) => item.id === scene.id ? {
+        ...item, captions: result.captions, ...(result.script_text ? { direct_script: result.script_text } : {}),
+      } : item);
       queueSave({ scenes: next });
-      notify(`${result.captions.length} caption lines created locally${result.cached ? " (cached)" : ""}. Review names and wording.`);
+      setLastClipSrt({ name: `${source.name || "captions"}.srt`, content: result.srt });
+      notify(`${result.captions.length} timed caption lines created locally${result.script_aligned ? " and aligned to the script" : ""}${result.cached ? " (audio cached)" : ""}.`);
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function downloadClipSrt() {
+    if (!lastClipSrt?.content) return;
+    const url = URL.createObjectURL(new Blob([lastClipSrt.content], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = lastClipSrt.name; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function importClipSrt(scene, file) {
+    if (!file || locked) return;
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const result = await api(`/api/projects/${project.id}/scenes/${scene.id}/captions/import-srt`, "POST", {
+        srt: text, use_script: captionUseScript,
+      });
+      const next = scenes.map((item) => item.id === scene.id ? {
+        ...item, captions: result.captions, ...(result.direct_script ? { direct_script: result.direct_script } : {}),
+      } : item);
+      queueSave({ scenes: next });
+      setLastClipSrt({ name: file.name, content: result.srt });
+      notify(`${result.captions.length} timed caption lines imported${result.script_aligned ? " and aligned to the script" : ""}.`);
     } catch (error) {
       report(error);
     } finally {
@@ -3675,12 +3711,26 @@ function App() {
                       />
                       <small>0% mutes this clip. Volume is mixed with narration and music.</small>
                     </label>
-                    {assets.find((a) => a.id === selected.asset_id)?.has_audio && (
-                      <Button className="full" icon={Captions} disabled={locked || busy} onClick={() => captionDirectClip(selected)}>
-                        {busy ? "Transcribing locally…" : selected.captions?.length ? "Regenerate offline captions" : "Create offline captions"}
-                      </Button>
-                    )}
-                    <small>Captions are made on this computer with Whisper; recognition can mishear names. Review before export.</small>
+                    <label className="field">Whisper audio source
+                      <select value={captionSourceMode} onChange={(e) => setCaptionSourceMode(e.target.value)} disabled={busy}>
+                        <option value="footage">Selected footage clip audio</option>
+                        <option value="narration" disabled={!assets.find((a) => a.id === project?.narration_id)?.has_audio}>Uploaded narration audio</option>
+                      </select>
+                    </label>
+                    <label className="field" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input type="checkbox" checked={captionUseScript} onChange={(e) => setCaptionUseScript(e.target.checked)} disabled={busy} />
+                      Align wording to uploaded narration script
+                    </label>
+                    <Button className="full" icon={Captions} disabled={locked || busy || !assets.find((a) => a.id === (captionSourceMode === "narration" ? project?.narration_id : selected.asset_id))?.has_audio} onClick={() => captionDirectClip(selected)}>
+                      {busy ? "Transcribing locally…" : selected.captions?.length ? "Regenerate timed captions" : "Create timed captions"}
+                    </Button>
+                    <Button className="full" disabled={locked || busy} onClick={() => {
+                      const input = document.createElement("input");
+                      input.type = "file"; input.accept = ".srt,text/plain";
+                      input.onchange = () => importClipSrt(selected, input.files?.[0]); input.click();
+                    }}>Import SRT for this clip…</Button>
+                    {lastClipSrt?.content && <Button className="full" onClick={downloadClipSrt}>Download generated SRT</Button>}
+                    <small>Whisper runs locally. Timings come from the selected audio; script alignment changes wording only. Captions and the aligned script drive caption-aware graphics in Edit.</small>
                   </div>
                 )}
                 <div className="field rp-current">

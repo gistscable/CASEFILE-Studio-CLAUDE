@@ -211,12 +211,17 @@ def timeline_words(project):
         if s.get("insert_audio"):
             continue  # a soundbite: not narration
         dur = max(1, round(float(s.get("duration") or 0) * FPS)) / FPS
-        tokens = str(s.get("narration") or "").split()
+        if s.get("direct_clip") and s.get("captions"):
+            # Captions are the current trimmed/split subset of the source; prefer them over the
+            # original aligned script text so later edits never replay words outside this clip range.
+            tokens = [word for caption in s["captions"] for word in str(caption.get("text") or "").split()]
+        else:
+            tokens = str(s.get("direct_script") or s.get("narration") or "").split()
         if not tokens:
             continue
         timed = []
         a0 = s.get("audio_start")
-        if timing and a0 is not None:
+        if timing and a0 is not None and not s.get("direct_clip"):
             a0 = float(a0)
             a1 = a0 + float(s.get("audio_duration") or dur)
             timed = [w for w in timing if a0 - 1e-6 <= float(w["start"]) < a1 - 1e-6]
