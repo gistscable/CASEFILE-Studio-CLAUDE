@@ -151,7 +151,7 @@ function sceneMax(scene) {
 
 function rawFootageProject(project) {
   const scenes = project?.scenes || [];
-  return project?.mode === "footage" && !!scenes.length && !project?.episode?.guide && project?.episode?.plan?.mode !== "inspection" && scenes.every((scene) => scene.direct_clip === true);
+  return !!scenes.length && !project?.episode?.guide && project?.episode?.plan?.mode !== "inspection" && scenes.every((scene) => scene.direct_clip === true);
 }
 
 function downloadProjectSnapshot(project, onBlocked) {

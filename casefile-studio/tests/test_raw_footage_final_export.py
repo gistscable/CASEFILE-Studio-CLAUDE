@@ -6,7 +6,9 @@ import storage
 
 def _direct_footage(isolated):
     _client, root = isolated
-    project = storage.new_project("Raw-footage export", "footage", 25)
+    # Deliberately retain the original session mode: older projects may have been
+    # started as scripts before being repurposed into a source-footage timeline.
+    project = storage.new_project("Raw-footage export", "script", 25)
     media = root / "data" / "media" / project["id"]
     media.mkdir(parents=True, exist_ok=True)
     source = media / "source.mp4"
@@ -69,12 +71,20 @@ def test_raw_footage_can_request_final_render_without_narration(isolated, monkey
     assert response.json() == {"job_id": "test-job"}
 
 
-def test_narrated_story_projects_keep_final_review_requirements(isolated):
+def test_mixed_story_projects_keep_final_review_requirements(isolated):
     project = _direct_footage(isolated)
     project["mode"] = "topic"
+    project["scenes"][0]["direct_clip"] = False
+    project["scenes"][0]["narration"] = "A narrated story scene."
 
     report = editorial.inspect(project)
 
     assert report["ready_for_final"] is False
     assert "no_narration" in {issue["code"] for issue in report["issues"]}
     assert "review_facts" in {issue["code"] for issue in report["issues"]}
+
+
+def test_guide_projects_do_not_use_raw_footage_export_policy(isolated):
+    project = _direct_footage(isolated)
+    project["episode"] = {"guide": {"cues": []}}
+    assert not editorial.is_raw_footage_project(project)

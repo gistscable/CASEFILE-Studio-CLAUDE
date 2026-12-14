@@ -114,11 +114,14 @@ def narration_gate(project):
 
 
 def is_raw_footage_project(project):
-    """A footage-only edit uses its clips' own sound, not the narrated-episode gates."""
+    """A timeline made entirely of direct clips uses source audio, not story/narration gates.
+
+    Project mode can remain `topic`, `script`, or another value after a user repurposes a
+    session as a footage edit, so classify from the actual timeline rather than that stale label.
+    """
     scenes = project.get("scenes") or []
     return (
-        project.get("mode") == "footage"
-        and bool(scenes)
+        bool(scenes)
         and not (project.get("episode") or {}).get("guide")
         and ((project.get("episode") or {}).get("plan") or {}).get("mode") != "inspection"
         and all(scene.get("direct_clip") is True for scene in scenes)
