@@ -140,11 +140,13 @@ import {
 } from "./Uploads.jsx";
 import { ProductionModal, PreflightModal } from "./ProductionTools.jsx";
 import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other stylesheet
+import "./directClips.css"; // v0.5.3 linked source clips and local caption tools
 
-// v0.4.95: a soundbite scene has no maximum length (6 h is only a sanity
-// bound, matching the server); every other scene stays at 10 minutes.
+// v0.5.3 direct source clips and soundbites can run up to six hours; designed scenes
+// retain the established ten-minute cap.
 function sceneMax(scene) {
-  return scene && scene.insert_audio ? 21600 : 600;
+  if (scene?.direct_clip) return Math.max(0.5, Math.min(21600, Number(scene.source_crop_end || 21600) - Number(scene.trim_start || 0)));
+  return scene?.insert_audio ? 21600 : 600;
 }
 
 function downloadProjectSnapshot(project, onBlocked) {
@@ -155,7 +157,7 @@ function downloadProjectSnapshot(project, onBlocked) {
     return;
   }
   snapshot._casefile_export = {
-    version: "0.4.56",
+    version: PACKAGE_VERSION,
     preview_origin: window.location.origin,
     exported_at: new Date().toISOString(),
     media_bytes_included: false,
@@ -708,7 +710,8 @@ function App() {
     scenes.findIndex((s, i) => time < offsets[i] + s.duration),
   );
   const activeScene = scenes[activeIndex] || selected;
-  const visual = assets.find((a) => a.id === activeScene?.asset_id),
+  const visualSource = assets.find((a) => a.id === activeScene?.asset_id),
+    visual = visualSource ? { ...visualSource, url: visualSource.preview_proxy_url || visualSource.url } : null,
     voice = assets.find((a) => a.id === project?.narration_id),
     music = assets.find((a) => a.id === project?.music_id);
   // v0.4.58 Background music in the preview: the export's own layout (where, which part, loops and
@@ -799,7 +802,7 @@ function App() {
         const saved = await cachedSetups().catch(() => []);
         api("/api/browser-session", "POST", {
           origin: window.location.origin,
-          version: "0.4.56",
+          version: PACKAGE_VERSION,
           snapshot: saved[0]?.project || null,
         }).catch(() => {});
         const b = await api("/api/bootstrap");
@@ -876,7 +879,7 @@ function App() {
             if (status !== "newer-saved-copy")
               api("/api/browser-session", "POST", {
                 origin: window.location.origin,
-                version: "0.4.56",
+                version: PACKAGE_VERSION,
                 snapshot: project,
               }).catch(() => {});
           })
@@ -1136,7 +1139,8 @@ function App() {
       source = (activeScene?.audio_start || 0) + local;
     const a = audioRef.current,
       v = videoRef.current;
-    const isBreak = !!activeScene?.insert_audio;
+    const isBreak = !!activeScene?.insert_audio,
+      isDirectClip = !!activeScene?.direct_clip;
     if (a) {
       a.muted = muted || (sfxSolo && soundOn);
       if (a.playbackRate !== previewRate) a.playbackRate = previewRate; // v0.4.89 sped up, pitch kept
@@ -1160,9 +1164,9 @@ function App() {
       else a.pause();
     }
     if (v) {
-      // Source audio is muted, except a producer-cleared audio break.
-      v.muted = muted || !isBreak || (sfxSolo && soundOn) || !rateSound.narration;
-      v.volume = 1;
+      // Source sound plays only for direct-edit clips and explicitly cleared audio breaks.
+      v.muted = muted || (!isBreak && !isDirectClip) || (sfxSolo && soundOn) || !rateSound.narration;
+      v.volume = isDirectClip ? Math.min(1, Math.max(0, Number(activeScene?.clip_volume ?? 1))) : 1;
       if (v.playbackRate !== previewRate) v.playbackRate = previewRate; // v0.4.89
       const trimStart = activeScene?.trim_start || 0;
       const sceneDur = activeScene?.duration || 0;
@@ -1197,6 +1201,10 @@ function App() {
     playing,
     muted,
     activeScene?.id,
+    activeScene?.trim_start,
+    activeScene?.duration,
+    activeScene?.direct_clip,
+    activeScene?.clip_volume,
     voice?.id,
     tab,
     sfxSolo,
@@ -1725,6 +1733,80 @@ function App() {
     setSelectedId(s.id);
     setTime(duration);
     setPlaying(false);
+  }
+  async function addDirectClip(asset, atTime = null) {
+    if (locked || asset?.kind !== "video") return;
+    setBusy(true);
+    try {
+      let clipAsset = asset;
+      const codec = String(asset.codec || "").toLowerCase();
+      const needsProxy = Number(asset.size) > 300 * 1024 * 1024 ||
+        Number(asset.width) > 1920 || Number(asset.height) > 1080 || (codec && !["h264", "avc1"].includes(codec));
+      if (needsProxy && !asset.preview_proxy_url) {
+        notify("Preparing a lightweight edit copy. The original stays untouched for export.", "info");
+        clipAsset = await api(`/api/projects/${project.id}/assets/${asset.id}/preview-proxy`, "POST", {});
+        acceptProject({ ...project, assets: project.assets.map((x) => x.id === clipAsset.id ? clipAsset : x) });
+      }
+      const clipDuration = Math.max(0.5, Math.min(21600, Number(asset.duration) || 0.5));
+      const s = {
+        id: uid(), title: asset.name.replace(/\.[^.]+$/, "").slice(0, 180),
+        chapter: "Case narrative", narration: "", source_ids: [],
+        duration: clipDuration, asset_id: asset.id, direct_clip: true,
+        clip_volume: 1, motion: "none", transition: "none", transition_duration: 0,
+        show_title: false, trim_start: 0, source_crop_end: clipDuration,
+        audio_start: 0, audio_duration: clipDuration, timing: "source-clip", captions: [],
+      };
+      let index = scenes.length, insertAt = duration;
+      if (atTime != null && scenes.length) {
+        index = scenes.findIndex((scene, i) => atTime < (offsets[i] || 0) + scene.duration);
+        if (index < 0) index = scenes.length;
+        insertAt = index < scenes.length ? offsets[index] || 0 : duration;
+      }
+      s.audio_start = insertAt;
+      const next = [...scenes];
+      next.splice(index, 0, s);
+      queueSave({ scenes: next });
+      setSelectedId(s.id);
+      setSelectedTrack({ kind: "visual", sceneId: s.id });
+      setTime(insertAt);
+      setPlaying(false);
+      setTab("edit");
+      setModal(null);
+      notify(`${asset.name} added as a full-length timeline clip. Picture and source sound stay linked.`);
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createPreviewProxy(asset) {
+    if (locked || !asset || asset.preview_proxy_url) return;
+    setBusy(true);
+    try {
+      const updated = await api(`/api/projects/${project.id}/assets/${asset.id}/preview-proxy`, "POST", {});
+      acceptProject({ ...project, assets: project.assets.map((item) => item.id === updated.id ? updated : item) });
+      notify("Lightweight preview ready. Final exports still use your original file.");
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function captionDirectClip(scene) {
+    if (locked || !scene?.direct_clip) return;
+    const source = assets.find((a) => a.id === scene.asset_id);
+    if (!source?.has_audio) return notify("This clip has no audio track to caption.", "info");
+    setBusy(true);
+    try {
+      const result = await api(`/api/projects/${project.id}/assets/${source.id}/local-captions`, "POST", { model: "base" });
+      const next = scenes.map((item) => item.id === scene.id ? { ...item, captions: result.captions } : item);
+      queueSave({ scenes: next });
+      notify(`${result.captions.length} caption lines created locally${result.cached ? " (cached)" : ""}. Review names and wording.`);
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
   }
   function moveScene(id, delta) {
     const list = [...scenes],
@@ -2842,7 +2924,13 @@ function App() {
       <button
         key={a.id}
         className="cc-card"
-        title={`${a.name} · open in the media library`}
+        draggable={a.kind === "video" && !locked}
+        title={a.kind === "video" ? `${a.name} · drag to the timeline or open the media library` : `${a.name} · open in the media library`}
+        onDragStart={(e) => {
+          if (a.kind !== "video") return;
+          e.dataTransfer.setData("application/x-casefile-asset", a.id);
+          e.dataTransfer.effectAllowed = "copy";
+        }}
         onClick={() => {
           setMediaId(a.id);
           setModal("media");
@@ -3574,6 +3662,27 @@ function App() {
                     </button>
                   </div>
                 </div>
+                {selected.direct_clip && (
+                  <div className="direct-clip-tools">
+                    <label className="field">
+                      Source clip volume <b>{Math.round((selected.clip_volume ?? 1) * 100)}%</b>
+                      <input
+                        aria-label="Source clip volume"
+                        type="range" min="0" max="2" step="0.01"
+                        value={selected.clip_volume ?? 1}
+                        disabled={locked}
+                        onChange={(e) => updateScene({ clip_volume: Number(e.target.value) })}
+                      />
+                      <small>0% mutes this clip. Volume is mixed with narration and music.</small>
+                    </label>
+                    {assets.find((a) => a.id === selected.asset_id)?.has_audio && (
+                      <Button className="full" icon={Captions} disabled={locked || busy} onClick={() => captionDirectClip(selected)}>
+                        {busy ? "Transcribing locally…" : selected.captions?.length ? "Regenerate offline captions" : "Create offline captions"}
+                      </Button>
+                    )}
+                    <small>Captions are made on this computer with Whisper; recognition can mishear names. Review before export.</small>
+                  </div>
+                )}
                 <div className="field rp-current">
                   Picture
                   <div className="rp-now">
@@ -4786,6 +4895,19 @@ function App() {
                     className="timeline-content"
                     style={{ width: `${zoom * 100}%` }}
                     onClick={seekTimeline}
+                    onDragOver={(e) => {
+                      if (e.dataTransfer.types.includes("application/x-casefile-asset")) e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      const assetId = e.dataTransfer.getData("application/x-casefile-asset");
+                      const asset = assets.find((a) => a.id === assetId);
+                      if (!asset || asset.kind !== "video") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const at = Math.max(0, Math.min(duration, ((e.clientX - rect.left) / rect.width) * duration));
+                      addDirectClip(asset, at);
+                    }}
                   >
                     <div className="ruler" onPointerDown={scrub} title="Drag to scrub">
                       {(() => {
@@ -4903,9 +5025,9 @@ function App() {
                         const dragging = biteDrag && bite && biteDrag.id === bite.id ? biteDrag : null;
                         return (
                           <button
-                            className={`clip ${selected?.id === s.id ? "selected" : ""} ${s.insert_audio ? "sb-scene" : ""}`}
+                            className={`clip ${selected?.id === s.id ? "selected" : ""} ${s.insert_audio ? "sb-scene" : ""} ${s.direct_clip ? "direct-clip" : ""}`}
                             key={s.id}
-                            title={s.insert_audio ? `${s.title} · plays with its own picture and sound · drag its edges to change where the clip starts or ends` : undefined}
+                            title={s.direct_clip ? `${s.title} · full-length source clip with linked audio · trim, split, reorder or mute` : s.insert_audio ? `${s.title} · plays with its own picture and sound · drag its edges to change where the clip starts or ends` : undefined}
                             onContextMenu={(e) => {
                               if (!bitesOn || locked || s.insert_audio) return;
                               e.preventDefault();
@@ -4929,6 +5051,7 @@ function App() {
                             <span>
                               {String(i + 1).padStart(2, "0")} <i>{s.title}</i>
                               {s.insert_audio && <em className="sb-own">own sound</em>}
+                              {s.direct_clip && <em className="direct-own">source audio</em>}
                             </span>
                             {bite && !locked && (
                               <>
@@ -4974,6 +5097,25 @@ function App() {
                     <div
                       className={`audio-lane voice-lane ${voice ? "has-audio" : ""}`}
                     >
+                      {scenes.some((scene) => scene.direct_clip) && scenes.map((scene, i) => {
+                        if (!scene.direct_clip) return null;
+                        const sourceClip = assets.find((a) => a.id === scene.asset_id);
+                        const peaks = sourceClip?.waveform || [];
+                        const sourceDuration = sourceClip?.duration || 1;
+                        const start = Math.floor(((scene.trim_start || 0) / sourceDuration) * peaks.length);
+                        const end = Math.ceil((((scene.trim_start || 0) + scene.duration) / sourceDuration) * peaks.length);
+                        return (
+                          <button
+                            type="button" key={`direct-audio-${scene.id}`}
+                            className={`source-audio-region ${selected?.id === scene.id ? "selected" : ""}`}
+                            title={`${sourceClip?.name || "Source clip"} audio · click to select · volume ${Math.round((scene.clip_volume ?? 1) * 100)}%`}
+                            style={{ left: `${(offsets[i] / duration) * 100}%`, width: `${(scene.duration / duration) * 100}%` }}
+                            onClick={(e) => { e.stopPropagation(); selectVisualScene(scene, i); }}
+                          >
+                            <Wave values={peaks.slice(start, Math.max(start + 1, end))} color="#ddb96d" />
+                          </button>
+                        );
+                      })}
                       {voice ? (
                         <>
                           {scenes.map((s, i) => {
@@ -5062,7 +5204,7 @@ function App() {
                             {voice.name}
                           </span>
                         </>
-                      ) : (
+                      ) : scenes.some((scene) => scene.direct_clip) ? null : (
                         <button type="button" className="lane-empty" onClick={(e) => { e.stopPropagation(); openLeft("audio", "voice"); }}>
                           <Plus size={11} /> No narration — upload a track or
                           generate a voice
@@ -6449,7 +6591,16 @@ function App() {
                       {a.generated ? "AI-GENERATED" : a.kind.toUpperCase()}
                     </Badge>
                     {a.kind === "video" && (
-                      <SpeedVideo src={a.url} controls playsInline />
+                      <>
+                        <SpeedVideo src={a.preview_proxy_url || a.url} controls playsInline />
+                        {a.preview_proxy_url ? (
+                          <p className="micro-note">Lightweight preview copy ready · export uses the original.</p>
+                        ) : (
+                          <Button className="full" icon={Film} disabled={locked || busy} onClick={() => createPreviewProxy(a)}>
+                            Make a lighter preview copy
+                          </Button>
+                        )}
+                      </>
                     )}
                     {a.kind === "audio" && <audio src={a.url} controls />}
                     {a.kind === "image" && (
@@ -6495,6 +6646,17 @@ function App() {
                         }}
                       >
                         Use in selected scene
+                      </Button>
+                    )}
+                    {a.kind === "video" && (
+                      <Button
+                        className="full"
+                        kind="primary"
+                        icon={Plus}
+                        disabled={locked || busy}
+                        onClick={() => addDirectClip(a)}
+                      >
+                        Add full clip to timeline
                       </Button>
                     )}
                     {(a.has_audio || a.kind === "audio") && (

@@ -1,4 +1,4 @@
-# Casefile Studio v0.4.1
+# Casefile Studio v0.5.3
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,14 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.5.3 — direct, full-length video clips on the edit timeline
+
+In **Edit → Media**, click a video and choose **Add full clip to timeline**, or drag a video from the media cards onto the timeline. It becomes a full-length scene with its picture and source audio linked. The clip volume slider can mute or balance its sound against narration and music. Existing scene tools can trim, split, reorder and delete clips; direct source clips can be up to six hours. Final exports always read the original source file.
+
+Videos above 300 MB, above 1080p, or in a non-H.264 codec are automatically given a 720p H.264 preview copy when added. You can also choose **Make a lighter preview copy** for any video. The copy is only for browser playback; it does not replace or reduce export quality. Generating it can take time and needs extra disk space.
+
+For a direct clip with audio, **Create offline captions** uses the bundled faster-whisper engine locally, without an OpenAI key or provider upload. The first run downloads the selected speech model; later runs can use the local cache. Review recognition carefully, especially names. Captions attach to the clip and follow its split/trim edits.
 
 ## New in v0.5.2 — upload files up to 10 GB (and set the limit yourself)
 

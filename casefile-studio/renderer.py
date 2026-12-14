@@ -119,6 +119,31 @@ PREVIEW_FIND_WIDTH = 480  # the quick pass that finds where the animation is dra
 PREVIEW_LOSSY_ABOVE = 400_000  # bytes: once a still is this big (noisy, photo-like), the rest are lossy
 
 
+def make_preview_proxy(path: Path, out: Path) -> None:
+    """Create a browser-friendly 720p edit proxy; exports always continue to use the source."""
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("FFmpeg is not installed; a smooth preview copy cannot be made.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.stem + ".tmp.mp4")
+    tmp.unlink(missing_ok=True)
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+                "-i", str(path), "-vf",
+                "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
+                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp),
+            ],
+            check=True,
+            timeout=21600,
+        )
+        tmp.replace(out)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def needs_preview(info):
     """Does this uploaded video need a browser-safe copy for the edit preview?"""
     return bool(info and info.get("has_video") and info.get("codec") and info["codec"] not in BROWSER_CODECS)
@@ -1721,6 +1746,26 @@ def render(
             insert_inputs[i] = inputs
             command += ["-i", str(soundbites.get(i, clip_paths[i]))]
             inputs += 1
+        # v0.5.3 Direct-edit clips carry their original source audio as a timeline lane.
+        # Picture export still reads the original full-quality source; these audio inputs are
+        # independently trimmed, positioned and mixed with narration/music below.
+        direct_inputs = {}
+        timeline_at = 0.0
+        for i, scene in enumerate(scenes):
+            if scene.get("direct_clip"):
+                clip = assets.get(scene.get("asset_id"))
+                if clip and clip.get("has_audio"):
+                    direct_inputs[i] = {
+                        "input": inputs,
+                        "path": asset_path(clip),
+                        "start": max(0.0, float(scene.get("trim_start", 0))),
+                        "duration": float(scene["duration"]),
+                        "at": timeline_at,
+                        "volume": max(0.0, min(2.0, float(scene.get("clip_volume", 1.0)))),
+                    }
+                    command += ["-i", str(asset_path(clip))]
+                    inputs += 1
+            timeline_at += float(scene["duration"])
         # v0.4.56: the sound design layer (A4): one stem with every approved effect in place.
         sfx_index, sfx_placed = None, []
         sfx_settings = sfx.normalise(project.get("sound"))
@@ -1765,40 +1810,63 @@ def render(
             vgraph = [f"[{inputs}:a]anull[voice]"]
             inputs += 1
         af += vgraph
+        # Full-length source audio is aligned to each clip's timeline position. It is mixed
+        # non-destructively with narration; volume 0 is the per-clip mute control.
+        direct_labels = []
+        for i, item in direct_inputs.items():
+            label = f"direct{i}"
+            delay_ms = round(item["at"] * 1000)
+            start = item["start"]
+            end = start + item["duration"]
+            af.append(
+                f"[{item['input']}:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS,"
+                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                f"volume={item['volume']},adelay={delay_ms}:all=1,apad,atrim=duration={total}[{label}]"
+            )
+            direct_labels.append(f"[{label}]")
+        has_voice = voice_index is not None or bool(direct_labels)
+        main_bus = "[voice]"
+        if direct_labels:
+            af.append(
+                f"{''.join(direct_labels)}amix=inputs={len(direct_labels)}:duration=longest:normalize=0,"
+                f"apad,atrim=duration={total}[directclips]"
+            )
+            if voice_index is not None:
+                af.append(f"[voice][directclips]amix=inputs=2:duration=first:normalize=0[voiceall]")
+            else:
+                af.append("[directclips]anull[voiceall]")
+            main_bus = "[voiceall]"
         music_duck = music_settings["duck"]
         if music_index is not None:
             af += music_filters
             af.append(f"[mus]volume={volume}[bed]")
         if sfx_index is not None:
-            # narration (and soundbites) first and untouched; the music and the effects ducked under it
-            duck = sfx_settings["duck"] and voice_index is not None
-            if voice_index is not None:
+            # The combined source/narration bus is preserved; music and effects can duck underneath it.
+            duck = sfx_settings["duck"] and has_voice
+            if has_voice:
                 outs = "[main]" + ("[side]" if music_index is not None and music_duck else "") + ("[fxkey]" if duck else "")
-                af.append(f"[voice]asplit={outs.count('[')}{outs}" if outs.count("[") > 1 else "[voice]anull[main]")
-            if voice_index is not None and music_index is not None:
+                af.append(f"{main_bus}asplit={outs.count('[')}{outs}" if outs.count("[") > 1 else f"{main_bus}anull[main]")
+            if has_voice and music_index is not None:
                 af.append(f"[bed][side]{MUSIC_DUCK}[ducked]" if music_duck else "[bed]anull[ducked]")
             af += sfx.mix_filters(sfx_index, total, "[fxkey]" if duck else None, duck)
-            parts = (["[main]"] if voice_index is not None else []) + (
-                (["[ducked]"] if voice_index is not None else ["[bed]"]) if music_index is not None else []) + ["[fx]"]
+            parts = (["[main]"] if has_voice else []) + (
+                (["[ducked]"] if has_voice else ["[bed]"]) if music_index is not None else []) + ["[fx]"]
             if len(parts) > 1:
                 af.append(f"{''.join(parts)}amix=inputs={len(parts)}:duration=first:normalize=0,{SFX_LIMIT}[aout]")
             else:
                 af.append(f"[fx]{SFX_LIMIT}[aout]")
             audio = "[aout]"
-        elif voice_index is not None and music_index is not None:
+        elif has_voice and music_index is not None:
             af += [
-                "[voice]asplit=2[main][side]",
+                f"{main_bus}asplit=2[main][side]",
                 f"[bed][side]{MUSIC_DUCK}[ducked]",
                 f"[main][ducked]amix=inputs=2:duration=first:normalize=0,{SFX_LIMIT}[aout]",
             ] if music_duck else [
-                f"[voice][bed]amix=inputs=2:duration=first:normalize=0,{SFX_LIMIT}[aout]",
+                f"{main_bus}[bed]amix=inputs=2:duration=first:normalize=0,{SFX_LIMIT}[aout]",
             ]
-            # v0.4.58: the same transparent limiter as the effects mix — the default alimiter delayed
-            # the narration and soundbites by 239 samples (5 ms) and raised them ~0.45 dB whenever
-            # music played without effects
             audio = "[aout]"
-        elif voice_index is not None:
-            audio = "[voice]"
+        elif has_voice:
+            audio = main_bus
         elif music_index is not None:
             audio = "[bed]"
         else:
