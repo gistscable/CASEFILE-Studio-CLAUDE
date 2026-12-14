@@ -43,7 +43,22 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.5.1", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.5.2", docs_url="/api/docs")
+
+# v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
+# /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
+# environment (for example CASEFILE_MAX_UPLOAD_MB=20480 for 20 GB) without editing the code.
+MAX_UPLOAD_MB = 10240
+try:
+    MAX_UPLOAD_MB = max(1, int(os.environ.get("CASEFILE_MAX_UPLOAD_MB") or MAX_UPLOAD_MB))
+except ValueError:
+    pass
+
+
+def upload_limit_text(mb=None):
+    """'10 GB' / '512 MB': the limit as people read it."""
+    mb = MAX_UPLOAD_MB if mb is None else mb
+    return f"{mb / 1024:g} GB" if mb >= 1024 and mb % 1024 == 0 else (f"{mb / 1024:.1f} GB" if mb >= 1024 else f"{mb} MB")
 
 
 @app.middleware("http")
@@ -159,6 +174,7 @@ def public_config(request):
         "research_model": cfg.get("research_model", "gpt-4.1"),
         "speech_model": cfg.get("speech_model", "gpt-4o-mini-tts"),
         "voice": cfg.get("voice", "onyx"),
+        "max_upload_mb": MAX_UPLOAD_MB,  # v0.5.2 the per-file upload limit (the browser checks against it)
     }
 
 
@@ -959,9 +975,9 @@ async def upload(
             with path.open("wb") as out:
                 while chunk := await file.read(1024 * 1024):
                     size += len(chunk)
-                    if size > 512 * 1024 * 1024:
+                    if size > MAX_UPLOAD_MB * 1024 * 1024:
                         raise ValueError(
-                            "Each file must be smaller than 512 MB in this prototype."
+                            f"Each file must be smaller than {upload_limit_text()} (MAX_UPLOAD_MB in app.py)."
                         )
                     out.write(chunk)
             if suffix in [".txt", ".md"]:

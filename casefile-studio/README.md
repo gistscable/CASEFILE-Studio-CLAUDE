@@ -13,6 +13,21 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.5.2 — upload files up to 10 GB (and set the limit yourself)
+
+The per-file upload limit is now **10 GB** (it was 512 MB). It's one line in `casefile-studio/app.py`:
+
+```python
+MAX_UPLOAD_MB = 10240
+```
+
+Change the number and restart the app, or set the environment variable `CASEFILE_MAX_UPLOAD_MB` (for example
+`CASEFILE_MAX_UPLOAD_MB=20480` for 20 GB) without editing the code. The browser takes the limit from the server, so
+every check and every "per file" label follows that one number, and you don't need to rebuild the frontend. Rendering
+is unchanged. Bigger files just take longer to upload and to read for their sound wave. A file whose sound wave takes
+too long is still added, without the wave picture, instead of failing. During an upload the file briefly takes about
+twice its size on disk (a temporary copy while it arrives, then the project copy), so keep free space for that.
+
 ## New in v0.5.1 — your words stay inside their boxes
 
 Words you type into a cinematic graphic (or that a passage puts there) no longer fall out of their containers. In every
@@ -126,7 +141,7 @@ The exact supplied guide is retained at `examples/the-last-timeline/editing-guid
 - Guide-scoped **Automatic / Main / Alternative** selection per placement. A missing/unusable main can use a named, linked, guide-permitted alternative; user choices are validated against the guide. Text-only visual rules require an explicit matching choice rather than random substitution.
 - Explicit placement/source-library alternative fields and positive local conditional rules are read. Negated/global research mentions do not become substitution permissions. Main/alternative source clocks, labels and review records stay separate.
 - The counter now says **Final placement sign-offs** and explicitly explains that zero is okay for inspection. Timing/transcript/caption/placement controls have plain-language help; sign-offs do not perform synchronization or import visuals.
-- **Real XHR upload progress** displays bytes and percentage, followed by a distinct media-processing phase. The bar is brought into view. Visible current limits: **512 MB per media file, 30 files per batch**; oversized/count-invalid selections are rejected before upload.
+- **Real XHR upload progress** displays bytes and percentage, followed by a distinct media-processing phase. The bar is brought into view. Visible current limits: **10 GB per media file (MAX_UPLOAD_MB, since v0.5.2), 30 files per batch**; oversized/count-invalid selections are rejected before upload.
 - Sub-second remaining gaps use millisecond display, not a misleading 0:00 label.
 
 Read **[GUIDE-ALTERNATIVES.md](GUIDE-ALTERNATIVES.md)**. The actual updated 44-placement guide has not yet been supplied in this workspace; do not claim the user's two specific missing sources have been resolved from synthetic tests alone.
@@ -395,7 +410,7 @@ Also verified: the approximately 88-second 720p silent fictional demo, short rea
 - **Single shared workspace, no user authentication.** Do not expose this prototype publicly or upload confidential evidence. Production needs authentication, per-user authorization, private object storage, signed downloads, retention/deletion controls, and an audit trail.
 - Jobs run in a thread pool; one CPU render runs at a time. Interrupted jobs are marked after restart, not automatically resumed. Guided production can reuse already-saved stages when you explicitly run it again; it cannot recover an in-flight provider request. Cancellation/errors can still incur provider charges. Projects are read-only during non-render production jobs. A production system needs a durable queue, managed workers, quotas, and observability.
 - CPU rendering can take substantial time for a 20–40 minute episode. The synthetic 480p test is only one measured media mix; no production performance or load guarantee is made.
-- Import limit: **512 MB per file, 30 files per batch**. Project limit: **400 scenes**, up to **90 minutes** exported. Large camera masters may need external proxy/transcode storage.
+- Import limit: **10 GB per file by default (`MAX_UPLOAD_MB` in `app.py`, or `CASEFILE_MAX_UPLOAD_MB`), 30 files per batch**. Project limit: **400 scenes**, up to **90 minutes** exported. Large camera masters may need external proxy/transcode storage.
 - Supported output is **16:9** and **9:16**, up to **4K (2160p, since v0.4.96)**, at **24 fps**. No HDR, broadcast color management, multicam, ripple-edit parity with a professional NLE, or NLE interchange export is implemented.
 - Browser monitor/mix is an approximate editing preview; the downloaded MP4 is authoritative. Export applies the selected subtitles/titles and music processing. Guide narration stays a continuous master; the legacy nonguide renderer also levels narration.
 - Script-derived captions are estimated. Generated narration is scene-aligned, not word-aligned. Transcription gives source-segment alignment but still requires recognition/timing review.

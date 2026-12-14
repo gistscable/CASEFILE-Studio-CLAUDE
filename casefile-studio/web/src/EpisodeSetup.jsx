@@ -32,7 +32,7 @@ import BaseImages from "./BaseImages.jsx";
 import FetchPanel from "./FetchPanel.jsx";
 import VoiceTiming from "./VoiceTiming.jsx";
 import { keepWorkingFiles } from "./MediaSession.js";
-import { UploadProgress, validateUpload, uploadLimits } from "./Uploads.jsx";
+import { UploadProgress, validateUpload, uploadLimits, uploadLimitText } from "./Uploads.jsx";
 const tc = (n) => {
   n = Math.max(0, Number(n) || 0);
   return `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, "0")}`;
@@ -1052,7 +1052,7 @@ export default function EpisodeSetup({
             )}
             <FilePick
               label="Upload finished narration"
-              limit="512 MB maximum · one narration file at a time"
+              limit={`${uploadLimitText()} maximum · one narration file at a time`}
               accept="audio/*,.mp3,.wav,.m4a,.flac"
               disabled={disabled || project.is_demo}
               onFiles={(f) => media("narration_id", f)}
@@ -1130,7 +1130,7 @@ export default function EpisodeSetup({
             )}
             <FilePick
               label="Upload background music"
-              limit="512 MB maximum · one music file at a time"
+              limit={`${uploadLimitText()} maximum · one music file at a time`}
               accept="audio/*,.mp3,.wav,.m4a,.flac"
               disabled={disabled || project.is_demo}
               onFiles={(f) => media("music_id", f)}
@@ -1610,8 +1610,8 @@ export default function EpisodeSetup({
               </button>
             </div>
             <p className="upload-limit-hint">
-              Media limit: {uploadLimits}. The limit is per file, not 512 MB for
-              the whole batch.
+              Media limit: {uploadLimits()}. The limit is per file, not{" "}
+              {uploadLimitText()} for the whole batch.
             </p>
             {transfer?.role === "sources" && (
               <UploadProgress progress={transfer} />

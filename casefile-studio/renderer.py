@@ -224,25 +224,34 @@ def preview_frames(path: Path, folder: Path, seconds=PREVIEW_MAX_SECONDS):
 
 
 def waveform(path: Path, bins=160):
-    out = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-i",
-            str(path),
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            "800",
-            "-f",
-            "f32le",
-            "pipe:1",
-        ],
-        capture_output=True,
-        timeout=120,
-    )
+    # v0.5.2 big files (several GB) are read whole to find their sound: more time for them, and a file that still
+    # takes too long is kept without a waveform (the picture in the audio track) instead of failing its upload.
+    try:
+        size_mb = Path(path).stat().st_size / 1048576
+    except OSError:
+        size_mb = 0
+    try:
+        out = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                str(path),
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "800",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            capture_output=True,
+            timeout=max(120, 120 + size_mb / 25),
+        )
+    except subprocess.TimeoutExpired:
+        return []
     samples = np.frombuffer(out.stdout, dtype=np.float32)
     if len(samples) == 0:
         return []

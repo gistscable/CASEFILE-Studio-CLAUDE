@@ -8,7 +8,7 @@ import {
   Film,
   CheckCircle2,
 } from "lucide-react";
-import { UploadProgress, uploadLimits } from "./Uploads.jsx";
+import { UploadProgress, uploadLimits, uploadLimitText } from "./Uploads.jsx";
 
 function Pick({
   label,
@@ -119,7 +119,7 @@ export default function SimpleDraft({
           >
             {voice ? "Replace recording" : "Choose recording"}
           </Pick>
-          <span className="simple-file-limit">512 MB per file</span>
+          <span className="simple-file-limit">{uploadLimitText()} per file</span>
         </div>
         <div className="simple-file">
           <FolderOpen size={19} />
@@ -140,7 +140,7 @@ export default function SimpleDraft({
           >
             Choose source files
           </Pick>
-          <span className="simple-file-limit">{uploadLimits}</span>
+          <span className="simple-file-limit">{uploadLimits()}</span>
         </div>
       </div>
       {!docs && (

@@ -1,12 +1,25 @@
 import React from "react";
 
-export const MAX_FILE_BYTES = 512 * 1024 * 1024;
+// v0.5.2 the per-file limit comes from the server (MAX_UPLOAD_MB in app.py, sent with /api/bootstrap): set once the
+// app has loaded, so the checks here and every label follow the one number. 10 GB until then (the server default).
+let maxUploadMb = 10240;
+export function setUploadLimit(mb) {
+  const n = Number(mb);
+  if (Number.isFinite(n) && n >= 1) maxUploadMb = Math.round(n);
+}
+export const maxFileBytes = () => maxUploadMb * 1024 * 1024;
+export const uploadLimitText = () =>
+  maxUploadMb >= 1024
+    ? `${Number.isInteger(maxUploadMb / 1024) ? maxUploadMb / 1024 : (maxUploadMb / 1024).toFixed(1)} GB`
+    : `${maxUploadMb} MB`;
 export const MAX_UPLOAD_FILES = 30;
-export const uploadLimits = "512 MB per file · up to 30 files per batch";
+export const uploadLimits = () => `${uploadLimitText()} per file · up to ${MAX_UPLOAD_FILES} files per batch`;
 export const fileSize = (bytes = 0) =>
-  bytes >= 1048576
-    ? `${(bytes / 1048576).toFixed(1)} MB`
-    : `${Math.round(bytes / 1024)} KB`;
+  bytes >= 1073741824
+    ? `${(bytes / 1073741824).toFixed(2)} GB`
+    : bytes >= 1048576
+      ? `${(bytes / 1048576).toFixed(1)} MB`
+      : `${Math.round(bytes / 1024)} KB`;
 
 export function validateUpload(files) {
   const list = Array.from(files || []);
@@ -14,10 +27,10 @@ export function validateUpload(files) {
     throw new Error(
       `Choose up to ${MAX_UPLOAD_FILES} files per batch. Nothing was uploaded.`,
     );
-  const tooLarge = list.find((file) => file.size > MAX_FILE_BYTES);
+  const tooLarge = list.find((file) => file.size > maxFileBytes());
   if (tooLarge)
     throw new Error(
-      `${tooLarge.name} is ${fileSize(tooLarge.size)}. The limit is 512 MB per file. Nothing was uploaded; use a smaller copy, not a different filename.`,
+      `${tooLarge.name} is ${fileSize(tooLarge.size)}. The limit is ${uploadLimitText()} per file. Nothing was uploaded; use a smaller copy, not a different filename.`,
     );
   return list;
 }
