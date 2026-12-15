@@ -7,6 +7,7 @@ from typing import Callable
 from editorial import strip_references
 import captionstyle
 import effects
+import grading
 import cta
 import watermark
 import picture
@@ -94,7 +95,19 @@ def probe(path: Path) -> dict:
         # v0.4.47: what the browser needs to know to play it in the preview.
         "codec": (video or {}).get("codec_name"),
         "alpha": _has_alpha(video),
+        # v0.5.5 the clip's frame rate (the export can keep 30 or 60) and whether it is HDR
+        "fps": _frame_rate(video),
+        "hdr": grading.is_hdr(video),
     }
+
+
+def _frame_rate(video):
+    try:
+        num, _, den = str((video or {}).get("avg_frame_rate") or (video or {}).get("r_frame_rate") or "").partition("/")
+        rate = float(num) / float(den or 1)
+        return round(rate, 3) if 1 <= rate <= 240 else None
+    except (ValueError, ZeroDivisionError):
+        return None
 
 
 def _has_alpha(video):
@@ -130,11 +143,16 @@ def make_preview_proxy(path: Path, out: Path) -> None:
         # v0.5.4 at a lower CPU priority: an export started while a long video's edit copy is
         # being made gets the processor first (the copy only finishes a little later)
         nice = ["nice", "-n", "10"] if shutil.which("nice") else []
+        vf = "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        transfer = hdr_transfer(path, {})
+        if transfer and filter_available("zscale"):
+            # v0.5.5 an HDR clip (an iPhone's HEVC) is previewed with the colour the export gives it,
+            # not flat and grey; 8-bit, as browsers do not play 10-bit H.264
+            vf += "," + grading.tonemap(transfer)
         subprocess.run(
             nice + [
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-                "-i", str(path), "-vf",
-                "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-i", str(path), "-vf", vf + ",format=yuv420p",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
                 "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp),
             ],
@@ -145,6 +163,84 @@ def make_preview_proxy(path: Path, out: Path) -> None:
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
+
+
+_FILTERS: dict[str, bool] = {}
+
+
+def filter_available(name: str) -> bool:
+    """v0.5.5 Does this FFmpeg have the filter (zscale needs FFmpeg built with zimg)?"""
+    if name not in _FILTERS:
+        try:
+            out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+            _FILTERS[name] = bool(re.search(rf"^\s*\S+\s+{re.escape(name)}\s", out, re.M))
+        except (OSError, subprocess.SubprocessError):
+            _FILTERS[name] = False
+    return _FILTERS[name]
+
+
+def color_info(path: Path) -> dict:
+    """v0.5.5 The first video stream's colour tags (transfer, primaries, matrix, pixel format)."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=color_transfer,color_primaries,color_space,pix_fmt", "-of", "json", str(path)],
+                           capture_output=True, text=True, timeout=40)
+        streams = json.loads(r.stdout or "{}").get("streams") or [{}]
+        return streams[0] if r.returncode == 0 else {}
+    except Exception:  # an unreadable file is simply not HDR: the caller carries on as before
+        return {}
+
+
+def hdr_transfer(path, cache: dict) -> str:
+    """"smpte2084" (PQ) or "arib-std-b67" (HLG) for HDR footage, else "" (checked once per file)."""
+    key = str(path)
+    if key not in cache:
+        info = color_info(path)
+        cache[key] = info.get("color_transfer", "") if grading.is_hdr(info) else ""
+    return cache[key]
+
+
+def graded_still(project: dict, scene: dict, t: float, w: int) -> bytes:
+    """v0.5.5 One export frame of a scene's picture as a JPEG `w` wide: crop, fit, HDR tone mapping,
+    the look, the colour grade and the picture effects, exactly as render() builds them (titles,
+    graphics and camera moves are left out). For checking the live preview's grade."""
+    assets = {a["id"]: a for a in project.get("assets", [])}
+    asset = assets.get(scene.get("asset_id"))
+    if not asset or asset.get("kind") not in ("image", "video"):
+        raise ValueError("This scene has no photo or video to grade.")
+    src = asset_path(asset)
+    if not Path(src).is_file():
+        raise ValueError("The scene's media file is missing.")
+    width, height = effects.frame_size("720p" if w <= 1280 else "1080p", effects.aspect_of(project))
+    is_video = asset["kind"] == "video"
+    fit = picture.fit_of(project, scene, asset)
+    vf = picture.crop_filter(picture.crop_of(asset)) + picture.fit_filter(fit, width, height)
+    if is_video:
+        transfer = hdr_transfer(src, {})
+        if transfer and filter_available("zscale"):
+            vf = picture.crop_filter(picture.crop_of(asset)) + grading.hdr_to_sdr(width, height, transfer) + "," + picture.fit_filter(fit, width, height)
+    stages = effects.picture_stages(project.get("look", "noir"), project.get("effects"), width, height)
+    lut_paths = {}
+    for lut in project.get("luts") or []:
+        try:
+            lut_paths[lut["id"]] = resolve_asset(lut.get("path"))
+        except (ValueError, KeyError, TypeError):
+            pass
+    with tempfile.TemporaryDirectory(prefix="casefile-grade-") as folder:
+        colour, sharp = grading.filters(project, scene, Path(folder), lut_paths, is_video)
+        for part in stages["grade"] + colour + sharp + stages["vignette"] + stages["grain"] + stages["letterbox"]:
+            vf += "," + part
+        h = max(2, round(height * w / width / 2) * 2)
+        # video is BT.709 (as browsers show it); a JPEG holds BT.601, so convert through RGB
+        to_rgb = "scale=in_color_matrix=bt709:in_range=tv,format=rgb24," if is_video else ""
+        seek = ["-ss", f"{max(0.0, float(scene.get('trim_start', 0) or 0) + float(t)):.3f}"] if is_video else []
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *seek, "-i", str(src), "-filter_complex",
+                            f"[0:v]{vf},{to_rgb}scale={w}:{h}:flags=lanczos,format=yuvj420p[v]", "-map", "[v]",
+                            "-frames:v", "1", "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "-"],
+                           capture_output=True, timeout=120)
+        if r.returncode or not r.stdout:
+            raise ValueError("Could not render the frame: " + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no picture"])[-1][:200])
+        return r.stdout
 
 
 def needs_preview(info):
@@ -576,12 +672,38 @@ def video_encoder() -> tuple[str, str | None]:
     return VIDEOTOOLBOX, None
 
 
-def video_codec_args(encoder: str, width: int, height: int, threads: str) -> list[str]:
+EXPORT_FPS = (24, 25, 30, 50, 60)  # v0.5.5 the picture's frame rate (the timeline stays on the 24 fps grid)
+HQ_X264 = ("medium", "17")  # v0.5.5 "High quality": a lower CRF and a slower preset (about 2x the encode time)
+
+
+def video_codec_args(encoder: str, width: int, height: int, threads: str, fps: int = FPS, quality: str = "standard") -> list[str]:
+    hq = quality == "high"
     if encoder == VIDEOTOOLBOX:
-        mbps = max(2, round(width * height * FPS * 0.25 / 1e6))  # 1080p: 12 Mb/s (above libx264 CRF 20 for this content)
+        mbps = max(2, round(width * height * fps * 0.25 / 1e6))  # 1080p: 12 Mb/s (above libx264 CRF 20 for this content)
+        if hq:
+            mbps = round(mbps * 1.6)
         return ["-c:v", VIDEOTOOLBOX, "-b:v", f"{mbps}M", "-maxrate", f"{round(mbps * 1.5)}M", "-bufsize", f"{mbps * 2}M",
-                "-profile:v", "high"]
+                "-profile:v", "high"] + (BT709_TAGS if hq else [])
+    if hq:
+        return ["-c:v", "libx264", "-preset", HQ_X264[0], "-crf", HQ_X264[1], "-threads", threads] + BT709_TAGS
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", threads]
+
+
+# v0.5.5 a high-quality export also says what colours it holds (players otherwise guess; most guess BT.709)
+BT709_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
+
+
+def export_fps(options) -> int:
+    try:
+        v = int((options or {}).get("fps") or FPS)
+    except (TypeError, ValueError):
+        return FPS
+    return v if v in EXPORT_FPS else FPS
+
+
+def track_timescale(fps: int) -> str:
+    """The MP4 time units per second for the scene files: a whole number of units per frame."""
+    return "12288" if fps == FPS else str(fps * 512)
 
 
 def machine(arch: str | None = None, cpuinfo: str | None = None) -> dict:
@@ -1133,6 +1255,13 @@ def render(
     width, height = effects.frame_size(options["resolution"], aspect)
     assets = {a["id"]: a for a in project.get("assets", [])}
     draft = options.get("draft", True)
+    # v0.5.5 the picture's frame rate (24 unless chosen). The timeline (scene starts, sound,
+    # captions, graphics) stays on the 24 fps grid; each scene's picture covers the export frames
+    # from round(start x fps) to round(end x fps), so a cut lands within half a frame of its place
+    # and nothing drifts. At 24 fps that is exactly the frames it always had.
+    OUT = export_fps(options)
+    quality = "high" if options.get("quality") == "high" else "standard"
+    out_frame = 0  # the export frame the next scene starts on
     # Keep scene timings at millisecond precision (HH:MM:SS,mmm); do not round
     # them to whole seconds. Rendered frames are still snapped to the 24 fps
     # frame boundary so adjoining scenes share an exact frame boundary.
@@ -1158,6 +1287,14 @@ def render(
             font=get_font(height * 0.02),
         )
         im.save(placeholder)
+        # v0.5.5 colour grading (grading.py): the uploaded LUT files, and which sources are HDR
+        lut_paths = {}
+        for lut in project.get("luts") or []:
+            try:
+                lut_paths[lut["id"]] = resolve_asset(lut.get("path"))
+            except (ValueError, KeyError, TypeError):
+                pass
+        hdr_sources: dict[str, str] = {}
         # v0.4.29: the subscribe call-to-action, drawn once, overlaid where it falls.
         cta_events = cta.events(project)
         cta_short = cta.cut_short(project)  # v0.4.49: these end early and fade out
@@ -1266,7 +1403,13 @@ def render(
             # Retain the scene's millisecond-precision timing (HH:MM:SS,mmm);
             # snap only the encoded frame count to the 24 fps frame boundary.
             duration = float(scene["duration"])
-            frames = max(1, round(duration * FPS))
+            frames24 = max(1, round(duration * FPS))  # the scene's length on the timeline
+            scene_len = frames24 / FPS
+            if OUT == FPS:
+                frames = frames24
+            else:
+                frames = max(1, round((scene_start + scene_len) * OUT) - out_frame)
+            out_frame += frames
             steps: list[list[str]] = []
             asset = assets.get(scene.get("asset_id"))
             src = (
@@ -1278,7 +1421,7 @@ def render(
             # v0.4.81 the title card steps aside while a motion graphic is on screen (it ran into the graphics)
             title_gaps = []
             if scene.get("show_title", True):
-                s0, s1 = scene_start, scene_start + frames / FPS
+                s0, s1 = scene_start, scene_start + scene_len
                 title_gaps = [(max(m["start"], s0) - s0, min(m["end"], s1) - s0) for m in motion_layers
                               if min(m["end"], s1) - max(m["start"], s0) >= 1 / FPS]
             title_png = None
@@ -1399,25 +1542,39 @@ def render(
             # keeps -loop 1: its filters include fps=, which needs a stream of frames.)
             still = motion == "none" and (is_image or (not is_video and video_input == str(placeholder)))
             if still:
-                video_extra = ["-framerate", str(FPS)]  # one frame, at the export frame rate
+                video_extra = ["-framerate", str(OUT)]  # one frame, at the export frame rate
             elif motion == "none" and video_input == str(placeholder):
                 # Every still input — a bound image, a VISUAL NEEDED gap card,
                 # or the empty-crop placeholder fallback — must loop for the
                 # full scene. Reading one PNG is a single frame, which would
                 # silently shorten the exported video and fail the final
                 # narration-coverage check.
-                video_extra = ["-loop", "1", "-framerate", str(FPS)]
+                video_extra = ["-loop", "1", "-framerate", str(OUT)]
             command += video_extra + ["-i", video_input]
             # v0.4.49: the media file's crop (only the real photo), then how the
             # scene fills the frame: cover, or the photo over a blur of itself.
             footage = (is_video or is_image) and video_input != str(placeholder)
             fit = picture.fit_of(project, scene, asset) if footage else "cover"
             vf = (picture.crop_filter(picture.crop_of(asset)) if footage else "") + picture.fit_filter(fit, width, height)
+            if footage and is_video:
+                # v0.5.5 HDR footage (iPhone HDR, HLG, PQ) is tone-mapped to normal (SDR) colour; it
+                # came out flat and grey before. Other footage is unchanged.
+                transfer = hdr_transfer(asset_path(asset), hdr_sources)
+                if transfer and filter_available("zscale"):
+                    vf = (picture.crop_filter(picture.crop_of(asset)) + grading.hdr_to_sdr(width, height, transfer) + ","
+                          + picture.fit_filter(fit, width, height))
+                elif transfer and "HDR" not in " ".join(warnings):
+                    warnings.append("HDR footage was exported without tone mapping (this FFmpeg has no zscale filter), so it may look flat.")
             # v0.4.86 a still picture (photo or gap card) is graded ONCE, before its zoom or pan: the
             # look is colour only, so it no longer runs on all of the scene's frames (the crime look's
             # colorbalance alone cost ~30 ms a 1080p frame: 2-3x the whole scene). A picture that does
             # not move at all also gets its vignette before the frame is repeated. Video is unchanged.
             stages = effects.picture_stages(project.get("look", "noir"), project.get("effects"), width, height)
+            if footage:
+                # v0.5.5 the colour grade (project, then this clip) as one baked 3D LUT, then sharpness;
+                # nothing at all without a grade
+                g_colour, g_sharp = grading.filters(project, scene, work, lut_paths, bool(is_video))
+                stages["grade"] = stages["grade"] + g_colour + g_sharp
             per_frame = stages["grade"] + stages["vignette"] + stages["grain"] + stages["letterbox"]
             if not is_video:
                 for part in stages["grade"]:
@@ -1435,11 +1592,11 @@ def render(
                 # gave one frame too few and every later scene ran 1/24 s
                 # early against the narration. -frames:v still cuts the scene
                 # to its exact length, so a long enough clip is unchanged.
-                vf += f",fps={FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop={FPS},setsar=1"
+                vf += f",fps={OUT},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop={OUT},setsar=1"
                 if cam_keys and footage:
-                    vf += "," + picture.camera_filter(cam_keys, width, height, frames, still=False) + ",setsar=1"
+                    vf += "," + picture.camera_filter(cam_keys, width, height, frames, still=False, fps=OUT) + ",setsar=1"
             elif motion == "keyframes":
-                vf += "," + picture.camera_filter(cam_keys, width, height, frames, still=True) + ",setsar=1"
+                vf += "," + picture.camera_filter(cam_keys, width, height, frames, still=True, fps=OUT) + ",setsar=1"
             elif motion != "none":
                 last = max(1, frames - 1)
                 yp = "ih/2-ih/zoom/2"
@@ -1461,7 +1618,7 @@ def render(
                 else:  # pan-left
                     z = "1.08"
                     xp = f"(iw-iw/zoom)*(1-on/{last})"
-                vf += f",zoompan=z='{z}':x='{xp}':y='{yp}':d={frames}:s={width}x{height}:fps={FPS},setsar=1"
+                vf += f",zoompan=z='{z}':x='{xp}':y='{yp}':d={frames}:s={width}x{height}:fps={OUT},setsar=1"
             else:
                 vf += ",setsar=1"
             if still:
@@ -1487,9 +1644,9 @@ def render(
             # fps: -loop 1 -framerate numbers it at FPS already, and fps= there
             # made FFmpeg 6's xfade end the blend one frame early and shift the
             # rest of the scene a frame late.
-            filters = f"[0:v]{vf},format=yuv420p,settb=AVTB,setpts=N/{FPS}/TB,fps={FPS},settb=AVTB[pic0]"
+            filters = f"[0:v]{vf},format=yuv420p,settb=AVTB,setpts=N/{OUT}/TB,fps={OUT},settb=AVTB[pic0]"
             if blend > 0:
-                command += ["-loop", "1", "-framerate", str(FPS), "-t", f"{blend:.3f}", "-i", str(work / f"last{i - 1}.jpg")]
+                command += ["-loop", "1", "-framerate", str(OUT), "-t", f"{blend:.3f}", "-i", str(work / f"last{i - 1}.jpg")]
                 filters += (
                     f";[2:v]scale={width}:{height},setsar=1,format=yuv420p,settb=AVTB[prev]"
                     f";[prev][pic0]xfade=transition={xfade}:duration={blend:.3f}:offset=0[pic1]"
@@ -1502,18 +1659,18 @@ def render(
                 filters += ";[pic1]null[pic]"
             under = "pic"
             for j, c in enumerate(bite_cuts.get(scene.get("soundbite_id")) or []):
-                ca, cb = float(c["from"]), min(float(c["to"]), frames / FPS)
+                ca, cb = float(c["from"]), min(float(c["to"]), scene_len)
                 if cb - ca < 1 / FPS or not Path(c["path"]).is_file():
                     continue
                 k = command.count("-i")
                 if c["kind"] == "image":
-                    command += ["-loop", "1", "-framerate", str(FPS), "-t", f"{cb - ca + 0.2:.3f}", "-i", str(c["path"])]
+                    command += ["-loop", "1", "-framerate", str(OUT), "-t", f"{cb - ca + 0.2:.3f}", "-i", str(c["path"])]
                     zw, zh = round(width * 1.08 / 2) * 2, round(height * 1.08 / 2) * 2
                     cut_f = (f"scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={zw}:{zh},"
-                             f"crop={width}:{height}:x='({zw}-{width})/2*min(1,t/{cb - ca:.3f})':y='({zh}-{height})/2*min(1,t/{cb - ca:.3f})',fps={FPS}")
+                             f"crop={width}:{height}:x='({zw}-{width})/2*min(1,t/{cb - ca:.3f})':y='({zh}-{height})/2*min(1,t/{cb - ca:.3f})',fps={OUT}")
                 else:
                     command += ["-reinit_filter", "0", "-ss", f"{float(c.get('start') or 0):.3f}", "-t", f"{cb - ca + 0.2:.3f}", "-i", str(c["path"])]
-                    cut_f = f"fps={FPS},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+                    cut_f = f"fps={OUT},scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
                 filters += (f";[{k}:v]{cut_f},setsar=1,format=yuv420p,setpts=PTS-STARTPTS+{ca:.3f}/TB[cw{j}]"
                             f";[{under}][cw{j}]overlay=0:0:enable='between(t,{ca:.3f},{cb - 0.001:.3f})':eof_action=pass[cwo{j}]")
                 under = f"cwo{j}"
@@ -1523,7 +1680,6 @@ def render(
                 command += ["-i", str(title_png)]
                 off = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in title_gaps)
                 filters += f"[ttb{i}];[ttb{i}][{k}:v]overlay={title_at[0]}:{title_at[1]}:enable='not({off})':format={OVERLAY_FORMAT}"
-            scene_len = frames / FPS
             for t0, t1 in cta_events:
                 a, b = max(t0, scene_start), min(t1, scene_start + scene_len)
                 if b - a < 1 / FPS:
@@ -1538,7 +1694,7 @@ def render(
                     fs = t1 - fo  # when the fade starts, on the timeline
                     if fs < b:
                         # at the export frame rate first, so a 12 or 25 fps file fades smoothly
-                        early = f",fps={FPS}" + cta.fade_filter(a, t1, fo, ra)
+                        early = f",fps={OUT}" + cta.fade_filter(a, t1, fo, ra)
                 if cta_cfg["style"] == "blur":
                     # Blur (and slightly darken) the video behind for these seconds, fading in and out.
                     bs = cta.SPEC["blur"]
@@ -1591,7 +1747,7 @@ def render(
                         tag = f"{i}_{motion_layers.index(layer)}"
                         pic_raw = work / f"mpic{tag}.rgb"
                         pic_cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *video_extra, "-i", video_input,
-                                   "-filter_complex", f"[0:v]{vf},format=rgb24,setpts=N/{FPS}/TB,trim=start_frame={fa}:end_frame={fb},"
+                                   "-filter_complex", f"[0:v]{vf}{'' if OUT == FPS else f',fps={FPS}'},format=rgb24,setpts=N/{FPS}/TB,trim=start_frame={fa}:end_frame={fb},"
                                    f"setpts=PTS-STARTPTS,scale={mw}:{mh}[m]", "-map", "[m]", "-frames:v", str(max(1, fb - fa)),
                                    "-f", "rawvideo", "-pix_fmt", "rgb24", str(pic_raw)]
                         try:
@@ -1646,10 +1802,10 @@ def render(
                 "-frames:v",
                 str(frames),
                 "-r",
-                str(FPS),
-                *video_codec_args(encoder, width, height, enc_threads),
+                str(OUT),
+                *video_codec_args(encoder, width, height, enc_threads, OUT, quality),
                 "-video_track_timescale",
-                "12288",
+                track_timescale(OUT),
                 str(outclip),
             ]
             if keep_last:
@@ -1666,10 +1822,10 @@ def render(
                 what = "gap card"
             extras = [motion if not is_video else "", "looped crop" if looped else "",
                       f"transition {blend:.1f}s" if blend > 0 else ""]
-            scene_info.append({"n": i + 1, "title": scene.get("title", ""), "length": frames / FPS,
+            scene_info.append({"n": i + 1, "title": scene.get("title", ""), "length": scene_len,
                                "what": ", ".join(x for x in [what, *extras] if x and x != "none")})
             clips.append(outclip)
-            scene_start += frames / FPS
+            scene_start += scene_len
         prepared = time.monotonic()
         per_scene = run_scenes(scene_steps, chain_of, workers, progress, cancelled, [r["length"] for r in scene_info])
         scenes_done = time.monotonic()
@@ -1790,7 +1946,9 @@ def render(
         af = []
         bites_cached = bool(soundbites)  # not `prepared`: that name holds the timing mark above
         vgraph = voice_graph(project, scenes, total, voice_index, insert_inputs, prepared=bites_cached)
-        if voice_index is not None and (music_index is not None or sfx_index is not None) and (
+        # v0.5.5 also with direct clips' own sound: [voice][directclips]amix ended with the narration
+        # input, so the export lost the last ~3 s of narration (and its sound stopped ~3 s early)
+        if voice_index is not None and (music_index is not None or sfx_index is not None or direct_inputs) and (
                 bites_cached or any("loudnorm" in g for g in vgraph)):
             # v0.4.59 The voice bus is made first, in its own pass. loudnorm hands over its last 3 s
             # only when its input ends; mixed in the same graph as the music or the effects, the

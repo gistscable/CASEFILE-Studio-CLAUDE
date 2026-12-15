@@ -1,0 +1,118 @@
+/* v0.5.5 Colour grading panel and the player's before/after badge */
+.grade-panel .section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.grade-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #3a3f45;
+  background: #1b1e22;
+  color: #c9cdd1;
+  font-size: 11px;
+  cursor: pointer;
+}
+.grade-compare.on {
+  border-color: var(--gold, #cfad77);
+  color: var(--gold, #cfad77);
+}
+.grade-compare:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.grade-group {
+  margin: 12px 0 4px;
+  padding-top: 8px;
+  border-top: 1px solid #25292e;
+}
+.grade-group-title {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7d848a;
+  margin-bottom: 2px;
+}
+.grade-slider {
+  margin: 7px 0;
+}
+/* a centred slider: the track is marked at zero */
+.grade-slider input.centred {
+  background: linear-gradient(90deg, transparent calc(50% - 1px), #5b6066 calc(50% - 1px), #5b6066 calc(50% + 1px), transparent calc(50% + 1px));
+}
+.grade-lut-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.grade-lut-row select {
+  flex: 1;
+  min-width: 0;
+}
+.grade-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid #353a40;
+  background: #1d2024;
+  color: #d4d7da;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.grade-btn:hover:not(:disabled) {
+  border-color: #cfb07a;
+}
+.grade-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.grade-remove-lut {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+.grade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.grade-exact {
+  margin-top: 10px;
+}
+.grade-exact-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.grade-exact-pair figure {
+  margin: 0;
+}
+.grade-exact-pair img {
+  width: 100%;
+  display: block;
+  border-radius: 4px;
+}
+.grade-exact-pair figcaption {
+  font-size: 10.5px;
+  color: #8d9399;
+  text-align: center;
+  margin-top: 3px;
+}
+.micro-note.error {
+  color: #e48a7a;
+}
+.speed-badge.grade-badge {
+  pointer-events: auto;
+  cursor: pointer;
+  top: auto;
+  bottom: 8px;
+}

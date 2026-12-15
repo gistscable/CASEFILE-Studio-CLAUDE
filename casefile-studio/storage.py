@@ -155,7 +155,7 @@ def new_project(title, mode="topic", minutes=25, project_id=None, niche=None):
         "narration_id": None,
         "music_id": None,
         "music_volume": 0.12,
-        "look": "noir",
+        "look": "natural",  # v0.5.5 (was "noir", "Documentary": 28% less colour on everything)
         "captions": True,
         "review": {
             "facts": False,

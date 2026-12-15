@@ -83,7 +83,8 @@ def test_new_project_takes_the_niche_and_its_look(isolated):
     p = storage.new_project("Messi", "topic", 25, niche="football")
     assert p["niche"] == "football" and p["look"] == "punchy"
     q = storage.new_project("Case", "topic", 25)
-    assert "niche" not in q and q["look"] == "noir"  # no niche given: exactly the project made before v0.4.76
+    # no niche given: the project made before v0.4.76, except the look: v0.5.5 starts Natural (was noir)
+    assert "niche" not in q and q["look"] == "natural"
     with pytest.raises(ValueError):
         storage.new_project("X", niche="cooking")
 

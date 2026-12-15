@@ -302,10 +302,10 @@ def camera_at(keys, t):
     return interpolate(keys, t, ("zoom", "x", "y")) or {"zoom": 1.0, "x": 0.5, "y": 0.5}
 
 
-def camera_filter(keys, width, height, frames, still):
+def camera_filter(keys, width, height, frames, still, fps=24):
     """zoompan following the keyframes. `on` is the output frame number, so
-    `on/FPS` is the time in the scene for a still (d=frames) and a clip (d=1)."""
-    fps = 24
+    `on/FPS` is the time in the scene for a still (d=frames) and a clip (d=1).
+    v0.5.5 `fps`: the export's frame rate (24 unless chosen)."""
     T = f"on/{fps}"
     z = expr(keys, "zoom", T)
     x = f"({expr(keys, 'x', T)})*iw-iw/zoom/2"

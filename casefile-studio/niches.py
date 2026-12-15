@@ -32,7 +32,7 @@ DEFAULT = "truecrime"     # projects without a niche (everything made before v0.
 # key, label, icon (lucide name, the editor's), one line, graphics collection, picture look
 NICHES = [
     {
-        "key": "truecrime", "label": "True Crime", "icon": "Fingerprint", "collection": "truecrime", "look": "noir",
+        "key": "truecrime", "label": "True Crime", "icon": "Fingerprint", "collection": "truecrime", "look": "natural",
         "about": "Cases, investigations, courts and their outcomes.",
         "title_hint": "Case name or working title",
         "graphics": "Investigative findings, timelines, conflicting accounts, legal outcomes, evidence logs, turning points.",
@@ -146,7 +146,7 @@ NICHES = [
         "voice": "Read in a warm, respectful, reflective voice.",
     },
     {
-        "key": "general", "label": "General Documentary", "icon": "Globe", "collection": "documentary", "look": "noir",
+        "key": "general", "label": "General Documentary", "icon": "Globe", "collection": "documentary", "look": "natural",
         "about": "Any other story: places, science, travel, society.",
         "title_hint": "Story or working title",
         "graphics": "Timelines of dated events, key figures, rise and fall, and every history, business, psychology and faith graphic when the narration fits.",

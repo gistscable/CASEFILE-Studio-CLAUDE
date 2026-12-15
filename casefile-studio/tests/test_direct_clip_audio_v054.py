@@ -167,5 +167,7 @@ def test_preview_copy_runs_at_lower_priority(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(renderer.subprocess, "run", lambda cmd, **kw: (seen.append(cmd), (tmp_path / "p.tmp.mp4").write_bytes(b"x")))
     renderer.make_preview_proxy(tmp_path / "in.mp4", tmp_path / "p.mp4")
+    # v0.5.5 an ffprobe for HDR comes first; the transcode is the command that runs ffmpeg
+    seen = [c for c in seen if "ffmpeg" in c]
     if renderer.shutil.which("nice"):
         assert seen[0][:3] == ["nice", "-n", "10"] and seen[0][3] == "ffmpeg"
