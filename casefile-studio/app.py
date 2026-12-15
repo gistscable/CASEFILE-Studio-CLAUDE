@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
 import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, voicepace, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import cinelines
+import grading
 import motion as motiongfx
 import sfxlib
 import presets as presetlib
@@ -43,7 +44,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.5.4", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.5.5", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -312,6 +313,9 @@ def sanitize_scene(scene, asset_ids):
     keys = picture.normalise_keyframes(scene.get("keyframes"), out["duration"])
     if keys:
         out["keyframes"] = keys
+    grade = grading.normalise(scene.get("grade"))  # v0.5.5 this clip's colour grade (nothing stored when neutral)
+    if grade:
+        out["grade"] = grade
     if scene.get("cta") is True:
         out["cta"] = True
     if scene.get("replaced") is True:
@@ -718,6 +722,7 @@ async def update_project(id: str, request: Request):
             "music",
             "niche",
             "thumbnail_design",
+            "grade",
         }
         if set(changes) - allowed:
             raise HTTPException(422, "Unsupported project field.")
@@ -772,6 +777,12 @@ async def update_project(id: str, request: Request):
             if changes["look"] not in effects.LOOKS:
                 raise HTTPException(422, "Unknown visual look.")
             p["look"] = changes["look"]
+        if "grade" in changes:  # v0.5.5 the whole video's colour grade
+            g = grading.normalise(changes["grade"], {l["id"] for l in p.get("luts") or []})
+            if g:
+                p["grade"] = g
+            else:
+                p.pop("grade", None)
         if "captions" in changes:
             p["captions"] = bool(changes["captions"])
         if "name_cards" in changes:
@@ -1150,6 +1161,100 @@ async def asset_preview(id: str, asset_id: str):
     if asset.get("preview_error"):
         raise HTTPException(422, asset["preview_error"])
     return asset
+
+
+# ---------------------------------------------------------------- v0.5.5 colour grading
+
+MAX_LUTS = 40
+
+
+def _lut_entry(p, lut_id):
+    lut = next((l for l in p.get("luts") or [] if l.get("id") == lut_id), None)
+    if not lut:
+        raise HTTPException(404, "LUT not found.")
+    return lut
+
+
+@app.post("/api/projects/{id}/luts")
+async def upload_lut(id: str, file: UploadFile = File(...)):
+    """Import a .cube LUT (3D, or 1D) for the colour grade. It is checked when it arrives; the
+    browser gets a small summary of it for the live preview."""
+    project_or_404(id)
+    name = Path(file.filename or "LUT.cube").name
+    if Path(name).suffix.lower() != ".cube":
+        raise HTTPException(422, "Import a .cube LUT file.")
+    data = await file.read(grading.MAX_CUBE_BYTES + 1)
+    try:
+        table = await asyncio.to_thread(grading.parse_cube, data.decode("utf-8", errors="replace"))
+        preview = await asyncio.to_thread(grading.lut_preview, table)
+    except ValueError as e:
+        raise HTTPException(422, f"{name}: {e}")
+    folder = DATA / "media" / id
+    folder.mkdir(parents=True, exist_ok=True)
+    lut_id = uid()[:12]
+    path = folder / f"lut-{lut_id}.cube"
+    path.write_bytes(data)
+    entry = {"id": lut_id, "name": Path(name).stem[:80] or "LUT", "path": asset_reference(path),
+             "size": int(table.shape[0]), "preview": preview}
+    with LOCK:
+        p = project_or_404(id)
+        luts = [l for l in p.get("luts") or [] if isinstance(l, dict)]
+        if len(luts) >= MAX_LUTS:
+            path.unlink(missing_ok=True)
+            raise HTTPException(422, f"A project holds up to {MAX_LUTS} LUTs. Remove one first.")
+        p["luts"] = luts + [entry]
+        save_project(p)
+    return {"lut": entry, "project": p}
+
+
+@app.delete("/api/projects/{id}/luts/{lut_id}")
+def delete_lut(id: str, lut_id: str):
+    """Remove a LUT; any grade using it keeps its sliders and loses the LUT."""
+    with LOCK:
+        p = project_or_404(id)
+        lut = _lut_entry(p, lut_id)
+        p["luts"] = [l for l in p["luts"] if l.get("id") != lut_id]
+        keep = {l["id"] for l in p["luts"]}
+        if p.get("grade"):
+            g = grading.normalise(p["grade"], keep)
+            p["grade"] = g
+            if not g:
+                p.pop("grade")
+        for s in p.get("scenes", []):
+            if s.get("grade"):
+                g = grading.normalise(s["grade"], keep)
+                if g:
+                    s["grade"] = g
+                else:
+                    s.pop("grade")
+        save_project(p)
+    try:
+        resolve_asset(lut.get("path")).unlink(missing_ok=True)
+    except (ValueError, OSError):
+        pass
+    return p
+
+
+@app.get("/api/projects/{id}/scenes/{scene_id}/frame.jpg")
+def graded_frame(id: str, scene_id: str, t: float = Query(0.0, ge=0, le=36000),
+                 w: int = Query(960, ge=160, le=1920), grade: bool = True):
+    """The exact export picture of a scene at `t` seconds into it (crop, fit, HDR tone mapping,
+    look and colour grade, without titles or graphics), for checking a grade against the live
+    preview's approximation. `grade=false`: the same frame without the grade (before/after)."""
+    from fastapi.responses import Response
+
+    p = project_or_404(id)
+    scene = next((s for s in p.get("scenes", []) if s.get("id") == scene_id), None)
+    if not scene:
+        raise HTTPException(404, "Scene not found.")
+    project = p if grade else {**p, "grade": None}
+    if not grade:
+        scene = {**scene, "grade": None}
+    try:
+        data = renderer.graded_still(project, scene, t, w)
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(422, str(e)[:300])
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 _PROXY_LOCKS: dict[str, asyncio.Lock] = {}
@@ -2296,6 +2401,8 @@ class ExportOptions(BaseModel):
     captions: bool = True
     allow_guided_gaps: bool = False
     allow_inspection: bool = False
+    fps: Literal[24, 25, 30, 50, 60] = 24  # v0.5.5 the picture's frame rate (the timeline stays on 24)
+    quality: Literal["standard", "high"] = "standard"  # v0.5.5 high: lower CRF, slower preset
 
 
 @app.post("/api/projects/{id}/render")

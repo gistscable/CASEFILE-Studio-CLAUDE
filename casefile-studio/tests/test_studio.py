@@ -66,7 +66,7 @@ def test_local_director_and_undo_without_ai(isolated):
     assert result.status_code == 200
     assert result.json()["project"]["look"] == "archive"
     undone = c.post("/api/projects/" + p["id"] + "/undo").json()
-    assert undone["look"] == "noir"
+    assert undone["look"] == "natural"  # v0.5.5 new projects start Natural
 
 
 def test_duration_command_and_reorder(isolated):

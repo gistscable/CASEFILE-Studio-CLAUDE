@@ -1,4 +1,4 @@
-# Casefile Studio v0.5.4
+# Casefile Studio v0.5.5
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,22 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.5.5 — colour grading, LUTs, HDR footage, 30/60 fps and a high-quality export
+
+**Colour grade** (Edit → Filters → Colour grade): Exposure, Contrast, Highlights, Shadows, Temperature, Tint, Saturation, Vibrance and Sharpness, for the **whole video** or for **one clip** on top of it. The player shows the grade live; **Before / After** switches it off and on. **Import .cube** adds a LUT (3D or 1D) with a strength slider. **Exact frame** renders the selected clip's frame exactly as the export will, next to the same frame without the grade. "Apply to every clip" copies a clip's grade to all of them. Undo works as usual.
+
+In the export, a scene's grade is baked into one lookup table, so ten sliders cost no more than one. A photo is graded once, before its zoom or pan, so a grade costs no render time on photos. On video, a slider-only grade runs as a per-channel table plus a saturation step: about a third of the cost of a 3D LUT. Vibrance and imported LUTs use the 3D LUT.
+
+**HDR footage** (iPhone HDR / Dolby Vision, HLG, PQ) is detected and tone-mapped to normal colour. It came out flat and grey before. Only HDR clips pay for it. Their editing preview copy is tone-mapped too.
+
+**Frame rate:** the export can be 24 (default), 25, 30, 50 or 60 fps, so phone footage keeps its smooth motion. The timeline, sound, captions and graphics keep their timing; each cut lands within half a frame of its place. **High quality** (export dialog) encodes with less compression and a slower preset: about twice the encode time and a larger file.
+
+**New projects start with the Natural look** (True Crime and General too). The old default, "Documentary", took 28% of the colour away from everything. Existing projects keep the look they have, and the other niche looks (Punchy, Warm, Archive, Cold) are unchanged.
+
+**Fixed:** a project with narration and direct clips' own sound (and no music or sound effects) lost the last ~3 seconds of narration in the export.
+
+A project that uses none of this renders exactly as before: the same FFmpeg commands, at the same speed.
 
 ## New in v0.5.4 — raw-footage clips export faster, with their sound exactly in place
 

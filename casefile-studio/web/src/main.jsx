@@ -15,6 +15,7 @@ import ReplacePicker from "./ReplacePicker.jsx";
 import Home, { HomeIcon } from "./Home.jsx";
 import CtaOverlay from "./CtaOverlay.jsx";
 import PictureLayer from "./PictureLayer.jsx";
+import GradePanel, { gradeFilterFor } from "./GradePanel.jsx";
 import StickerLayer from "./StickerLayer.jsx";
 import { makeTracker, grabFrame, simplifyPath, TRACK } from "./tracker.js";
 import StickerDialog, { StickerGallery } from "./StickerDialog.jsx";
@@ -141,6 +142,7 @@ import {
 import { ProductionModal, PreflightModal } from "./ProductionTools.jsx";
 import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other stylesheet
 import "./directClips.css"; // v0.5.3 linked source clips and local caption tools
+import "./grade.css"; // v0.5.5 colour grading
 
 // v0.5.3 direct source clips and soundbites can run up to six hours; designed scenes
 // retain the established ten-minute cap.
@@ -521,6 +523,7 @@ function App() {
     [lastClipSrt, setLastClipSrt] = useState(null),
     [searchOpen, setSearchOpen] = useState(false), // v0.4.68
     [hoverLook, setHoverLook] = useState(null), // v0.4.69 the look you point at in Filters
+    [gradeBypass, setGradeBypass] = useState(false), // v0.5.5 the player without the colour grade (before)
     [mediaSort, setMediaSort] = useState("timeline"),
     [unusedOnly, setUnusedOnly] = useState(false),
     [focus, setFocus] = useState(null), // v0.4.70 what the right panel shows: a sticker, graphic, sound, caption or the subscribe clip (null: the scene)
@@ -718,6 +721,7 @@ function App() {
     scenes.findIndex((s, i) => time < offsets[i] + s.duration),
   );
   const activeScene = scenes[activeIndex] || selected;
+  const gradeFilter = gradeFilterFor(project, activeScene, gradeBypass); // v0.5.5 the live colour grade
   const visualSource = assets.find((a) => a.id === activeScene?.asset_id),
     visual = visualSource ? { ...visualSource, url: visualSource.preview_proxy_url || visualSource.url } : null,
     voice = assets.find((a) => a.id === project?.narration_id),
@@ -2956,7 +2960,7 @@ function App() {
     ["effects", "Effects", WandSparkles, [["video", "Video effects"], ["logo", "Logo"], ["subscribe", "Subscribe"]]],
     ["transitions", "Transitions", ArrowLeftRight, null],
     ["captions", "Captions", Captions, [["styles", "Styles"], ["text", "Text"], ["box", "Box & position"]]],
-    ["filters", "Filters", Palette, null],
+    ["filters", "Filters", Palette, [["looks", "Looks"], ["grade", "Colour grade"]]],
     ["graphics", "Graphics", Shapes, null],
   ];
   const MEDIA_SORTS = [["timeline", "Order in the edit"], ["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name A–Z"], ["longest", "Longest first"]];
@@ -3345,6 +3349,24 @@ function App() {
       );
     else if (key === "transitions") content = effectsPanel(["transitions"]);
     else if (key === "captions") content = captionsPanel(sub);
+    else if (key === "filters" && sub === "grade")
+      content = (
+        <GradePanel
+          key={selected?.id || "none"}
+          project={project}
+          scene={selected}
+          scenes={scenes}
+          disabled={locked}
+          onProject={queueSave}
+          onScenes={(next) => queueSave({ scenes: next })}
+          onProjectReplace={(p) => setProject(p)}
+          api={api}
+          bypass={gradeBypass}
+          onBypass={setGradeBypass}
+          playheadInScene={selected ? time - (offsets[scenes.indexOf(selected)] || 0) : 0}
+          notify={notify}
+        />
+      );
     else if (key === "filters") content = effectsPanel(["looks"]);
     else content = motionPanel(dock ? "list" : undefined);
     return (
@@ -4413,6 +4435,11 @@ function App() {
                     </button>
                   </div>
                 )}
+                {gradeBypass && (
+                  <button type="button" className="speed-badge grade-badge" title="Showing the picture before the colour grade. Click to show it with the grade." onClick={() => setGradeBypass(false)}>
+                    Before · no colour grade
+                  </button>
+                )}
                 {previewRate !== 1 && (
                   <span className="speed-badge" role="status" title="Preview speed: the export is never changed">
                     {speedNote(previewRate)}
@@ -4427,6 +4454,9 @@ function App() {
                     const local = time - (offsets[activeIndex] || 0);
                     const dur = activeScene?.duration || 1;
                     const look = lookOf(hoverLook || project.look); // v0.4.69 a look you point at shows here first
+                    // v0.5.5 the colour grade after the look, as the export applies it
+                    const [gradeSvg, gradeCss] = gradeFilter;
+                    const pictureCss = gradeCss ? `${look.css && look.css !== "none" ? look.css + " " : ""}${gradeCss}` : look.css;
                     const trId = transitionId(activeScene?.transition);
                     const trD = activeScene ? transitionLength(activeScene, dur) : 0;
                     let q = trD > 0 && local < trD && (activeIndex > 0 || trId === "fade") ? local / trD : 1;
@@ -4463,7 +4493,7 @@ function App() {
                                   fit={pictureFit(project, activeScene, visual)}
                                   width={frameSize.width}
                                   height={frameSize.height}
-                                  lookCss={look.css}
+                                  lookCss={pictureCss}
                                   alt={visual.name}
                                   transform={cam || (visual.kind === "image" ? motionTransform(activeScene?.motion, local / dur) : undefined)}
                                   origin={cam ? "0 0" : undefined}
@@ -4486,6 +4516,7 @@ function App() {
                             </div>
                           )}
                           {visual && look.tint && <i className="fx-tint" style={{ background: look.tint }} />}
+                          {gradeSvg}
                         </div>
                         {fx.vignette > 0 && (
                           <div className="fx-vignette" style={{ background: `radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,${(0.9 * fx.vignette).toFixed(3)}) 100%)` }} />
@@ -5959,7 +5990,7 @@ function App() {
                     </div>
                     <div>
                       <span>Engine</span>
-                      <b>H.264 · AAC · 24 fps</b>
+                      <b>H.264 · AAC · 24–60 fps</b>
                     </div>
                   </div>
                   {!project.is_demo && (
@@ -7526,6 +7557,13 @@ function ExportModal({
   const [resolution, setResolution] = useState("720p"),
     [draft, setDraft] = useState(initialDraft),
     [captions, setCaptions] = useState(project.captions);
+  // v0.5.5 frame rate (24 unless chosen) and an optional high-quality encode
+  const usedRates = [...new Set(project.scenes
+    .map((s) => (project.assets || []).find((a) => a.id === s.asset_id))
+    .filter((a) => a?.kind === "video" && a.fps)
+    .map((a) => Math.round(a.fps)))].sort((a, b) => a - b);
+  const [fps, setFps] = useState(24),
+    [highQuality, setHighQuality] = useState(false);
   const rawFootage = rawFootageProject(project);
   const allReviewed = Object.values(project.review).every(Boolean);
   const inspectionPlan = project.episode?.plan?.mode === "inspection";
@@ -7580,6 +7618,39 @@ function ExportModal({
             <option value="2160p">2160p 4K · Slowest, very large file</option>
           </select>
         </label>
+        <label className="field">
+          Frame rate
+          <select aria-label="Export frame rate" value={fps} onChange={(e) => setFps(Number(e.target.value))}>
+            <option value={24}>24 fps · Film look (default)</option>
+            <option value={25}>25 fps · PAL</option>
+            <option value={30}>30 fps · Phone and web video</option>
+            <option value={50}>50 fps · Smooth (PAL)</option>
+            <option value={60}>60 fps · Smoothest motion, larger file</option>
+          </select>
+          {usedRates.length > 0 && (
+            <span className="micro-note">
+              Your clips: {usedRates.map((r) => `${r} fps`).join(", ")}.
+              {usedRates.some((r) => r > fps + 1) ? " A lower export rate drops frames from the faster clips." : ""}
+              {usedRates.length === 1 && usedRates[0] !== fps && [24, 25, 30, 50, 60].includes(usedRates[0]) && (
+                <> <button type="button" className="text-link" onClick={() => setFps(usedRates[0])}>Match ({usedRates[0]} fps)</button></>
+              )}
+            </span>
+          )}
+        </label>
+        <div className="export-switch">
+          <div>
+            <b>High quality</b>
+            <p>
+              Less compression and a slower, more careful encode: finer detail
+              and smoother gradients, about twice the encode time and a larger file.
+            </p>
+          </div>
+          <Toggle
+            checked={highQuality}
+            onChange={setHighQuality}
+            label="High quality export"
+          />
+        </div>
         <div className="export-switch">
           <div>
             <b>Review draft</b>
@@ -7686,7 +7757,7 @@ function ExportModal({
         </div>
         <div className="render-details">
           <span>
-            <Check size={12} /> H.264 video · 24 fps
+            <Check size={12} /> H.264 video · {fps} fps{highQuality ? " · high quality" : ""}
           </span>
           <span>
             <Check size={12} />{" "}
@@ -7723,6 +7794,8 @@ function ExportModal({
               resolution,
               draft,
               captions,
+              fps,
+              quality: highQuality ? "high" : "standard",
               allow_guided_gaps: allowGuideGaps,
               allow_inspection: inspectionPlan && draft,
             })
