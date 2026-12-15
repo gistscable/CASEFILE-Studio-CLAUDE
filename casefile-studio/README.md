@@ -1,4 +1,4 @@
-# Casefile Studio v0.5.3
+# Casefile Studio v0.5.4
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,16 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.5.4 — raw-footage clips export faster, with their sound exactly in place
+
+Nothing changes for narrated/story projects: their export is built exactly as before (same FFmpeg commands, same picture and sound).
+
+For a timeline of direct clips (v0.5.3), the export now reads only each clip's own seconds of the source for its sound. Before, every clip read the source video from 0:00 up to its out point, so a long raw video cut into many clips was read again for every clip. On a 20-minute, 1.1 GB test video, the sound step went from 10.3 s to 3.8 s (24 clips) and from 31 s to 10 s (60 clips). The saving grows with the size of the source file and the number of clips. What's left is encoding the finished soundtrack, which every export does.
+
+Each clip's sound is also placed exactly where its picture is. Before, the sound was positioned with unrounded scene lengths while the picture uses whole frames, so it drifted about 25–30 ms late after only a few clips, and further over a long edit. A muted clip let the end of the previous clip's sound play into it; now it is silent.
+
+The lighter preview copy of a big video is made once at a time per video (a second tab or a reload waits for the first). It runs at a lower CPU priority, so an export started while it's being made goes first.
 
 ## New in v0.5.3 — direct, full-length video clips on the edit timeline
 

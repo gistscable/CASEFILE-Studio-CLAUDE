@@ -43,7 +43,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.5.3", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.5.4", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -1152,9 +1152,19 @@ async def asset_preview(id: str, asset_id: str):
     return asset
 
 
+_PROXY_LOCKS: dict[str, asyncio.Lock] = {}
+
+
 @app.post("/api/projects/{id}/assets/{asset_id}/preview-proxy")
 async def asset_preview_proxy(id: str, asset_id: str):
     """Build a smaller, browser-friendly editing copy. Final renders still use the original."""
+    # v0.5.4 one copy per video at a time: a second tab, or a reload during a long conversion, waits
+    # for the first instead of starting another full transcode into the same temporary file
+    async with _PROXY_LOCKS.setdefault(f"{id}/{asset_id}", asyncio.Lock()):
+        return await _asset_preview_proxy(id, asset_id)
+
+
+async def _asset_preview_proxy(id: str, asset_id: str):
     with LOCK:
         p = project_or_404(id)
         asset = copy.deepcopy(next((a for a in p["assets"] if a["id"] == asset_id), None))
