@@ -127,8 +127,11 @@ def make_preview_proxy(path: Path, out: Path) -> None:
     tmp = out.with_name(out.stem + ".tmp.mp4")
     tmp.unlink(missing_ok=True)
     try:
+        # v0.5.4 at a lower CPU priority: an export started while a long video's edit copy is
+        # being made gets the processor first (the copy only finishes a little later)
+        nice = ["nice", "-n", "10"] if shutil.which("nice") else []
         subprocess.run(
-            [
+            nice + [
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
                 "-i", str(path), "-vf",
                 "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -1749,23 +1752,23 @@ def render(
         # v0.5.3 Direct-edit clips carry their original source audio as a timeline lane.
         # Picture export still reads the original full-quality source; these audio inputs are
         # independently trimmed, positioned and mixed with narration/music below.
+        # v0.5.4 each clip's input seeks to its own part of the source (-ss/-t), so FFmpeg reads only
+        # those seconds: before, every clip read (and decoded the sound of) the source from 0:00 to
+        # its out point, so a long raw video cut into many clips was read once per clip.
         direct_inputs = {}
-        timeline_at = 0.0
         for i, scene in enumerate(scenes):
             if scene.get("direct_clip"):
                 clip = assets.get(scene.get("asset_id"))
                 if clip and clip.get("has_audio"):
+                    start = max(0.0, float(scene.get("trim_start", 0)))
+                    length = round(float(scene["duration"]) * FPS) / FPS  # the frames the picture has
                     direct_inputs[i] = {
                         "input": inputs,
-                        "path": asset_path(clip),
-                        "start": max(0.0, float(scene.get("trim_start", 0))),
-                        "duration": float(scene["duration"]),
-                        "at": timeline_at,
                         "volume": max(0.0, min(2.0, float(scene.get("clip_volume", 1.0)))),
                     }
-                    command += ["-i", str(asset_path(clip))]
+                    # a little extra read at the end: atrim cuts the exact length below
+                    command += ["-ss", f"{start:.6f}", "-t", f"{length + 0.5:.6f}", "-i", str(asset_path(clip))]
                     inputs += 1
-            timeline_at += float(scene["duration"])
         # v0.4.56: the sound design layer (A4): one stem with every approved effect in place.
         sfx_index, sfx_placed = None, []
         sfx_settings = sfx.normalise(project.get("sound"))
@@ -1810,25 +1813,40 @@ def render(
             vgraph = [f"[{inputs}:a]anull[voice]"]
             inputs += 1
         af += vgraph
-        # Full-length source audio is aligned to each clip's timeline position. It is mixed
-        # non-destructively with narration; volume 0 is the per-clip mute control.
-        direct_labels = []
-        for i, item in direct_inputs.items():
-            label = f"direct{i}"
-            delay_ms = round(item["at"] * 1000)
-            start = item["start"]
-            end = start + item["duration"]
-            af.append(
-                f"[{item['input']}:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS,"
-                f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
-                f"volume={item['volume']},adelay={delay_ms}:all=1,apad,atrim=duration={total}[{label}]"
-            )
-            direct_labels.append(f"[{label}]")
-        has_voice = voice_index is not None or bool(direct_labels)
+        # Source audio is placed at each clip's timeline position and mixed non-destructively with
+        # narration; volume 0 is the per-clip mute control.
+        # v0.5.4 one lane joined end to end (each clip, or the silence of the scenes between clips,
+        # exactly as long as its frames) instead of every clip padded to the whole timeline and
+        # mixed: the work no longer grows with clips x timeline length, and positions are the
+        # picture's frame-rounded scene starts (unrounded starts drifted over many clips).
+        has_voice = voice_index is not None or bool(direct_inputs)
         main_bus = "[voice]"
-        if direct_labels:
+        if direct_inputs:
+            dfmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+            lane, gap = [], 0.0
+
+            def silence(seconds):
+                label = f"dgap{len(lane)}"
+                af.append(f"anullsrc=r=48000:cl=stereo,{dfmt},atrim=duration={seconds:.6f}[{label}]")
+                lane.append(f"[{label}]")
+
+            for i, scene in enumerate(scenes):
+                length = round(float(scene["duration"]) * FPS) / FPS
+                item = direct_inputs.get(i)
+                if item is None:
+                    gap += length
+                    continue
+                if gap > 0:
+                    silence(gap)
+                    gap = 0.0
+                label = f"direct{i}"
+                af.append(
+                    f"[{item['input']}:a]asetpts=PTS-STARTPTS,{dfmt},"
+                    f"volume={item['volume']},apad,atrim=duration={length:.6f}[{label}]"
+                )
+                lane.append(f"[{label}]")
             af.append(
-                f"{''.join(direct_labels)}amix=inputs={len(direct_labels)}:duration=longest:normalize=0,"
+                f"{''.join(lane)}concat=n={len(lane)}:v=0:a=1,{dfmt},"
                 f"apad,atrim=duration={total}[directclips]"
             )
             if voice_index is not None:

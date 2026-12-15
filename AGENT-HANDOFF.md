@@ -1898,3 +1898,16 @@ The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soun
 - **Tests:** `tests/test_upload_limit_v052.py` (4).
 - **Version:** 0.5.2.
 
+## v0.5.3 (PRs #59–#62, made outside this session)
+- Direct full-length video clips on the Edit timeline (`direct_clip`, `clip_volume`, up to 6 h), 720p preview copies (`/preview-proxy`, `renderer.make_preview_proxy`), local Whisper captions (`/local-captions`, `/scenes/{id}/captions/import-srt`), and raw-footage final export without narration or story sign-offs (`editorial.is_raw_footage_project`). PyAV pinned to 18.1.1 in the Dockerfile.
+
+## v0.5.4 — Direct clips' sound in the export: faster and frame-exact
+- **Ask:** "I made some updates (v0.5.3)... go check and hope it doesn't affect my render/rendering time."
+- **Check:** story projects (photo, clip, dissolve, narration, music, captions) build byte-identical FFmpeg commands on v0.5.2 and v0.5.3, with identical frame and audio hashes and the same time. Only the new direct-clip path cost time.
+- **Problem (v0.5.3):** each direct clip added `-i source` and used `atrim=start=..` → every clip read and decoded the source from 0:00 to its out point; each was padded to the whole timeline (`adelay`, `apad`, `atrim=duration=total`) and all were `amix`ed. Positions used unrounded scene lengths while the picture uses `round(d*FPS)/FPS` → ~25–31 ms late after a few clips; a muted clip got the previous clip's tail.
+- **Fix (`renderer.render`):** each direct input is `-ss start -t length+0.5 -i source`; filter `asetpts,aformat,volume,apad,atrim=duration=<frame-rounded length>`; one lane `concat`ed in scene order with `anullsrc` silence for runs of other scenes → `[directclips]`, then mixed with `[voice]` as before.
+- **Measured** (20-min 1.1 GB 720p source, 2 CPUs, 5 s clips): sound/mux step 10.3 → 3.8 s (24 clips), 31.1 → 10.1 s (60). The rest is AAC encoding (WAV output takes 1.5 s).
+- **Preview copy:** `asset_preview_proxy` holds one `asyncio.Lock` per project/asset (a second request waits and returns the finished copy); `make_preview_proxy` runs under `nice -n 10`.
+- **Tests:** `tests/test_direct_clip_audio_v054.py` (5: seeks per clip, sound vs the source at the picture's frames, muted silent, story projects get no clip lane, one copy at a time, nice). The old code fails all of them except the story one.
+- **Version:** 0.5.4.
+
