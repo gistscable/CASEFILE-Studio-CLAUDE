@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
 import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, voicepace, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import cinelines
+import freeedit
 import grading
 import motion as motiongfx
 import sfxlib
@@ -44,7 +45,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.5.5", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.6.0", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -446,7 +447,7 @@ def disconnect(request: Request):
 
 class NewProject(BaseModel):
     title: str = Field(default="Untitled documentary", max_length=180)
-    mode: Literal["topic", "script", "narration", "footage"] = "topic"
+    mode: Literal["topic", "script", "narration", "footage", "free"] = "topic"  # v0.6.0 "free": Free edit
     target_minutes: int = Field(default=25, ge=20, le=40)
     niche: str | None = Field(default=None, max_length=40)  # v0.4.76 (niches.py); None: true crime, as before
 
@@ -455,6 +456,9 @@ class NewProject(BaseModel):
 def create_project(data: NewProject):
     if data.niche is not None and data.niche not in niches.BY_KEY:
         raise HTTPException(422, "Unknown documentary niche.")
+    if data.mode == "free":  # v0.6.0 no niche, script or guide: just import and edit
+        title = data.title.strip()
+        return new_project("" if title == "Untitled documentary" else title, "free")
     return new_project(data.title.strip(), data.mode, data.target_minutes, niche=data.niche)
 
 
@@ -723,9 +727,18 @@ async def update_project(id: str, request: Request):
             "niche",
             "thumbnail_design",
             "grade",
+            "timeline",
         }
         if set(changes) - allowed:
             raise HTTPException(422, "Unsupported project field.")
+        if "timeline" in changes:  # v0.6.0 a free edit's multitrack timeline (freeedit.py)
+            if not freeedit.is_free(p):
+                raise HTTPException(422, "Only a free-edit project has a multitrack timeline.")
+            try:
+                changes["timeline"] = freeedit.normalise(
+                    changes["timeline"], p["assets"], {l["id"] for l in p.get("luts") or [] if isinstance(l, dict)})
+            except ValueError as e:
+                raise HTTPException(422, str(e))
         # v0.4.51: every edit can be undone (an edit that changes nothing makes no step).
         checkpoint(p)
         old_script = p["script"]
@@ -783,6 +796,8 @@ async def update_project(id: str, request: Request):
                 p["grade"] = g
             else:
                 p.pop("grade", None)
+        if "timeline" in changes:
+            p["timeline"] = changes["timeline"]
         if "captions" in changes:
             p["captions"] = bool(changes["captions"])
         if "name_cards" in changes:
@@ -961,6 +976,8 @@ async def upload(
                 422,
                 "This card accepts media only. Import script and guide documents in their separate cards.",
             )
+        if suffix in (".md", ".txt") and freeedit.is_free(p):
+            raise HTTPException(422, "A free edit imports photos, videos and sound only (no script or guide).")
         if suffix in (".md", ".txt") and p.get("episode"):
             raise HTTPException(
                 422,
@@ -1227,6 +1244,7 @@ def delete_lut(id: str, lut_id: str):
                     s["grade"] = g
                 else:
                     s.pop("grade")
+        freeedit.drop_lut(p.get("timeline"), keep)  # v0.6.0 and a free edit's clips
         save_project(p)
     try:
         resolve_asset(lut.get("path")).unlink(missing_ok=True)
@@ -1252,6 +1270,21 @@ def graded_frame(id: str, scene_id: str, t: float = Query(0.0, ge=0, le=36000),
         scene = {**scene, "grade": None}
     try:
         data = renderer.graded_still(project, scene, t, w)
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(422, str(e)[:300])
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/projects/{id}/clips/{clip_id}/frame.jpg")
+def free_clip_frame(id: str, clip_id: str, t: float = Query(0.0, ge=0, le=36000),
+                    w: int = Query(960, ge=160, le=1920), grade: bool = True):
+    """v0.6.0 A free-edit clip's exact export picture (fit, HDR tone mapping, look and grade), for
+    the colour grade's "Exact frame" before/after."""
+    from fastapi.responses import Response
+
+    p = project_or_404(id)
+    try:
+        data = freeedit.clip_frame(p, clip_id, t, w, grade)
     except (ValueError, OSError, subprocess.SubprocessError) as e:
         raise HTTPException(422, str(e)[:300])
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -1789,6 +1822,7 @@ def delete_asset(id: str, asset_id: str):
         for key in ["narration_id", "music_id"]:
             if p.get(key) == asset_id:
                 p[key] = None
+        freeedit.drop_asset(p.get("timeline"), asset_id)  # v0.6.0 a free edit's clips of this file go too
         # Keep bytes for undo references and existing exported project manifests.
         p["review"]["picture"] = False
         return save_project(p)
@@ -2408,6 +2442,11 @@ class ExportOptions(BaseModel):
 @app.post("/api/projects/{id}/render")
 def export(id: str, options: ExportOptions):
     p = project_or_404(id)
+    if freeedit.is_free(p):
+        # v0.6.0 a free edit has no preflight, sign-off or narration rules: it renders what is on its timeline
+        if not freeedit.duration(p.get("timeline")):
+            raise HTTPException(400, "The timeline is empty. Add a clip first.")
+        return spawn(id, "render", lambda progress, cancelled: write_free_export(p, options.model_dump(), progress, cancelled))
     if ((p.get("episode") or {}).get("plan") or {}).get("mode") == "inspection":
         if not options.draft or not options.allow_inspection:
             raise HTTPException(
@@ -2507,6 +2546,46 @@ def write_export(project, options, progress, cancelled):
                 record["inspection_only"] = (
                     (project.get("episode") or {}).get("plan") or {}
                 ).get("mode") == "inspection"
+            with LOCK:
+                latest = project_or_404(project["id"])
+                latest["exports"].insert(0, record)
+                save_project(latest)
+            return record
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+
+
+def write_free_export(project, options, progress, cancelled):
+    """v0.6.0 A free edit's export: the video, its render report and the project as it was rendered
+    (no captions, sources, preflight or publication notes: nothing of the guided page's checks)."""
+    progress = with_machine_note(progress)
+    export_id = uid()
+    folder = DATA / "exports" / export_id
+    folder.mkdir(parents=True, exist_ok=True)
+    with RENDER_LOCK:
+        try:
+            if cancelled():
+                raise RuntimeError("Render cancelled before it started.")
+            out = folder / "documentary.mp4"  # the same name as every export: download, clean-up and Re-cut find it
+            info = freeedit.render(project, options, out, progress, cancelled)
+            if cancelled():
+                raise RuntimeError("Render cancelled. No output was published.")
+            timing = info.pop("timing", None)
+            if timing:
+                (folder / "render-report.txt").write_text(renderer.timing_report(timing))
+                info["render_seconds"] = timing["total"]
+                info["render_report_url"] = f"/exports/{export_id}/render-report.txt"
+            atomic_json(folder / "project.json", {k: v for k, v in project.items() if k not in ("undo", "history")})
+            record = {
+                "id": export_id,
+                "title": project["title"],
+                "created_at": now(),
+                "draft": options["draft"],
+                "url": f"/exports/{export_id}/documentary.mp4",
+                "quality": options.get("quality", "standard"),
+                **info,
+            }
             with LOCK:
                 latest = project_or_404(project["id"])
                 latest["exports"].insert(0, record)
@@ -4956,6 +5035,20 @@ def home_view():
             a = next((x for x in p.get("assets", []) if x.get("thumbnail")), None)
             thumb = a and a["thumbnail"]
         recuts = (casedesk.load(DATA, summary["id"]).get("recuts") or []) if (DATA / "casedesk" / f"{summary['id']}.json").exists() else []
+        if freeedit.is_free(p):  # v0.6.0 a free edit: its timeline's length, clips and first picture
+            free = freeedit.summary(p)
+            out.append({
+                **summary,
+                "free": True,
+                "thumbnail": free["thumbnail"] or thumb,
+                "duration": free["duration"],
+                "scenes": free["clips"],
+                "aspect": effects.aspect_of(p),
+                "size": folder_size(DATA / "media" / summary["id"]) + sum(folder_size(DATA / "exports" / x["id"]) for x in p.get("exports", []) if x.get("id")),
+                "exports": len(p.get("exports", [])),
+                "recuts": 0,
+            })
+            continue
         out.append({
             **summary,
             "thumbnail": thumb,

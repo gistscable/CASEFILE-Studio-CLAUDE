@@ -37,7 +37,9 @@ export function gradeFilterFor(project, scene, bypass) {
 
 const EMPTY = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0, vibrance: 0, sharpness: 0, lut: null, lut_strength: 100 };
 
-export default function GradePanel({ project, scene, scenes = [], disabled, onProject, onScenes, onProjectReplace, api, bypass, onBypass, playheadInScene = 0, notify }) {
+// v0.6.0 the Free edit page passes its clips as `scenes`, `frameUrl(t, grade)` for "Exact frame" and
+// `localScenes` (a LUT import grades its own clips list, not the saved project's scenes).
+export default function GradePanel({ project, scene, scenes = [], disabled, onProject, onScenes, onProjectReplace, api, bypass, onBypass, playheadInScene = 0, notify, frameUrl, localScenes = false }) {
   const [scope, setScope] = useState(scene ? (scene.grade ? "clip" : "video") : "video");
   const [exact, setExact] = useState(null); // {before, after, busy, error}
   const fileRef = useRef(null);
@@ -63,7 +65,7 @@ export default function GradePanel({ project, scene, scenes = [], disabled, onPr
       onProjectReplace(r.project);
       // use it straight away in the grade being edited
       const g = normaliseGrade({ ...current, lut: r.lut.id }, [...ids, r.lut.id]);
-      if (clipScope) onScenes(r.project.scenes.map((s) => (s.id === scene.id ? { ...s, grade: g } : s)));
+      if (clipScope) onScenes((localScenes ? scenes : r.project.scenes).map((s) => (s.id === scene.id ? { ...s, grade: g } : s)));
       else onProject({ grade: g });
       notify?.(`LUT “${r.lut.name}” imported (${r.lut.size}-point cube).`, "success");
     } catch (e) {
@@ -87,7 +89,7 @@ export default function GradePanel({ project, scene, scenes = [], disabled, onPr
       const t = Math.max(0, playheadInScene).toFixed(2);
       const base = `/api/projects/${project.id}/scenes/${scene.id}/frame.jpg?t=${t}&w=640&_=${Date.now()}`;
       const load = async (g) => {
-        const r = await fetch(`${base}&grade=${g}`);
+        const r = await fetch(frameUrl ? frameUrl(t, g) : `${base}&grade=${g}`);
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Could not render the frame.");
         return URL.createObjectURL(await r.blob());
       };

@@ -167,6 +167,14 @@ def new_project(title, mode="topic", minutes=25, project_id=None, niche=None):
         "created_at": now(),
         "updated_at": now(),
     }
+    if mode == "free":  # v0.6.0 Free edit: a multitrack timeline, no guide, script or episode
+        import freeedit
+
+        project["title"] = title or "Untitled edit"
+        project["topic"] = ""
+        project["captions"] = False
+        project["timeline"] = freeedit.new_timeline()
+        return save_project(project)
     if niche:  # v0.4.76: the kind of documentary (niches.py); it also picks the look a new project starts with
         import niches
         project["niche"] = niches.normalise(niche)
