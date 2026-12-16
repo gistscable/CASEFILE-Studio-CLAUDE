@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard, HardDrive } from "lucide-react";
+import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard, HardDrive, Layers } from "lucide-react";
 import CleanUp from "./CleanUp.jsx";
 
 // v0.4.33 The start page: create a project, carry on where you left off,
@@ -34,7 +34,7 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 };
 
-export default function Home({ api, current, onCreate, onOpen, onDelete, onTool, onCleaned, version }) {
+export default function Home({ api, current, onCreate, onCreateFree, onOpen, onDelete, onTool, onCleaned, version }) {
   const [list, setList] = useState(null);
   const [cleaning, setCleaning] = useState(false); // v0.4.94 Free up space
   const [q, setQ] = useState("");
@@ -54,15 +54,27 @@ export default function Home({ api, current, onCreate, onOpen, onDelete, onTool,
   return (
     <div className="home" role="main" aria-label="Home">
       <div className="home-inner">
-        <button className="home-create" aria-label="Create project" onClick={onCreate}>
-          <span className="home-create-icon">
-            <Plus size={26} />
-          </span>
-          <span>
-            <b>Create project</b>
-            <small>A new documentary from your script and editing guide</small>
-          </span>
-        </button>
+        <div className="home-create-row">
+          <button className="home-create" aria-label="Create project" onClick={onCreate}>
+            <span className="home-create-icon">
+              <Plus size={26} />
+            </span>
+            <span>
+              <b>Create project</b>
+              <small>A new documentary from your script and editing guide</small>
+            </span>
+          </button>
+          {/* v0.6.0 Free edit: its own kind of project, a multitrack timeline with no guide, script or sign-off */}
+          <button className="home-create free" aria-label="Free edit" onClick={onCreateFree}>
+            <span className="home-create-icon">
+              <Layers size={26} />
+            </span>
+            <span>
+              <b>Free edit</b>
+              <small>Just import and edit: layers, overlays and sound, CapCut style</small>
+            </span>
+          </button>
+        </div>
 
         <div className="home-tools">
           {last && (
@@ -78,17 +90,17 @@ export default function Home({ api, current, onCreate, onOpen, onDelete, onTool,
               <ArrowUpRight size={16} />
             </button>
           )}
-          <button className="home-tool" onClick={() => onTool("desk")} disabled={!last}>
+          <button className="home-tool" onClick={() => onTool("desk")} disabled={!last || current?.mode === "free"}>
             <BookOpen size={20} />
             <b>Case desk</b>
             <small>Write and check the script, gate by gate</small>
           </button>
-          <button className="home-tool" onClick={() => onTool("setup")} disabled={!last}>
+          <button className="home-tool" onClick={() => onTool("setup")} disabled={!last || current?.mode === "free"}>
             <Mic size={20} />
             <b>Voice and timing</b>
             <small>Your cloned voice on free Colab, then Whisper timing</small>
           </button>
-          <button className="home-tool" onClick={() => onTool("recut")} disabled={!last}>
+          <button className="home-tool" onClick={() => onTool("recut")} disabled={!last || current?.mode === "free"}>
             <Scissors size={20} />
             <b>Re-cut</b>
             <small>Put the real voices into a finished video</small>
@@ -128,6 +140,7 @@ export default function Home({ api, current, onCreate, onOpen, onDelete, onTool,
                     {!p.thumbnail && <Clapperboard size={24} />}
                     {p.aspect === "9:16" && <i className="home-badge">9:16</i>}
                     {p.is_demo && <i className="home-badge demo">Demo</i>}
+                    {p.free && <i className="home-badge free">Free edit</i>}
                   </span>
                   <b title={p.title}>{p.title}</b>
                   <small>

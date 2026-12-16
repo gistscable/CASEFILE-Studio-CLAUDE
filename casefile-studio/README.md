@@ -1,4 +1,4 @@
-# Casefile Studio v0.5.5
+# Casefile Studio v0.6.0
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,26 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.6.0 — Free edit: a CapCut-style multitrack editor with no guide
+
+**Start page → Free edit** makes a new kind of project with no script, editing guide or episode setup. Import your files and edit. Nothing is required before you export: no sign-off, narration or preflight.
+
+- **Import** video, photos and audio (drag in or click Import). Drag a file onto the timeline, or click **+** to add it at the playhead. A number on each file shows how many clips use it.
+- **Multitrack timeline:** as many video layers (picture in picture, overlays, text) and audio tracks as you need. A higher video track is drawn on top. Clips can overlap on different tracks, leave gaps (the background colour shows) and be dragged anywhere, including to another track. Dropping a clip where it would overlap another puts it on a new layer instead of covering it. Snapping goes to clip edges and the playhead (it can be turned off). Ctrl + wheel zooms the timeline.
+- **Edit:** trim either edge, split at the playhead (S), duplicate (Ctrl+D), delete (Delete), undo and redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y). Each track can be hidden, muted, locked or deleted.
+- **On the player:** drag a picture or text to move it, and drag its corners to resize it.
+- **Clip settings:** position, scale, rotation, opacity, fit or fill, flip, picture fade in/out, speed (0.25×–4×), volume and sound fades. A video's own sound can be muted.
+- **Text:** presets, any of the app's fonts, size, colour, outline, a box behind it and alignment.
+- **Colour:** the v0.5.5 colour grade and LUTs, for the whole video or one clip, previewed live. **Exact frame** shows the export's own picture.
+- **Project:** format (16:9 YouTube or 9:16 vertical, under the player), look, and the background colour that shows in gaps.
+- **Export:** 480p to 4K, 24/25/30/50/60 fps, optional high quality. The export can be cancelled, and the dialog follows it again if you close and reopen it. Earlier exports stay in the list to download.
+
+The export renders 8-second parts in parallel, like the guided export, and joins them without re-encoding. Photos and text are drawn once, not every frame, and the sound is mixed in a separate step at the same time.
+
+The AI and story tools (Director, auto captions, suggested graphics, narration) are not on the Free edit page yet. They come in a later stage as optional buttons that never run or block anything unless you click them.
+
+Guided projects are unchanged: the same pages, and the same FFmpeg commands for the same project.
 
 ## New in v0.5.5 — colour grading, LUTs, HDR footage, 30/60 fps and a high-quality export
 

@@ -13,6 +13,7 @@ import CaptionStyles from "./CaptionStyles.jsx";
 import Effects from "./Effects.jsx";
 import ReplacePicker from "./ReplacePicker.jsx";
 import Home, { HomeIcon } from "./Home.jsx";
+import FreeEdit from "./FreeEdit.jsx"; // v0.6.0 Free edit: its own page for a project of mode "free"
 import CtaOverlay from "./CtaOverlay.jsx";
 import PictureLayer from "./PictureLayer.jsx";
 import GradePanel, { gradeFilterFor } from "./GradePanel.jsx";
@@ -143,6 +144,7 @@ import { ProductionModal, PreflightModal } from "./ProductionTools.jsx";
 import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other stylesheet
 import "./directClips.css"; // v0.5.3 linked source clips and local caption tools
 import "./grade.css"; // v0.5.5 colour grading
+import "./freeedit.css"; // v0.6.0 Free edit
 
 // v0.5.3 direct source clips and soundbites can run up to six hours; designed scenes
 // retain the established ten-minute cap.
@@ -3957,6 +3959,22 @@ function App() {
           current={project}
           version={APP_VERSION}
           onCreate={() => setModal("new")}
+          onCreateFree={async () => {
+            // v0.6.0 a Free edit project: no niche, script or guide; it opens straight on its own page
+            try {
+              await flushSave();
+              setPlaying(false);
+              const p = await api("/api/projects", "POST", { mode: "free", title: "" });
+              pending.current = {};
+              acceptProject(p);
+              setSelectedId(null);
+              setTime(0);
+              setJobs([]);
+              setHome(false);
+            } catch (e) {
+              report(e);
+            }
+          }}
           onOpen={(id) => (id === project.id ? setHome(false) : openProject(id))}
           onDelete={deleteProject}
           onCleaned={(r) => {
@@ -3970,7 +3988,21 @@ function App() {
           }}
         />
       )}
-      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home}>
+      {!home && project?.mode === "free" && (
+        <FreeEdit
+          key={project.id}
+          initial={project}
+          api={api}
+          version={APP_VERSION}
+          notify={notify}
+          onReplace={(p) => setProject(p)}
+          onHome={() => {
+            setPlaying(false);
+            setHome(true);
+          }}
+        />
+      )}
+      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home || project?.mode === "free"}>
         {/* v0.4.67 one slim bar, as in CapCut: menu, project and save state · the pages · export */}
         <header className="topbar cc-topbar">
           <div className="cc-top-left">

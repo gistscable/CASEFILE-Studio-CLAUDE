@@ -39,6 +39,7 @@ FIELDS = (
     "scenes", "assets", "look", "captions", "narration_id", "music_id", "music_volume", "narration_volume", "review",
     "episode", "caption_style", "effects", "aspect", "vertical_fit", "cta", "name_cards",
     "watermark", "stickers", "motion", "sound", "music", "niche",
+    "grade", "timeline",  # v0.6.0 the colour grade of the whole video, and a free edit's timeline
 )
 MISSING = "__casefile_missing__"
 # Of a media file only what you edit is undone; its preview stills, codec, thumbnail… are made by
