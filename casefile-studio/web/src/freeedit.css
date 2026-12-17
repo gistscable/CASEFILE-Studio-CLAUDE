@@ -1673,3 +1673,8 @@
 .fe-left .cc-inner > .fe-transition-note { margin: 12px 14px 0; }
 .fe-grade-left > .fe-grade-note { margin: 12px 14px 0; }
 .fe-grade-left > .inspector-content, .fe-grade-left .inspector-content { padding: 12px 14px 16px; overflow: visible; }
+/* v0.6.2 Your photos: Auto boxes and the Manual tick */
+.cp-box.auto { border-style: dashed; border-color: rgba(120, 200, 255, 0.85); }
+.cp-box.auto .cp-box-n { background: rgba(120, 200, 255, 0.9); color: #08121c; width: auto; padding: 0 5px; border-radius: 8px; }
+.cp-manual { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 4px; font-size: 12px; line-height: 1.35; }
+.cp-manual input { margin-top: 2px; }

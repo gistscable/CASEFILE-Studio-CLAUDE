@@ -1069,6 +1069,7 @@ def photo_files(project, item, asset_path, data=None):
             continue
         if path.is_file():
             out[k] = {"file": str(path), "credit": v.get("credit") or "", "month": v.get("month") or ""}
+    empty = [sl["key"] for sl in slots(item) if sl["key"] not in out] if item.get("extra_photos") else []
     for v in item.get("extra_photos") or []:  # v0.6.2 your own photos (drawn by cinephotos)
         a = assets.get(v.get("asset_id"))
         if not a:
@@ -1077,7 +1078,11 @@ def photo_files(project, item, asset_path, data=None):
             path = Path(asset_path(a))
         except (OSError, ValueError, KeyError):
             continue
-        if path.is_file():
+        if not path.is_file():
+            continue
+        if v.get("mode") == "auto" and empty:  # Auto: into the design's own empty photo slot, drawn as the design draws it
+            out[empty.pop(0)] = {"file": str(path), "credit": v.get("credit") or "", "month": "", "extra": v["id"]}
+        else:
             out[cinephotos.EXTRA + v["id"]] = {"file": str(path), "credit": "", "month": ""}
     st = item.get("style") or {}
     if st.get("background") in ("photo", "still") and data is not None:
@@ -1131,6 +1136,8 @@ def item_hash(item, W, H, files=None):
         if not keep["fx"]:
             keep.pop("fx")
     sig = [ENGINE, motion.ENGINE, keep, W, H, _photo_sig(files)]
+    if any(p.get("mode") == "auto" for p in keep.get("extra_photos") or []):
+        sig.append(["photos", cinephotos.ENGINE])  # v0.6.2 drawn again when the auto layout changes
     if keep.get("typed"):
         sig.append(TYPED_ENGINE)  # v0.5.1 a graphic of your own words is drawn again when their drawing changes
     return hashlib.sha1(json.dumps(sig, sort_keys=True).encode()).hexdigest()[:20]
@@ -1174,12 +1181,31 @@ def build(item, files=None):
         g.backdrop = ("footage", dim)
     elif used in ("photo", "still"):
         g.backdrop = ("picture", _picture(files[BACKDROP]["file"], dim))
-    g.extra = cinephotos.prepare(item.get("extra_photos"), files, g.th, D.W, D.H)  # v0.6.2 your own photos
+    extra, g.photo_report = item.get("extra_photos"), {}
+    if extra and any(p.get("mode") == "auto" for p in extra):  # v0.6.2 Auto: placed where the design leaves room
+        extra, g.photo_report = cinephotos.auto_layout(extra, files, lambda t: _content(g, t), full_frames(item) / FPS,
+                                                       D.W, D.H, g.th.c("bg"))
+    g.extra = cinephotos.prepare(extra, files, g.th, D.W, D.H)  # v0.6.2 your own photos
     with _GRAPHICS_LOCK:
         _GRAPHICS[key] = g
         while len(_GRAPHICS) > 8:
             _GRAPHICS.popitem(last=False)
     return g
+
+
+def _content(g, t):
+    """The design's own layer at t where it lands on the frame (transparent where it draws nothing)."""
+    layer = Image.new("RGBA", (D.W, D.H), (0, 0, 0, 0))
+    g.draw(layer, t)
+    place = getattr(g, "place", None)
+    if place is None:
+        return layer
+    sc, dx, dy = place
+    if sc != 1.0:
+        layer = layer.resize((max(1, round(D.W * sc)), max(1, round(D.H * sc))), Image.LANCZOS)
+    top = Image.new("RGBA", (D.W, D.H), (0, 0, 0, 0))
+    top.paste(layer, (dx, dy))
+    return top
 
 
 class Untyped(core.Graphic):
@@ -1322,9 +1348,35 @@ def preview_plan(data, project, item, files=None):
     st = item.get("style") or {}
     return {"hash": h, "width": W, "height": H, "fps": FPS, "frames": list(range(n)), "unique": n, "start": item["start"],
             "layout": "cinematic", "layouts": [], "background": "cinematic",
-            "slots": [dict(s, filled=s["key"] in (files or {})) for s in sl],
-            "extra": [{"id": x["id"], "filled": cinephotos.EXTRA + x["id"] in (files or {})} for x in item.get("extra_photos") or []],
+            "slots": [dict(s, filled=s["key"] in (files or {}), **({"by": files[s["key"]]["extra"]} if (files or {}).get(s["key"], {}).get("extra") else {}))
+                      for s in sl],
+            "extra": _extra_report(item, files),
             "style": st, "backdrop": backdrop_used(item, files)}
+
+
+def _extra_report(item, files):
+    """v0.6.2 Each of your photos for the editor: drawn or missing, and where Auto put it (a slot of the design or a box)."""
+    extra = item.get("extra_photos") or []
+    if not extra:
+        return []
+    files = files or {}
+    by_slot = {f["extra"]: k for k, f in files.items() if isinstance(f, dict) and f.get("extra")}
+    report = {}
+    if any(p.get("mode") == "auto" and p["id"] not in by_slot and cinephotos.EXTRA + p["id"] in files for p in extra):
+        try:
+            report = build(item, files).photo_report or {}
+        except (OSError, ValueError):
+            report = {}
+    labels = {sl["key"]: sl["label"] for sl in slots(item)}
+    out = []
+    for x in extra:
+        r = {"id": x["id"], "mode": x.get("mode", "manual"), "filled": x["id"] in by_slot or cinephotos.EXTRA + x["id"] in files}
+        if x["id"] in by_slot:
+            r["slot"] = labels.get(by_slot[x["id"]], "the design's photo")
+        elif x["id"] in report and "box" in report[x["id"]]:
+            r["box"], r["crowded"] = report[x["id"]]["box"], report[x["id"]]["crowded"]
+        out.append(r)
+    return out
 
 
 def preview_frame(folder, spec, k, out):

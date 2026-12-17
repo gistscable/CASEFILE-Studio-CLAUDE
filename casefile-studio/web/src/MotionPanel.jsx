@@ -660,7 +660,8 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
         const v = sel.photos[sl.key] || { asset_id: "", credit: "", month: "" };
         return (
           <div key={sl.key} className="mg-line">
-            <div className="mg-line-head"><b>{sl.label}</b>{v.auto && v.asset_id ? <small> · matched by file name</small> : null}</div>
+            <div className="mg-line-head"><b>{sl.label}</b>{v.auto && v.asset_id ? <small> · matched by file name</small> : null}
+              {sl.by && !v.asset_id ? <small> · your photo {(sel.extra_photos || []).findIndex((x) => x.id === sl.by) + 1} (Auto, below)</small> : null}</div>
             <select aria-label={sl.label} value={v.asset_id} disabled={disabled} onChange={(e) => setPhoto(sl.key, { asset_id: e.target.value })}>
               <option value="">No photo</option>
               {images.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}

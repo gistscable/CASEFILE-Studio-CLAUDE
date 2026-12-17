@@ -12,6 +12,10 @@ item["extra_photos"] = [{id, asset_id, x, y, w, aspect, fit, shape, border, rota
   w         its width, as a fraction of the frame's width (0.05..1)
   aspect    auto (the photo's own) | 1:1 | 4:3 | 3:4 | 16:9 | 9:16
   at, out   seconds from the graphic's start when it comes in and goes (out None: to the end)
+  mode      auto (the default for a photo you add): the graphic places it itself, like the photos it finds for its
+            own slots: into an empty photo slot of the design when it has one, else into the largest free space
+            the design leaves (measured from its own frames), sized, framed and timed to fit. manual: where you put
+            it, as you set it (ticking Manual starts from where Auto placed it).
 Only photos from the project (never searched for or made up); a photo whose file is missing is not drawn.
 """
 from __future__ import annotations
@@ -19,9 +23,13 @@ from __future__ import annotations
 import math
 import re
 
+import numpy as np
+
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 MAX = 8
+ENGINE = 1            # the auto layout's drawing: a change draws the graphics with auto photos again
+MODES = [("auto", "Auto: the graphic places it"), ("manual", "Manual: where you put it")]
 EXTRA = "__extra__"   # key prefix of these photos' files in cinematic.photo_files
 ENTER_S = 0.45        # seconds of an entrance at speed 1
 EXIT_S = 0.35
@@ -43,14 +51,14 @@ SPOTS = {  # quick positions (centre x, y)
     "left": (0.25, 0.5), "right": (0.75, 0.5), "centre": (0.5, 0.5), "top-left": (0.2, 0.25), "top-right": (0.8, 0.25),
     "bottom-left": (0.2, 0.75), "bottom-right": (0.8, 0.75),
 }
-DEFAULT = {"x": 0.75, "y": 0.5, "w": 0.3, "aspect": "auto", "fit": "cover", "shape": "rect", "border": "thin", "rotation": 0.0,
+DEFAULT = {"mode": "auto", "x": 0.75, "y": 0.5, "w": 0.3, "aspect": "auto", "fit": "cover", "shape": "rect", "border": "thin", "rotation": 0.0,
            "opacity": 1.0, "layer": "front", "enter": "fade", "exit": "fade", "motion": "none", "at": 0.0, "out": None,
            "credit": ""}
 
 
 def catalog():
     """What the editor offers (MotionPanel: Your photos)."""
-    return {"max": MAX, "aspects": ASPECTS, "fits": FITS, "shapes": SHAPES, "borders": BORDERS, "enters": ENTERS,
+    return {"max": MAX, "modes": MODES, "aspects": ASPECTS, "fits": FITS, "shapes": SHAPES, "borders": BORDERS, "enters": ENTERS,
             "exits": EXITS, "motions": MOTIONS, "layers": LAYERS, "spots": SPOTS, "default": DEFAULT}
 
 
@@ -84,11 +92,15 @@ def normalise(value, image_assets=None):
         while pid in seen:
             pid += "x"
         seen.add(pid)
+        if p.get("mode") == "auto":  # placed by the graphic: only the photo and its credit are yours
+            out.append({"id": pid, "asset_id": aid, "mode": "auto",
+                        "credit": re.sub(r"\s+", " ", str(p.get("credit") or "")).strip()[:100]})
+            continue
         at = round(_num(p.get("at"), 0.0, 600.0, 0.0), 3)
         end = p.get("out")
         end = None if end is None or end == "" else round(_num(end, at + 0.3, 600.0, at + 0.3), 3)
         out.append({
-            "id": pid, "asset_id": aid,
+            "id": pid, "asset_id": aid, "mode": "manual",
             "x": round(_num(p.get("x"), 0.0, 1.0, DEFAULT["x"]), 4),
             "y": round(_num(p.get("y"), 0.0, 1.0, DEFAULT["y"]), 4),
             "w": round(_num(p.get("w"), 0.05, 1.0, DEFAULT["w"]), 4),
@@ -333,3 +345,173 @@ def _paste(canvas, im, x0, y0):
         return
     part = im.crop((l - x0, t - y0, r - x0, b - y0))
     canvas.alpha_composite(part, (l, t))
+
+
+# ---------------------------------------------------------------- auto: the graphic places your photo itself
+
+CELL = 8                 # the free-space grid (pixels of the 1920x1080 composition per cell)
+INK = 44                 # a pixel this far from the background colour is part of the design (faint grids are not)
+GAP = 4                  # cells kept clear between the design and a photo (and between photos)
+SAFE = (0.05, 0.08)      # the frame's edges a photo keeps off (title safe), as fractions of W and H
+W_MAX, W_MIN = 0.40, 0.12
+H_MAX = 0.62
+SAMPLES = (0.12, 0.3, 0.45, 0.6, 0.75, 0.9)  # moments of the graphic measured (fractions of its length)
+AUTO_STYLE = {"fit": "cover", "shape": "rect", "border": "thin", "rotation": 0.0, "opacity": 1.0, "layer": "front",
+              "enter": "rise", "exit": "fade", "motion": "push", "out": None}
+
+
+def occupied(draw_content, total, W, H, bg):
+    """Where the design draws anything over its length: a grid of cells (True = the design is there).
+    `draw_content(t)` gives the graphic's own layer at t (RGBA, transparent where it draws nothing)."""
+    gw, gh = W // CELL, H // CELL
+    occ = np.zeros((gh, gw), bool)
+    back = Image.new("RGBA", (W, H), tuple(bg[:3]) + (255,))
+    flat = back.convert("RGB")
+    for f in SAMPLES:
+        layer = draw_content(min(total - 0.05, max(0.0, f * total)))
+        comp = Image.alpha_composite(back, layer).convert("RGB")  # over its own background colour
+        r, g, b = ImageChops.difference(comp, flat).split()
+        ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > INK else 0)
+        cells = ink.crop((0, 0, gw * CELL, gh * CELL)).resize((gw, gh), Image.BOX)  # any ink in a cell: not 0
+        occ |= np.asarray(cells) > 0
+    return occ
+
+
+def _grow(occ, n):
+    if n <= 0:
+        return occ.copy()
+    out = occ.copy()
+    for dy in range(-n, n + 1):
+        for dx in range(-n, n + 1):
+            out |= np.roll(np.roll(occ, dy, 0), dx, 1)
+    return out
+
+
+def _integral(m):
+    s = np.zeros((m.shape[0] + 1, m.shape[1] + 1), np.int32)
+    s[1:, 1:] = m.astype(np.int32).cumsum(0).cumsum(1)
+    return s
+
+
+def _sums(s, h, w):
+    """The count in every h x w window (top-left anchored)."""
+    return s[h:, w:] - s[:-h, w:] - s[h:, :-w] + s[:-h, :-w]
+
+
+def _auto_aspect(r):
+    """The box for a photo h/w = r: its own shape when it is between 16:9 and 3:4, else the nearest of those."""
+    if 0.55 <= r <= 1.34:
+        return "auto", r
+    return ("16:9", 9 / 16) if r < 0.55 else ("3:4", 4 / 3)
+
+
+def place(occ, ratio, W, H, w_min=W_MIN, gap=GAP):
+    """The largest box of this shape (h/w in pixels) that fits in the free space, sitting in the middle of the most
+    open area: (x, y, w) as fractions (centre, width), or None when nothing fits even at the smallest size."""
+    gh, gw = occ.shape
+    blocked = _grow(occ, gap)
+    sx, sy = round(gw * SAFE[0]), round(gh * SAFE[1])
+    blocked[:sy, :] = blocked[-sy:, :] = True
+    blocked[:, :sx] = blocked[:, -sx:] = True
+    S = _integral(blocked)
+    free = _integral(~blocked)
+    wc = int(gw * W_MAX)
+    while wc >= int(gw * w_min):
+        hc = max(2, round(wc * ratio * W / H * gh / gw))
+        if hc <= int(gh * H_MAX) and hc < gh and wc < gw:
+            ok = _sums(S, hc, wc) == 0
+            if ok.any():
+                pad = max(2, wc // 3)  # the room around it: the most open spot wins (not squeezed against the words)
+                ys, xs = np.nonzero(ok)
+                y0, x0 = np.clip(ys - pad, 0, gh), np.clip(xs - pad, 0, gw)
+                y1, x1 = np.clip(ys + hc + pad, 0, gh), np.clip(xs + wc + pad, 0, gw)
+                room = (free[y1, x1] - free[y0, x1] - free[y1, x0] + free[y0, x0]) / np.maximum(1, (y1 - y0) * (x1 - x0))
+                cx, cy = (xs + wc / 2) / gw, (ys + hc / 2) / gh
+                score = room - 0.02 * np.abs(cy - 0.5)  # a tie: nearer the middle line
+                i = int(np.argmax(score))
+                return (round(float(cx[i]), 4), round(float(cy[i]), 4), round(wc / gw, 4)), (ys[i], xs[i], hc, wc)
+        wc -= 2
+    return None
+
+
+def least_covered(occ, ratio, W, H):
+    """No free space: the smallest box where it covers the least of the design (the editor suggests Manual)."""
+    gh, gw = occ.shape
+    wc = int(gw * W_MIN)
+    hc = max(2, round(wc * ratio * W / H * gh / gw))
+    sx, sy = round(gw * SAFE[0]), round(gh * SAFE[1])
+    S = _integral(_grow(occ, 1))
+    cover = _sums(S, hc, wc).astype(float)
+    ys, xs = np.mgrid[0:cover.shape[0], 0:cover.shape[1]]
+    inside = (xs >= sx) & (xs + wc <= gw - sx) & (ys >= sy) & (ys + hc <= gh - sy)
+    cover[~inside] = np.inf
+    i = np.unravel_index(int(np.argmin(cover)), cover.shape)
+    y0, x0 = int(i[0]), int(i[1])
+    return (round((x0 + wc / 2) / gw, 4), round((y0 + hc / 2) / gh, 4), round(wc / gw, 4)), (y0, x0, hc, wc)
+
+
+def _mark(occ, p, files, W, H):
+    """A manual photo's box on the free-space grid (as occupied)."""
+    f = (files or {}).get(EXTRA + p["id"])
+    if not f:
+        return
+    try:
+        if p["aspect"] == "auto":
+            with Image.open(f["file"]) as src:
+                im = ImageOps.exif_transpose(src)
+                r = im.height / max(1, im.width)
+        else:
+            a, b = p["aspect"].split(":")
+            r = float(b) / float(a)
+    except (OSError, ValueError, KeyError):
+        return
+    gh, gw = occ.shape
+    bw, bh = p["w"] * W, min(H * 1.2, p["w"] * W * r)
+    x0, x1 = int((p["x"] * W - bw / 2) / CELL), int(math.ceil((p["x"] * W + bw / 2) / CELL))
+    y0, y1 = int((p["y"] * H - bh / 2) / CELL), int(math.ceil((p["y"] * H + bh / 2) / CELL))
+    occ[max(0, y0):max(0, min(gh, y1)), max(0, x0):max(0, min(gw, x1))] = True
+
+
+def auto_layout(entries, files, draw_content, total, W, H, bg):
+    """The auto photos as manual ones (where the graphic puts them) and what the editor is told about each:
+    {id: {"slot": key}} (in the design's own photo slot) or {id: {"box": {...}, "crowded": bool}}."""
+    slot_of = {f["extra"]: k for k, f in (files or {}).items() if isinstance(f, dict) and f.get("extra")}
+    autos = [p for p in entries or [] if p.get("mode") == "auto"]
+    report, placed, occ = {}, {}, None
+    n = 0
+    for p in autos:
+        if p["id"] in slot_of:
+            report[p["id"]] = {"slot": slot_of[p["id"]]}
+            continue
+        f = (files or {}).get(EXTRA + p["id"])
+        if not f:
+            continue
+        try:
+            with Image.open(f["file"]) as src:
+                im = ImageOps.exif_transpose(src)
+                r = im.height / max(1, im.width)
+        except OSError:
+            continue
+        if occ is None:
+            occ = occupied(draw_content, total, W, H, bg)
+            for m in entries or []:  # and clear of the photos you placed yourself
+                if m.get("mode") != "auto":
+                    _mark(occ, m, files, W, H)
+        aspect, ratio = _auto_aspect(r)
+        hit = place(occ, ratio, W, H) or place(occ, ratio, W, H, w_min=0.07, gap=2)  # then smaller and closer
+        crowded = hit is None
+        (x, y, w), (ys, xs, hc, wc) = hit or least_covered(occ, ratio, W, H)
+        occ[ys:ys + hc, xs:xs + wc] = True  # the next photo goes somewhere else
+        at = round(min(max(0.0, total - 0.6), 0.6 + 0.3 * n), 3)
+        n += 1
+        placed[p["id"]] = {**DEFAULT, **AUTO_STYLE, "x": x, "y": y, "w": w, "aspect": aspect, "at": at}
+        report[p["id"]] = {"box": {k: placed[p["id"]][k] for k in ("x", "y", "w", "aspect", "fit", "shape", "border", "rotation",
+                                                                  "opacity", "layer", "enter", "exit", "motion", "at", "out")},
+                           "crowded": crowded}
+    out = []
+    for p in entries or []:
+        if p.get("mode") != "auto":
+            out.append(p)
+        elif p["id"] in placed:
+            out.append({**placed[p["id"]], "id": p["id"], "asset_id": p["asset_id"], "mode": "auto", "credit": p.get("credit", "")})
+    return out, report

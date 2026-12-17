@@ -16,7 +16,8 @@ const FALLBACK = {
   motions: [["none", "Still"], ["push", "Slow push in"], ["pull", "Slow pull out"], ["pan-left", "Pan to the left"], ["pan-right", "Pan to the right"]],
   layers: [["front", "In front of the words"], ["back", "Behind the words (over the background)"]],
   spots: { left: [0.25, 0.5], right: [0.75, 0.5], centre: [0.5, 0.5], "top-left": [0.2, 0.25], "top-right": [0.8, 0.25], "bottom-left": [0.2, 0.75], "bottom-right": [0.8, 0.75] },
-  default: { x: 0.75, y: 0.5, w: 0.3, aspect: "auto", fit: "cover", shape: "rect", border: "thin", rotation: 0, opacity: 1, layer: "front", enter: "fade", exit: "fade", motion: "none", at: 0, out: null, credit: "" },
+  modes: [["auto", "Auto: the graphic places it"], ["manual", "Manual: where you put it"]],
+  default: { mode: "auto", x: 0.75, y: 0.5, w: 0.3, aspect: "auto", fit: "cover", shape: "rect", border: "thin", rotation: 0, opacity: 1, layer: "front", enter: "fade", exit: "fade", motion: "none", at: 0, out: null, credit: "" },
 };
 const SPOT_NAMES = { left: "Left", right: "Right", centre: "Centre", "top-left": "Top left", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
 const r4 = (v) => Math.round(v * 10000) / 10000;
@@ -48,13 +49,26 @@ export function nextPhotoId(list) {
   return `ph${i}`;
 }
 
-// a new photo: placed where the graphic has room (the right, then the left, then the corners)
-export function newPhoto(list, assetId, catalog = FALLBACK) {
+// a manual spot where the graphic has room (the right, then the left, then the corners)
+function freeSpot(list, catalog) {
   const order = ["right", "left", "top-right", "bottom-left", "top-left", "bottom-right", "centre"];
-  const taken = (list || []).map((p) => [p.x, p.y]);
+  const taken = (list || []).filter((p) => p.mode !== "auto").map((p) => [p.x, p.y]);
   const free = order.find((k) => !taken.some(([x, y]) => Math.abs(x - catalog.spots[k][0]) < 0.08 && Math.abs(y - catalog.spots[k][1]) < 0.08)) || "centre";
-  const [x, y] = catalog.spots[free];
-  return { ...catalog.default, id: nextPhotoId(list), asset_id: assetId, x, y };
+  return catalog.spots[free];
+}
+
+// a new photo: Auto (the graphic places it, like the photos it finds itself); its manual settings ready for "Manual"
+export function newPhoto(list, assetId, catalog = FALLBACK) {
+  const [x, y] = freeSpot(list, catalog);
+  return { ...FALLBACK.default, ...catalog.default, mode: "auto", id: nextPhotoId(list), asset_id: assetId, x, y };
+}
+
+// "Manual": it starts exactly where Auto put it (its box, frame and timing), or at a free spot when it was in a slot
+export function toManual(p, report, list, catalog = FALLBACK) {
+  const base = { ...FALLBACK.default, ...catalog.default, ...p };
+  if (report?.box) return { ...base, ...report.box, mode: "manual" };
+  const [x, y] = freeSpot(list, catalog);
+  return { ...base, x, y, mode: "manual" };
 }
 
 export default function CinePhotos({ sel, info, images, catalog, disabled, update, onUploadPhoto, time = 0, onSeek }) {
@@ -68,10 +82,14 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
   const open = list.find((p) => p.id === openId) || null;
   const byId = Object.fromEntries(images.map((a) => [a.id, a]));
   const set = (next) => update(sel.id, { extra_photos: next });
+  const reports = info && info.id === sel.id && Array.isArray(info.extra) ? info.extra : null;
+  const reportOf = (id) => reports?.find((x) => x.id === id) || null;
+  const found = (id) => !reports || reportOf(id)?.filled !== false;
   // the player shows what you change: the playhead goes to where the photo is on screen (when it is not there)
   const peek = (ph) => {
     if (!onSeek || !ph) return;
-    const from = sel.start + ph.at, to = sel.start + (ph.out ?? total);
+    const at = ph.mode === "auto" ? (reportOf(ph.id)?.box?.at ?? 0.6) : ph.at ?? 0;
+    const from = sel.start + at, to = sel.start + ((ph.mode === "auto" ? null : ph.out) ?? total);
     if (!(time >= from + 0.3 && time < to)) onSeek(round3(Math.min(sel.start + total - 0.05, from + Math.min(1, (to - from) / 2))));
   };
   const patch = (id, p) => {
@@ -94,7 +112,7 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
   };
   const duplicate = (p) => {
     if (list.length >= C.max) return;
-    const ph = { ...p, id: nextPhotoId(list), x: Math.min(0.95, p.x + 0.05), y: Math.min(0.95, p.y + 0.05) };
+    const ph = p.mode === "auto" ? { ...p, id: nextPhotoId(list) } : { ...p, id: nextPhotoId(list), x: Math.min(0.95, p.x + 0.05), y: Math.min(0.95, p.y + 0.05) };
     set([...list, ph]);
     setOpenId(ph.id);
   };
@@ -115,19 +133,28 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
       setUploading(false);
     }
   };
-  const found = (id) => !(info && info.id === sel.id && Array.isArray(info.extra)) || info.extra.find((x) => x.id === id)?.filled !== false;
+  const manual = (p, extra = {}) => patch(p.id, { ...toManual(p, reportOf(p.id), list, C), ...extra });
+  const where = (p) => {
+    if (p.mode !== "auto") return `Manual · ${p.layer === "back" ? "behind the words" : "in front"} · ${clock(p.at)}–${p.out == null ? "end" : clock(p.out)}`;
+    const r = reportOf(p.id);
+    if (!r) return "Auto · placing it…";
+    if (r.slot) return `Auto · in the design: ${r.slot}`;
+    if (r.crowded) return "Auto · little room left: tick Manual to place it";
+    return r.box ? "Auto · in the graphic's free space" : "Auto";
+  };
 
   return (
     <div className="cp-photos">
       <div className="section-label sub"><span>YOUR PHOTOS</span><small>{list.length}/{C.max}</small></div>
       <p className="micro-note block">
-        Put your own photos on this graphic and direct them: drag them on the frame, choose their size, shape, border, when they come in and how they move.
+        Add your own photos to this graphic. On <b>Auto</b> the graphic places each one itself, like the photos it finds: in its own photo frame when it has
+        an empty one, otherwise in the space it leaves free, sized and timed to fit. Tick <b>Manual</b> (or drag it) to place and direct it yourself.
         Only photos from your project; the preview is the export.
       </p>
 
       {list.length > 0 && (
-        <Stage sel={sel} info={info} list={list} byId={byId} openId={openId} total={total} disabled={disabled}
-          onPick={setOpenId} onMove={(id, p) => patch(id, p)} />
+        <Stage sel={sel} info={info} list={list} byId={byId} openId={openId} total={total} disabled={disabled} reportOf={reportOf}
+          onPick={setOpenId} onMove={(id, p) => { const ph = list.find((x) => x.id === id); if (ph?.mode === "auto") manual(ph, p); else patch(id, p); }} />
       )}
 
       <div className="cp-list" role="list">
@@ -139,7 +166,7 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
                 <span className="cp-thumb" style={{ backgroundImage: a ? `url("${a.thumbnail || a.url}")` : undefined }} />
                 <span className="cp-row-text">
                   <b>{a?.name || "Missing photo"}</b>
-                  <small>{p.layer === "back" ? "Behind the words" : "In front"} · {clock(p.at)}–{p.out == null ? "end" : clock(p.out)}</small>
+                  <small>{where(p)}</small>
                 </span>
               </button>
               <div className="cp-row-tools">
@@ -181,6 +208,26 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
         <div className="cp-edit">
           <div className="section-label sub"><span>PHOTO · {(byId[open.asset_id]?.name || "").toUpperCase()}</span></div>
           <Pick label="Photo" value={open.asset_id} disabled={disabled} options={images.map((a) => [a.id, a.name])} onChange={(v) => patch(open.id, { asset_id: v })} />
+          <label className="check-row cp-manual">
+            <input type="checkbox" aria-label="Manual" checked={open.mode !== "auto"} disabled={disabled}
+              onChange={(e) => (e.target.checked ? manual(open) : patch(open.id, { mode: "auto" }))} />
+            <span><b>Manual</b> · place and direct it yourself{open.mode === "auto" ? " (it starts where Auto put it)" : ""}</span>
+          </label>
+          {open.mode === "auto" ? (
+            <>
+              <p className="micro-note block">
+                {reportOf(open.id)?.slot ? <>Auto put it in the design's own photo frame (<b>{reportOf(open.id).slot}</b>), drawn the way the design draws the photos it finds.</>
+                  : reportOf(open.id)?.crowded ? <>This graphic has little free space left, so Auto made it small where it covers the least. Tick <b>Manual</b> to put it where you want it.</>
+                  : <>Auto placed it in the space the design leaves free, sized to fit, with a thin frame, a slow push, coming in just after the graphic. Change the design's words and it moves with them.</>}
+              </p>
+              <label className="field mg-field">
+                Credit (optional)
+                <input aria-label="Photo credit" placeholder="e.g. Courtesy of the family" key={open.id + open.credit} defaultValue={open.credit} maxLength={100} disabled={disabled}
+                  onBlur={(e) => e.target.value.trim() !== open.credit && patch(open.id, { credit: e.target.value.trim() })}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+              </label>
+            </>
+          ) : (<>
           <div className="cp-spots" role="group" aria-label="Quick position">
             {Object.entries(C.spots).map(([k, [x, y]]) => (
               <button key={k} title={SPOT_NAMES[k] || k} aria-label={`Place ${SPOT_NAMES[k] || k}`} disabled={disabled}
@@ -222,6 +269,7 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
           </label>
           <p className="micro-note block">Times are seconds from the start of the graphic ({total.toFixed(1)} s long). Without a credit nothing is written on the photo.</p>
+          </>)}
         </div>
       )}
     </div>
@@ -229,7 +277,7 @@ export default function CinePhotos({ sel, info, images, catalog, disabled, updat
 }
 
 // The graphic's frame with your photos' boxes: drag a box to move it, its corner to size it.
-function Stage({ sel, info, list, byId, openId, total, disabled, onPick, onMove }) {
+function Stage({ sel, info, list, byId, openId, total, disabled, onPick, onMove, reportOf }) {
   const ref = React.useRef(null);
   const [drag, setDrag] = React.useState(null); // {id, mode, x, y, w}
   const [ratios, setRatios] = React.useState({});
@@ -245,7 +293,9 @@ function Stage({ sel, info, list, byId, openId, total, disabled, onPick, onMove 
     }
     return () => { live = false; };
   }, [list.map((p) => p.asset_id).join("|")]);
-  const open = list.find((p) => p.id === openId);
+  // an Auto photo is shown where the graphic put it (a photo in the design's own slot has no box: the design draws it)
+  const boxes = list.map((p) => (p.mode === "auto" ? (reportOf(p.id)?.box ? { ...p, ...reportOf(p.id).box, auto: true } : null) : p));
+  const open = boxes.find((p) => p && p.id === openId);
   // the preview frame: when the open photo is fully in (or the middle of the graphic)
   const plan = info && info.id === sel.id && info.hash ? info : null;
   // the words have built up by then (most designs type them in over the first seconds)
@@ -297,18 +347,19 @@ function Stage({ sel, info, list, byId, openId, total, disabled, onPick, onMove 
     <div className="cp-stage" ref={ref} style={{ backgroundImage: shown ? `url("${shown}")` : undefined }}
       aria-label="Drag the photos on the graphic" onPointerDown={() => onPick(null)}>
       {!shown && <span className="cp-stage-wait">Drawing the preview…</span>}
-      {list.map((p, i) => {
+      {boxes.map((p, i) => {
+        if (!p) return null;
         const g = drag && drag.id === p.id ? { ...p, ...drag } : p;
         const a = byId[p.asset_id];
         const rh = ratioOf(p.aspect, ratios[p.asset_id]) * (16 / 9);
         const h = Math.min(1.2, g.w * rh);
         return (
-          <div key={p.id} className={`cp-box ${p.id === openId ? "on" : ""} ${drag?.id === p.id ? "dragging" : ""} ${p.shape === "circle" ? "round" : ""}`}
+          <div key={p.id} className={`cp-box ${p.auto ? "auto" : ""} ${p.id === openId ? "on" : ""} ${drag?.id === p.id ? "dragging" : ""} ${p.shape === "circle" ? "round" : ""}`}
             style={{ left: `${(g.x - g.w / 2) * 100}%`, top: `${(g.y - h / 2) * 100}%`, width: `${g.w * 100}%`, height: `${h * 100}%`,
               transform: p.rotation ? `rotate(${p.rotation}deg)` : undefined,
               backgroundImage: drag?.id === p.id && a ? `url("${a.thumbnail || a.url}")` : undefined }}
-            onPointerDown={(e) => begin(e, p, "move")} title={`${a?.name || "Photo"}: drag to move`}>
-            <span className="cp-box-n">{i + 1}</span>
+            onPointerDown={(e) => begin(e, p, "move")} title={`${a?.name || "Photo"}: ${p.auto ? "placed by Auto; drag it to place it yourself (Manual)" : "drag to move"}`}>
+            <span className="cp-box-n">{i + 1}{p.auto ? " · Auto" : ""}</span>
             {p.id === openId && <span className="cp-box-size" onPointerDown={(e) => begin(e, p, "size")} title="Drag to size" />}
           </div>
         );
