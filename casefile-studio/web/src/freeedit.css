@@ -146,38 +146,62 @@
   overflow: hidden;
 }
 .fe-left {
-  display: grid;
-  grid-template-columns: 58px 1fr;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 .fe-tabs {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 4px;
-  border-right: 1px solid var(--fe-line);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 4px 5px;
+  border-bottom: 1px solid var(--fe-line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.fe-tabs::-webkit-scrollbar {
+  display: none;
 }
 .fe-tabs button {
-  display: grid;
-  place-items: center;
-  gap: 3px;
-  padding: 8px 0;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 48px;
+  padding: 6px 5px 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--fe-mute);
   font-size: 10px;
+  white-space: nowrap;
   cursor: pointer;
 }
-.fe-tabs button.on {
+.fe-tabs button svg {
+  color: var(--fe-soft);
+}
+.fe-tabs button:hover {
+  background: #ffffff08;
+  color: var(--fe-text);
+}
+.fe-tabs button.on,
+.fe-tabs button.on svg {
   color: var(--fe-gold);
+}
+.fe-tabs button.on {
   background: #ffffff0a;
 }
 .fe-panel {
-  overflow-y: auto;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 .fe-text-tool {
   min-height: 100%;
