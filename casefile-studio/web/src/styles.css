@@ -5805,7 +5805,7 @@ body.resizing-row * {
 }
 .home-tools {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr 1fr;
+  grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr; /* v0.6.3 + NyRA AutoCut */
   gap: 14px;
   margin-top: 18px;
 }

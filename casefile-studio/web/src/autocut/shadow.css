@@ -1,0 +1,79 @@
+/* v0.6.3 Casefile's few additions inside NyRA AutoCut's shadow root, after
+   AutoCut's own (scoped, unchanged) stylesheets. Only browser-forced things. */
+
+/* Nothing inherited from Casefile's page reaches AutoCut. */
+:host {
+  all: initial;
+  display: block;
+}
+:host([hidden]) {
+  display: none;
+}
+
+/* A browser window can be shorter than the desktop window's minimum size, so
+   the page scrolls rather than cutting off the bottom. */
+.nyra-autocut {
+  overflow: auto;
+}
+
+/* Files live in Casefile's storage: their names are a download. */
+.nyra-autocut .output-path strong,
+.nyra-autocut .caption-result strong[title] {
+  cursor: pointer;
+}
+.nyra-autocut .output-path strong:hover,
+.nyra-autocut .caption-result strong[title]:hover {
+  text-decoration: underline;
+}
+
+/* Upload progress ("Choose" uploads the file) and picker errors. */
+.nyra-autocut .cf-autocut-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 52px;
+  z-index: 1000;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100% - 44px));
+  padding: 12px 14px;
+  border: 1px solid #33363d;
+  border-radius: 12px;
+  background: #15171b;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  color: #e1e2e5;
+  font-size: 12px;
+  font-weight: 600;
+}
+.nyra-autocut .cf-autocut-toast-error {
+  border-color: #6b2c2c;
+  background: #1d1213;
+  color: #f1c3c3;
+}
+.nyra-autocut .cf-autocut-toast button {
+  justify-self: end;
+  padding: 4px 10px;
+  border: 1px solid #33363d;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 11px;
+}
+.nyra-autocut .cf-autocut-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #24262c;
+}
+.nyra-autocut .cf-autocut-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #c9924f;
+  transition: width 0.2s ease;
+}
+.nyra-autocut[data-theme="light"] .cf-autocut-toast {
+  border-color: #d9d4ca;
+  background: #ffffff;
+  color: #202226;
+}

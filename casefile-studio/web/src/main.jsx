@@ -14,6 +14,7 @@ import Effects from "./Effects.jsx";
 import ReplacePicker from "./ReplacePicker.jsx";
 import Home, { HomeIcon } from "./Home.jsx";
 import FreeEdit from "./FreeEdit.jsx"; // v0.6.0 Free edit: its own page for a project of mode "free"
+import AutoCut from "./autocut/AutoCut.jsx"; // v0.6.3 NyRA AutoCut: a sub-app with its own look (shadow root)
 import CtaOverlay from "./CtaOverlay.jsx";
 import PictureLayer from "./PictureLayer.jsx";
 import GradePanel, { gradeFilterFor } from "./GradePanel.jsx";
@@ -145,6 +146,7 @@ import "./capcut.css"; // v0.4.67 the CapCut-style interface, after every other 
 import "./directClips.css"; // v0.5.3 linked source clips and local caption tools
 import "./grade.css"; // v0.5.5 colour grading
 import "./freeedit.css"; // v0.6.0 Free edit
+import "./autocut/host.css"; // v0.6.3 where the NyRA AutoCut page sits (its own styles are inside it)
 
 // v0.5.3 direct source clips and soundbites can run up to six hours; designed scenes
 // retain the established ten-minute cap.
@@ -480,6 +482,19 @@ function App() {
   const motionEditing = leftTab === "graphics" && layout.showLeft; // the graphic you edit shows in the preview
   const gridRef = useRef(null);
   const [home, setHome] = useState(true); // v0.4.33: the app opens on the start page
+  // v0.6.3 NyRA AutoCut: in front or not, and mounted once opened (it keeps its state, like a window)
+  const [autocut, setAutocut] = useState(false);
+  const [autocutMounted, setAutocutMounted] = useState(false);
+  const autocutShown = autocut && !home;
+  const openAutoCut = () => {
+    setPlaying(false);
+    setAutocutMounted(true);
+    setAutocut(true);
+    setHome(false);
+  };
+  useEffect(() => {
+    if (home) setAutocut(false);
+  }, [home]);
   const [zoom, setZoom] = useState(1),
     [jobs, setJobs] = useState([]),
     [busy, setBusy] = useState(false),
@@ -3881,8 +3896,9 @@ function App() {
   }
 
   return (
-    <div className={`app-shell ${home ? "" : "cc-shell"}`}>
-      <aside className="rail">
+    <div className={`app-shell ${home || autocutShown ? "" : "cc-shell"}`}>
+      {/* v0.6.3 any other rail button leaves AutoCut (its own button opens it again after this) */}
+      <aside className="rail" onClickCapture={() => setAutocut(false)}>
         <button
           className="brand-mark"
           title="Home"
@@ -3902,6 +3918,12 @@ function App() {
               setPlaying(false);
               setHome(true);
             }}
+          />
+          <IconButton
+            className={autocutShown ? "active" : ""}
+            icon={Film}
+            label="NyRA AutoCut"
+            onClick={openAutoCut}
           />
           <IconButton
             icon={Sparkles}
@@ -4003,9 +4025,11 @@ function App() {
             setTab(t);
             setHome(false);
           }}
+          onAutoCut={openAutoCut}
         />
       )}
-      {!home && project?.mode === "free" && (
+      {autocutMounted && <AutoCut visible={autocutShown} />}
+      {!home && !autocutShown && project?.mode === "free" && (
         <FreeEdit
           key={project.id}
           initial={project}
@@ -4019,7 +4043,7 @@ function App() {
           }}
         />
       )}
-      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home || project?.mode === "free"}>
+      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home || autocutShown || project?.mode === "free"}>
         {/* v0.4.67 one slim bar, as in CapCut: menu, project and save state · the pages · export */}
         <header className="topbar cc-topbar">
           <div className="cc-top-left">

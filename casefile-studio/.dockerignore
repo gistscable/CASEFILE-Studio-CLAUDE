@@ -6,6 +6,7 @@
 .git
 .gitignore
 node_modules
+**/node_modules
 .venv
 **/__pycache__
 *.pyc
@@ -30,3 +31,8 @@ data/fetch-work/
 
 # v0.4.94 Mac double-click helpers run on the Mac, not in the image
 *.command
+
+# v0.6.3 NyRA AutoCut: its runtime packages are installed in the image (/opt/autocut-runtime);
+# the desktop-only parts are not needed (Electron main process, PyInstaller caption runtime)
+autocut/caption-engine/runtime/
+autocut/remotion/out/

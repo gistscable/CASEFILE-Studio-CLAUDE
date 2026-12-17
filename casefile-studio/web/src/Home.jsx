@@ -34,7 +34,7 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 };
 
-export default function Home({ api, current, onCreate, onCreateFree, onOpen, onDelete, onTool, onCleaned, version }) {
+export default function Home({ api, current, onCreate, onCreateFree, onOpen, onDelete, onTool, onAutoCut, onCleaned, version }) {
   const [list, setList] = useState(null);
   const [cleaning, setCleaning] = useState(false); // v0.4.94 Free up space
   const [q, setQ] = useState("");
@@ -105,6 +105,14 @@ export default function Home({ api, current, onCreate, onCreateFree, onOpen, onD
             <b>Re-cut</b>
             <small>Put the real voices into a finished video</small>
           </button>
+          {/* v0.6.3 NyRA AutoCut: its own app inside Casefile, no project needed */}
+          {onAutoCut && (
+            <button className="home-tool" onClick={onAutoCut}>
+              <Film size={20} />
+              <b>NyRA AutoCut</b>
+              <small>Captions, scenes and a Remotion video from images</small>
+            </button>
+          )}
         </div>
 
         <div className="home-head">

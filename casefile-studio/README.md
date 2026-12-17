@@ -1,4 +1,4 @@
-# Casefile Studio v0.6.2
+# Casefile Studio v0.6.3
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,14 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.6.3 — NyRA AutoCut inside Casefile
+
+- **NyRA AutoCut** (rail button with the film strip, or the **NyRA AutoCut** tile on Home) is the desktop app as a sub-app, with the same look, three tabs and buttons: **1. Captions → 2. Prepare scenes → 3. Build video**. It needs no project.
+- **What differs from the desktop app (only what a browser forces):** each **Choose** opens your computer's file picker and uploads the file (images folder: the images directly inside the folder you pick); the export folder is a new folder in Casefile's data (`autocut/exports/…`), and the finished `final-video.mp4` downloads to your browser when the build ends (click the path to download it again); **Export scene files** downloads `scene-captions.srt` and `.json`.
+- **9:16:** Build video → Video options → **Video format**: 16:9 (default, 1920 × 1080) or 9:16 (1080 × 1920, for Shorts, TikTok and Reels). Images fill the frame and are centre-cropped, so use portrait images for 9:16.
+- **Captions** use the desktop app's stable-ts engine. It installs into the Docker image as an optional extra (CPU PyTorch); if it is missing, the tab says so and CapCut SRT keeps working. The first caption job downloads the Whisper model into the data folder.
+- Videos render with Remotion and a headless Chrome inside the image, as on the desktop.
 
 ## New in v0.6.2 — Free edit matches the Edit page; your own photos inside cinematic graphics
 

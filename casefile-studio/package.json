@@ -1,10 +1,10 @@
 {
   "name": "casefile-studio",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "A source-led documentary editing workspace with a real FFmpeg renderer",
   "scripts": {
-    "build": "esbuild web/src/main.jsx --bundle --minify --sourcemap --outfile=web/assets/app.js --loader:.woff2=file --asset-names=[name] --external:/assets/*",
+    "build": "node web/build.mjs",
     "start": "python -m uvicorn app:app --host 0.0.0.0 --port 8000"
   },
   "dependencies": {
