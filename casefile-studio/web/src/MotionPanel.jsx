@@ -5,6 +5,7 @@ import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
 import { useNiches, nicheOf } from "./NichePicker.jsx";
+import CinePhotos from "./CinePhotos.jsx";
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const round3 = (t) => Math.round(t * 1000) / 1000;
@@ -547,7 +548,7 @@ function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, o
   );
 }
 
-function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, onAnother, previewStatus, time, freeEdit = false }) {
+function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, onAnother, previewStatus, time, freeEdit = false, onUploadPhoto, onSeek }) {
   const cat = categoryOf(catalog, sel);
   const own = sel.look || {};
   const setLook = (patch) => update(sel.id, { look: cleanLook({ ...own, ...patch }) });
@@ -650,9 +651,8 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
       <TypedWords sel={sel} cat={cat} info={info} disabled={disabled} busy={busy} time={time} update={update} freeEdit={freeEdit}
         onAnother={(a) => onAnother(sel, a)} onNarration={sel.typed && sel.score > 0 && sel.window?.[1] > sel.window?.[0] ? () => onRemake(sel, sel.category, true) : null} />
 
-      <div className="section-label sub"><span>PHOTOS</span></div>
+      {(slots === null || slots.length > 0) && <div className="section-label sub"><span>PHOTOS IN THE DESIGN</span></div>}
       {slots === null && <p className="micro-note">Reading the graphic…</p>}
-      {slots && !slots.length && <p className="micro-note block">This graphic uses no photos.</p>}
       {slots && slots.length > 0 && (
         <p className="micro-note block">Only photos from your project, with the credit you give them. An empty slot is simply not drawn; nothing is searched for or made up.</p>
       )}
@@ -677,6 +677,8 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
           </div>
         );
       })}
+
+      <CinePhotos sel={sel} info={info} images={images} catalog={catalog} disabled={disabled} update={update} onUploadPhoto={onUploadPhoto} time={time} onSeek={onSeek} />
 
       <div className="section-label sub"><span>LOOK</span></div>
       <p className="micro-note block">
@@ -814,7 +816,7 @@ function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
   );
 }
 
-export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onCinematic, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false, freeEdit = false }) {
+export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onCinematic, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false, freeEdit = false, onUploadPhoto }) {
   const m = normaliseMotion(project.motion);
   const sel = m.items.find((x) => x.id === selectedId);
   const catalog = useCatalog();
@@ -960,7 +962,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       const fresh = passage || !onCinematic
         ? await onDraft({ template: "cinematic", collection: it.collection, category, start: it.start, end: it.end, window: passage ? it.window : undefined, id: it.id })
         : (await onCinematic("new", { collection: it.collection, category, at: it.start })).item;
-      const keep = { id: it.id, status: "draft", source: it.source, hide_captions: it.hide_captions, look: it.look, fx: it.fx };
+      const keep = { id: it.id, status: "draft", source: it.source, hide_captions: it.hide_captions, look: it.look, fx: it.fx, extra_photos: it.extra_photos };
       update(it.id, { ...fresh, ...keep, reason: fresh.typed ? fresh.reason : it.reason, typed: fresh.typed, line_at: undefined });
     });
 
@@ -968,7 +970,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
   const another = (it, alt) =>
     run("regen", async () => {
       const r = await onCinematic("retype", { item: it, collection: alt.collection, category: alt.category });
-      update(it.id, { ...r.item, id: it.id, line_at: undefined });
+      update(it.id, { ...r.item, id: it.id, line_at: undefined, extra_photos: it.extra_photos }); // your photos stay on the new design
     });
 
   // v0.5.0 a new cinematic graphic from scratch at the playhead (your own words, no passage)
@@ -1223,7 +1225,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       {sel && listOnly && <p className="micro-note block cc-right-hint">Its settings are in the right panel.</p>}
       {sel && !listOnly && sel.template === "cinematic" && (
         <CinematicEditor sel={sel} info={info} images={images} catalog={catalog} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} freeEdit={freeEdit}
-          onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remake} onAnother={another} previewStatus={previewStatus} time={time} />
+          onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remake} onAnother={another} previewStatus={previewStatus} time={time} onUploadPhoto={onUploadPhoto} onSeek={onSeek} />
       )}
       {sel && !listOnly && sel.template === "sports" && (
         <SportsEditor sel={sel} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} time={time} previewStatus={previewStatus} freeEdit={freeEdit}

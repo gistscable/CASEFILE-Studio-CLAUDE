@@ -45,7 +45,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.6.1", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.6.2", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the

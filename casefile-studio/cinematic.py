@@ -39,6 +39,7 @@ from pathlib import Path
 from PIL import Image
 
 import cinelines as CL
+import cinephotos
 import cinetyped as CT
 import motion
 from cinegfx import anim as A
@@ -83,7 +84,8 @@ def catalog():
                  "place": list(L.PLACE), "free": list(L.FREE_PLACE)},
         # v0.4.96 each graphic's own motion, sound and stacking (normalise_fx)
         "fx": {"enters": ENTERS, "exits": EXITS, "sfx": SFX_MODES, "limits": {k: list(v) for k, v in FX_LIMITS.items()},
-               "default": FX_DEFAULT, "early": EARLY}}
+               "default": FX_DEFAULT, "early": EARLY},
+        "photos": cinephotos.catalog()}  # v0.6.2 your own photos on any cinematic graphic
 
 
 def _looks(cat):
@@ -376,6 +378,8 @@ def make_item(project, beat, item_id=None, source="auto", status="suggested", pr
     }
     it["end"] = round(start + frames_of(it) / FPS, 3)
     it["photos"] = auto_photos(project, it, st, keep=(prev or {}).get("photos"))
+    if (prev or {}).get("extra_photos"):  # v0.6.2 your own photos stay when it is made again
+        it["extra_photos"] = prev["extra_photos"]
     return normalise_item(it) or it  # exactly what the server keeps (a save changes nothing)
 
 
@@ -575,7 +579,8 @@ def typed_item(collection, category, start, payload, at, item_id=None, dur=None,
           "template": "cinematic", "status": "draft", "start": round(s, 3), "end": 0.0, "hide_captions": True, "source": "manual",
           "reason": note[:240], "collection": collection, "category": category, "score": 0.0, "window": [int(window[0]), int(window[1])],
           "text": "", "payload": payload, "words": [], "dur": float(dur or SCRATCH_DUR), "pauses": [],
-          "photos": dict((prev or {}).get("photos") or {}), "label": cat.label, "typed": {"at": at}}
+          "photos": dict((prev or {}).get("photos") or {}), "label": cat.label, "typed": {"at": at},
+          **({"extra_photos": prev["extra_photos"]} if (prev or {}).get("extra_photos") else {})}
     out = normalise_item(it)
     if not out:
         raise ValueError("The graphic could not be made.")
@@ -724,6 +729,9 @@ def normalise_item(it, n=0, image_assets=None):
     look = normalise_look(it.get("look"), image_assets=image_assets)
     if look:
         out["look"] = look
+    extra = cinephotos.normalise(it.get("extra_photos"), image_assets)  # v0.6.2 your own photos, anywhere on it
+    if extra:
+        out["extra_photos"] = extra
     fx = normalise_fx(it.get("fx"))
     if fx:
         out["fx"] = fx
@@ -1061,6 +1069,16 @@ def photo_files(project, item, asset_path, data=None):
             continue
         if path.is_file():
             out[k] = {"file": str(path), "credit": v.get("credit") or "", "month": v.get("month") or ""}
+    for v in item.get("extra_photos") or []:  # v0.6.2 your own photos (drawn by cinephotos)
+        a = assets.get(v.get("asset_id"))
+        if not a:
+            continue
+        try:
+            path = Path(asset_path(a))
+        except (OSError, ValueError, KeyError):
+            continue
+        if path.is_file():
+            out[cinephotos.EXTRA + v["id"]] = {"file": str(path), "credit": "", "month": ""}
     st = item.get("style") or {}
     if st.get("background") in ("photo", "still") and data is not None:
         src = {"background": st["background"], "photo_id": st.get("photo_id") or "", "still_at": st.get("still_at", item.get("start", 0)),
@@ -1156,6 +1174,7 @@ def build(item, files=None):
         g.backdrop = ("footage", dim)
     elif used in ("photo", "still"):
         g.backdrop = ("picture", _picture(files[BACKDROP]["file"], dim))
+    g.extra = cinephotos.prepare(item.get("extra_photos"), files, g.th, D.W, D.H)  # v0.6.2 your own photos
     with _GRAPHICS_LOCK:
         _GRAPHICS[key] = g
         while len(_GRAPHICS) > 8:
@@ -1189,10 +1208,16 @@ def _canvas(g, t, total):
     """The graphic at time t over what its look puts behind it (1920x1080 RGBA)."""
     bd = getattr(g, "backdrop", None)
     place = getattr(g, "place", None)
+    back = [p for p in getattr(g, "extra", None) or [] if p["layer"] == "back"]
     if place is not None:  # v0.4.64: made smaller / placed: the layout is drawn on its own layer, the background stays full-frame
         return _placed(g, t, total, bd, place)
     if bd is None:
-        return g.frame(t)  # its own background (the approved path, unchanged)
+        if not back:
+            return g.frame(t)  # its own background (the approved path, unchanged)
+        canvas = Image.new("RGBA", (D.W, D.H), g.th.c("bg"))  # v0.6.2 your photos between its background and its words
+        cinephotos.draw(canvas, back, t, total, "back", D.W, D.H)
+        g.draw(canvas, t)
+        return canvas
     if bd[0] == "footage":  # see-through: the darkening only; the video shows through in the preview and the export
         canvas = Image.new("RGBA", (D.W, D.H), (8, 8, 10, int(round(255 * bd[1]))))
     else:
@@ -1202,6 +1227,8 @@ def _canvas(g, t, total):
         cw, ch = pw / z, ph / z
         box = ((pw - cw) / 2, (ph - ch) / 2, (pw + cw) / 2, (ph + ch) / 2)
         canvas = pic.resize((D.W, D.H), Image.BILINEAR, box=box)
+    if back:
+        cinephotos.draw(canvas, back, t, total, "back", D.W, D.H)
     g.draw(canvas, t)
     return canvas
 
@@ -1227,6 +1254,8 @@ def _placed(g, t, total, bd, place):
     if sc != 1.0:
         layer = layer.resize((max(1, round(D.W * sc)), max(1, round(D.H * sc))), Image.LANCZOS)
     canvas = _background(g, t, total, bd)
+    if getattr(g, "extra", None):  # v0.6.2 your photos behind the words
+        cinephotos.draw(canvas, g.extra, t, total, "back", D.W, D.H)
     top = Image.new("RGBA", (D.W, D.H), (0, 0, 0, 0))
     top.paste(layer, (dx, dy))
     canvas.alpha_composite(top)
@@ -1248,6 +1277,8 @@ def frame(g, item, n, W, H):
     t = n / FPS
     total = full_frames(item) / FPS  # a covered graphic (`cut`) has no exit: the next one is over it by then
     im = _canvas(g, t, total)
+    if getattr(g, "extra", None):  # v0.6.2 your photos in front of the words
+        cinephotos.draw(im, g.extra, t, total, "front", D.W, D.H)
     see = getattr(g, "backdrop", None) is not None and g.backdrop[0] == "footage"
     if (W, H) != (D.W, D.H):
         if abs(W / H - D.W / D.H) < 0.01:
@@ -1292,6 +1323,7 @@ def preview_plan(data, project, item, files=None):
     return {"hash": h, "width": W, "height": H, "fps": FPS, "frames": list(range(n)), "unique": n, "start": item["start"],
             "layout": "cinematic", "layouts": [], "background": "cinematic",
             "slots": [dict(s, filled=s["key"] in (files or {})) for s in sl],
+            "extra": [{"id": x["id"], "filled": cinephotos.EXTRA + x["id"] in (files or {})} for x in item.get("extra_photos") or []],
             "style": st, "backdrop": backdrop_used(item, files)}
 
 

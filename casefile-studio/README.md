@@ -1,4 +1,4 @@
-# Casefile Studio v0.6.1
+# Casefile Studio v0.6.2
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,14 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.6.2 — Free edit matches the Edit page; your own photos inside cinematic graphics
+
+- **Your photos in any cinematic graphic** (guided Edit page and Free edit): select a cinematic graphic, then **Your photos** in the right panel. Add up to 8 photos from the project, or upload one. Drag each photo on the small frame, or pick a spot. Set its size, shape (rectangle, rounded, circle), frame (thin, accent, print, shadow), aspect, rotation and opacity, and whether it sits in front of or behind the words. Choose when it comes in and goes out, how it enters and exits (fade, pop, rise, slide, zoom), a slow push, pull or pan, and an optional caption under it. The preview is drawn by the same code as the export. A graphic without photos looks and times exactly as before; your photos stay when you change its design.
+- **Free edit has the Edit page's panels:** tabs that fit (Media, Audio, Text, Stickers, Effects, Transitions, Captions, Filters, Graphics), each with its own sub-menu. Effects are picture cards. Transitions are a thumbnail grid. **Filters** has Looks with real pictures from your edit, plus Colour grade. Captions has Styles, Text and Box & position. Stickers has every category (Point & mark, Text templates, Subscribe, Arrows & shapes, Yours, Favourites, Saved, On your video). Media has search, a filter and sorting.
+- **Settings on the right:** the selected clip, sticker or graphic opens in the right panel, with the list on the left. With nothing selected, the right panel shows a summary of your edit.
+- **Player:** speed, volume, aspect and fullscreen controls. The "Graphic preview · not approved" tag sits in the player header instead of covering the picture.
+- **Timeline:** undo and redo, + Text, + Graphic, and a clips/tracks/length count.
 
 ## New in v0.6.1 — Free edit gains captions, transitions and the guided overlay tools
 

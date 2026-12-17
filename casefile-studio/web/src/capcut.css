@@ -1504,6 +1504,7 @@
 .cc .fx-look.cc-tile {
   display: flex;
   flex-direction: column;
+  align-items: stretch; /* v0.6.2 some browsers give a button align-items: flex-start (the picture shrank to a dot) */
   gap: 5px;
   min-width: 0;
   padding: 0;
@@ -1519,6 +1520,7 @@
 .cc .cc-tile-img {
   position: relative;
   display: block;
+  width: 100%;
   aspect-ratio: 16 / 10;
   border-radius: 7px;
   overflow: hidden;
