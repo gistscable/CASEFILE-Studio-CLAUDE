@@ -65,6 +65,7 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const [stickerPickingId, setStickerPickingId] = useState(null);
   const [stickerTracking, setStickerTracking] = useState(null);
   const trackRef = useRef(null);
+  const panelNav = useRef(null);
   const [textSub, setTextSub] = useState("cards");
   const [motionId, setMotionId] = useState(null);
   const [motionTry, setMotionTry] = useState(null);
@@ -89,6 +90,10 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   tlRef.current = tl;
   const projectRef = useRef(project);
   projectRef.current = project;
+
+  useEffect(() => {
+    panelNav.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [panel]);
 
   const assets = useMemo(() => Object.fromEntries((project.assets || []).map((a) => [a.id, a])), [project.assets]);
   const total = useMemo(() => T.totalDuration(tl), [tl]);
@@ -782,7 +787,7 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
 
       <div className="fe-body">
         <aside className="fe-left">
-          <nav className="fe-tabs" role="tablist" aria-label="Free-edit panels">
+          <nav ref={panelNav} className="fe-tabs" role="tablist" aria-label="Free-edit panels">
             {[["media", "Media", Film], ["audio", "Audio", Music], ["text", "Text", Type],
               ["stickers", "Stickers", ImageIcon], ["effects", "Effects", SlidersHorizontal], ["transitions", "Transitions", Scissors],
               ["captions", "Captions", Type], ["looks", "Looks", Palette], ["graphics", "Graphics", Layers]].map(([id, label, Icon]) => (
