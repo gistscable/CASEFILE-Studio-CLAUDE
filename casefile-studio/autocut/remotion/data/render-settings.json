@@ -1,0 +1,34 @@
+{
+  "subtitleStyle": {
+    "fontFamily": "Arial",
+    "customFontPath": "",
+    "customFontFile": null,
+    "fontSize": 64,
+    "color": "#ffffff",
+    "strokeWidth": 4,
+    "strokeColor": "#000000",
+    "position": "bottom",
+    "backgroundOpacity": 0
+  },
+  "visualStyle": {
+    "motion": "alternate",
+    "motionOrder": [
+      "zoom-in",
+      "pan-left",
+      "zoom-out",
+      "pan-right"
+    ],
+    "motionStrength": "normal",
+    "fadeSeconds": 0,
+    "effect": "none",
+    "transition": "none",
+    "transitionOrder": [
+      "crossfade",
+      "mix",
+      "page-left",
+      "wipe-left"
+    ],
+    "transitionSeconds": 0.45
+  },
+  "backgroundTracks": []
+}

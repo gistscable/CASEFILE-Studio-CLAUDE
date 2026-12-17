@@ -1946,3 +1946,37 @@ The producer's workflow docs changed (Archive 2: docs 0–7). Films are now soun
 - **Tests:** `tests/test_cinephotos_v062.py` (14).
 - **Version:** 0.6.2.
 
+
+## v0.6.3 — NyRA AutoCut as a Casefile sub-app
+- **Ask:** integrate the NyRA AutoCut desktop app (Electron, v1.0.2) per `casefile-studio/autocut/AUTOCUT-INTEGRATION-BRIEF.md`. It must look and behave exactly like the desktop app (same components and CSS, scoped; same 3 tabs, buttons and rules) and keep Remotion. Add 9:16 (16:9 stays the default). It must run in local Docker and on Render. Only browser-forced differences are allowed, and each is listed.
+- **Layout:**
+  - `autocut/` is the desktop app's source. `src/` holds the React UI; Electron's `main.js`/`preload.js` are kept for reference only.
+  - `remotion/` is the render project.
+  - `caption-engine/align_engine.py` is the caption engine; `runtime/` is excluded.
+  - `runtime-resources/` holds `package.json` and the lock for the render runtime; its `node_modules` is not in git.
+  - `server/planner.mjs` runs `scenePlannerCore.js` for the backend (ops `plan` and `export`).
+  - `server/check-browser.mjs` is the image-build Chrome check.
+- **Backend:** `autocut.py` sets up the `/api/autocut/*` routes; it is called from `app.py` just before the `/assets` mount.
+  - The routes are `info`, `settings`, `folder`, `upload`, `file`, `jobs/{id}`, `captions`, `prepare`, `export-plan` and `build`.
+  - All files live in `DATA/autocut` (`storage.DATA`, read at call time), and `inside()` refuses any path outside it.
+  - Jobs go in `JOBS` with `project_id "autocut"`, so a running AutoCut job blocks cleanup. Events are kept per job in `EVENTS`.
+  - `create_render_options` is a line-for-line port of the desktop's, plus `visualStyle.aspectRatio`. `tests/test_autocut.py` checks it against the desktop's own JavaScript, cut out of `main.js` and run in Node.
+- **Browser:** `web/src/autocut/AutoCut.jsx` puts the desktop's `App` in an open shadow root on `.autocut-host`.
+  - The styles are `index.css` + `App.css` + `shadow.css`, scoped by `scopeCss.mjs` under `.nyra-autocut` and fed in as the virtual module `autocut-styles` by `web/build.mjs`. `npm run build` now runs that script; its output is byte-identical to the old command for Casefile's own code.
+  - `electronApi.js` replaces `window.electronAPI` with the same 18 functions: upload pickers, job polling, and automatic downloads.
+  - The theme and interface size stay inside AutoCut (`data-theme` on its root, CSS `zoom` + `--nyra-zoom`).
+  - While AutoCut is shown, keys never reach the hidden Casefile pages.
+  - `main.jsx` adds the `autocut` and `autocutMounted` state, a rail button (Film) and a Home tile. AutoCut mounts on first open and then stays mounted, keeping its state; any other rail button or Home leaves it.
+- **9:16:**
+  - `remotion/src/Root.tsx` reads its width and height from the render settings.
+  - In `Composition.tsx`, portrait keeps subtitles out of the bottom 20% (bottom position) or top 8% (top position), with a max width of the frame width minus 200. The font size stays the pixel size you chose (on a 1080-wide frame that is relatively bigger, much like Casefile's own 9:16 `text_scale`).
+  - `buildFromElectron.js` writes the aspect ratio.
+  - The Video options panel has a "Video format" choice, and the summary shows a Format row.
+  - Images cover-crop as on the desktop (16:9 images are centre-cropped in 9:16).
+- **Docker:**
+  - `node:22-bookworm-slim`'s node and npm, plus Chrome's libraries (with the t64 names on trixie).
+  - `npm ci --omit=dev --ignore-scripts` into `/opt/autocut-runtime` (`NYRA_NODE_MODULES`).
+  - `check-browser.mjs` downloads Remotion's headless Chrome for the build machine (amd64 or arm64; arm64 needs glibc ≥ 2.35, trixie has 2.41) and starts it once.
+  - The optional caption engine goes in its own venv `/opt/autocut-captions` (`NYRA_CAPTION_PYTHON`): CPU torch 2.8.0, then openai-whisper and stable-ts 2.19.1 with `--no-deps`. Turn it off with `--build-arg AUTOCUT_CAPTIONS=0`. stable-ts imports torch at top level, so a torch-free faster-whisper path is not possible.
+- **Tests:** `tests/test_autocut.py` (11) and `tests/js/autocutScopeCss.test.mjs` (3).
+- **Version:** 0.6.3.

@@ -1,0 +1,38 @@
+{
+  "name": "at",
+  "version": "1.0.0",
+  "description": "My Remotion video",
+  "repository": {},
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "@remotion/bundler": "^4.0.495",
+    "@remotion/cli": "4.0.494",
+    "@remotion/renderer": "^4.0.495",
+    "fs-extra": "^11.3.6",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.494"
+  },
+  "devDependencies": {
+    "@remotion/eslint-config-flat": "4.0.494",
+    "@types/react": "19.2.7",
+    "@types/web": "0.0.166",
+    "@vitejs/plugin-react": "^6.0.3",
+    "electron": "^43.2.0",
+    "eslint": "9.19.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "vite": "^8.1.5"
+  },
+  "scripts": {
+    "dev": "remotion studio",
+    "build": "remotion bundle",
+    "upgrade": "remotion upgrade",
+    "lint": "eslint src && tsc",
+    "timeline": "node scripts/generateTimeline.js",
+    "render": "node scripts/renderVideo.js",
+    "build-video": "npm run timeline && npm run render",
+    "desktop": "electron electron/main.js"
+  }
+}

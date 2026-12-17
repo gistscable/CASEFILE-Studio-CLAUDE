@@ -1,0 +1,17 @@
+/* v0.6.3 The NyRA AutoCut page: beside the rail, like Home. Everything inside
+   is AutoCut's own look, in its shadow root (see AutoCut.jsx); "contain" keeps
+   its full-window layers (glows, dialogs) inside this box. */
+.autocut-host {
+  position: fixed;
+  inset: 0 0 0 65px;
+  z-index: 20;
+  overflow: hidden;
+  contain: layout paint;
+  background: #0c0d10;
+}
+@media (max-width: 700px) {
+  .autocut-host {
+    left: 0;
+    top: 56px;
+  }
+}

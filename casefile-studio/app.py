@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup, captionfix, discovery, voicegen, autotiming, recut, colabvoice, voicepace, captionstyle, effects, cta, watermark, cutaways, basefill, picture, stickers, history
 import cinelines
 import freeedit
+import autocut  # v0.6.3 NyRA AutoCut sub-app
 import grading
 import motion as motiongfx
 import sfxlib
@@ -45,7 +46,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.6.2", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.6.3", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -5629,6 +5630,9 @@ def episode_report(id: str):
         headers={"Content-Disposition": 'attachment; filename="episode-plan.md"'},
     )
 
+
+# v0.6.3 NyRA AutoCut as a sub-app: its desktop IPC handlers as /api/autocut routes (before the catch-all page route)
+autocut.install(app, JOBS, job_update, LOCK, MAX_UPLOAD_MB)
 
 app.mount("/assets", StaticFiles(directory=ROOT / "web/assets"), name="assets")
 app.mount("/media", StaticFiles(directory=DATA / "media"), name="media")
