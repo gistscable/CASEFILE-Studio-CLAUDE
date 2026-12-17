@@ -1,4 +1,4 @@
-"""v0.6.0 Free edit: a CapCut-style project with no guide, script or episode, just import and edit.
+"""v0.6.1 Free edit: a CapCut-style project with no guide, script or episode, just import and edit.
 
 A free-edit project (``project["mode"] == "free"``) keeps its whole edit in ``project["timeline"]``::
 
@@ -38,10 +38,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import captionstyle
+import cta
 import effects
 import grading
+import motion as motiongfx
 import renderer
-from storage import resolve_asset, uid
+import stickers
+import watermark
+from storage import DATA, resolve_asset, uid
 
 MODE = "free"
 KINDS = ("video", "audio")
@@ -51,6 +55,8 @@ MAX_TRACKS = 24
 MAX_CLIPS = 2000
 MAX_SECONDS = 6 * 3600
 MIN_DUR = 1 / 24
+TIMELINE_FPS = 24
+MAX_CAPTIONS = 20_000
 CHUNK = 8.0  # seconds of picture per part of the export
 MIX_BATCH = 32  # sounds mixed in one FFmpeg command (more are mixed in batches first)
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -215,6 +221,17 @@ def normalise(timeline, assets, lut_ids=()) -> dict:
                 g = grading.normalise(c.get("grade"), set(lut_ids))
                 if g:
                     clip["grade"] = g
+                # v0.6.1 transitions enter a video clip; photos, audio, text and audio tracks do not carry one.
+                raw_transition = c.get("transition") if isinstance(c.get("transition"), dict) else {}
+                transition = effects.transition_id(raw_transition.get("kind"))
+                if kind == "video" and asset.get("kind") in ("image", "video") and transition != "none":
+                    seconds = _num(raw_transition.get("length"), 0, 2, 0.5)
+                    if seconds <= 0:
+                        seconds = 0.5
+                    max_frames = round(clip["dur"] * TIMELINE_FPS / 2)
+                    frames = min(round(seconds * TIMELINE_FPS), max_frames)
+                    if frames >= 2:
+                        clip["transition"] = {"kind": transition, "length": round(frames / TIMELINE_FPS, 4)}
         clips.append(clip)
     clips.sort(key=lambda x: (x["start"], x["id"]))
     return {"tracks": tracks, "clips": clips, "background": _hex(timeline.get("background"), "#000000")}
@@ -222,6 +239,39 @@ def normalise(timeline, assets, lut_ids=()) -> dict:
 
 def duration(timeline) -> float:
     return max((float(c["start"]) + float(c["dur"]) for c in (timeline or {}).get("clips", [])), default=0.0)
+
+
+def picture_duration(timeline) -> float:
+    """The end of the picture edit, excluding music, narration and effects tracks."""
+    tracks = {t.get("id"): t for t in (timeline or {}).get("tracks", []) if isinstance(t, dict)}
+    return max((float(c["start"]) + float(c["dur"]) for c in (timeline or {}).get("clips", [])
+                if tracks.get(c.get("track"), {}).get("kind") == "video"), default=0.0)
+
+
+def normalise_captions(value) -> list:
+    """Safe, sorted whole-timeline caption cues for a free edit."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for cue in value[:MAX_CAPTIONS]:
+        if not isinstance(cue, dict):
+            continue
+        try:
+            start, end = float(cue.get("start")), float(cue.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(start) or not math.isfinite(end):
+            continue
+        text = captionstyle._clean(str(cue.get("text") or ""))[:500]
+        if not text:
+            continue
+        start = min(MAX_SECONDS, max(0.0, start))
+        end = min(MAX_SECONDS, max(0.0, end))
+        if end <= start:
+            continue
+        out.append({"start": round(start, 3), "end": round(end, 3), "text": text})
+    out.sort(key=lambda x: (x["start"], x["end"]))
+    return out
 
 
 def drop_asset(timeline, asset_id) -> int:
@@ -370,16 +420,29 @@ def _still(clip, asset, src, width, height, work, project, lut_paths, look):
     return out, x0 + left, y0 + top, alpha
 
 
+def _transition_fade(clip):
+    """The per-clip fade-in/out span used by the free-edit preview and export."""
+    transition = clip.get("transition") if isinstance(clip.get("transition"), dict) else {}
+    if effects.transition_id(transition.get("kind")) != "fade":
+        return 0.0
+    try:
+        length = float(transition.get("length") or 0.5)
+    except (TypeError, ValueError):
+        length = 0.5
+    return max(0.0, min(2.0, length, float(clip["dur"]) / 2))
+
+
 def _clip_window(clip, a, b, fps):
     """The part of a clip inside [a, b): (local start, local end, where to start decoding)."""
     start, dur = float(clip["start"]), float(clip["dur"])
     la, lb = max(a, start) - start, min(b, start + dur) - start
     seek = la
     pin, pout = float(clip.get("pic_in") or 0), float(clip.get("pic_out") or 0)
-    if pin and la < pin:  # a fade-in shown in this part: decode from the clip's start
+    transition_fade = _transition_fade(clip)
+    if (pin and la < pin) or (transition_fade and la < transition_fade):  # fade-in: decode from the clip's start
         seek = 0.0
-    if pout and lb > dur - pout:
-        seek = min(seek, max(0.0, dur - pout))
+    if (pout and lb > dur - pout) or (transition_fade and lb > dur - transition_fade):
+        seek = min(seek, max(0.0, dur - max(pout, transition_fade)))
     return la, lb, seek
 
 
@@ -392,18 +455,90 @@ def _fades(clip, seek, la, lb):
         out.append(f"fade=t=in:st=0:d={pin:.3f}:alpha=1")
     if pout and lb > dur - pout:
         out.append(f"fade=t=out:st={max(0.0, dur - pout - seek):.3f}:d={pout:.3f}:alpha=1")
+    transition_fade = _transition_fade(clip)
+    if transition_fade and la < transition_fade:
+        out.append(f"fade=t=in:st=0:d={transition_fade:.3f}:alpha=1")
+    if transition_fade and lb > dur - transition_fade:
+        out.append(f"fade=t=out:st={max(0.0, dur - transition_fade - seek):.3f}:d={transition_fade:.3f}:alpha=1")
     return out
 
 
-def _part_command(k, f0, f1, fps, width, height, layers, background, finish, enc, out):
-    """FFmpeg for frames [f0, f1) of the picture: the background, then every layer, bottom first."""
-    a, b = f0 / fps, f1 / fps
+def _main_transitions(project, fps):
+    """Incoming xfade transitions on the bottom video track, in output-frame coordinates."""
+    tl = project.get("timeline") or {}
+    tracks = tl.get("tracks") or []
+    main = next((t for t in reversed(tracks) if t.get("kind") == "video"), None)
+    if not main or main.get("hidden"):
+        return []
+    assets = {a.get("id"): a for a in project.get("assets") or []}
+    clips = [c for c in (tl.get("clips") or []) if c.get("track") == main["id"]]
+    clips.sort(key=lambda c: (float(c.get("start") or 0), c.get("id", "")))
+    out = []
+    for i, incoming in enumerate(clips):
+        tr = incoming.get("transition") or {}
+        kind = effects.transition_id(tr.get("kind"))
+        asset = assets.get(incoming.get("asset_id"))
+        if kind in ("none", "fade") or incoming.get("type") != "media" or (asset or {}).get("kind") not in ("image", "video") or i == 0:
+            continue
+        f = round(float(incoming.get("start") or 0) * fps)
+        previous_end = round((float(clips[i - 1].get("start") or 0) + float(clips[i - 1].get("dur") or 0)) * fps)
+        if f < 1 or previous_end != f:
+            continue  # a gap has no outgoing frame to hold
+        try:
+            length = float(tr.get("length") or 0)
+        except (TypeError, ValueError):
+            length = 0.0
+        frames = round(length * fps)
+        next_start = min((round(float(c["start"]) * fps) for c in clips[i + 1:] if c.get("start") is not None), default=10**12)
+        incoming_part = min(round((float(incoming["start"]) + float(incoming["dur"])) * fps), next_start) - f
+        max_half = round(float(incoming.get("dur") or 0) * fps / 2)
+        frames = min(frames, incoming_part, max_half)
+        if frames < 2:
+            continue
+        out.append({"at": f, "frames": frames, "kind": kind, "xfade": effects.xfade_name({"transition": kind})})
+    return out
+
+
+def _part_command(k, f0, f1, fps, width, height, layers, background, finish, enc, out, *, transitions=(), main_track_id=None,
+                  cta_cfg=None, cta_events=(), cta_short=None, cta_file=None, cta_dir=None, sticker_layers=(),
+                  motion_layers=(), watermark_png=None, captions=(), caption_style=None, motion_hide=()):
+    """FFmpeg for [f0, f1) of the free edit, with transitions and the guided overlay order."""
     frames = f1 - f0
+    crossing = [t for t in transitions if t["at"] < f1 and t["at"] + t["frames"] > f0]
+    render_f0 = min([f0] + [max(0, t["at"] - 1) for t in crossing])
+    render_f1 = max([f1] + [t["at"] + t["frames"] for t in crossing])
+    a, b = render_f0 / fps, render_f1 / fps
+    base_frames = render_f1 - render_f0
+    trim_start, trim_end = f0 - render_f0, f1 - render_f0
     cmd = ["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i",
-           f"color=c=0x{background[1:]}:s={width}x{height}:r={fps}:d={frames / fps + 2 / fps:.4f}"]
+           f"color=c=0x{background[1:]}:s={width}x{height}:r={fps}:d={base_frames / fps + 2 / fps:.4f}"]
     graph, last, n = [], "[0:v]", 1
+
+    def apply_main_transitions():
+        nonlocal last
+        # The transition belongs to the bottom (main) track. Apply it before PiP/text tracks so those
+        # independent layers stay visible, exactly as they do in the live preview.
+        for j, tr in enumerate(crossing):
+            f, m = tr["at"] - render_f0, tr["frames"]
+            if f < 1 or f + m > base_frames + 2:
+                continue
+            pre, hi, win, rest = (f"xf{j}{x}" for x in ("p", "h", "w", "r"))
+            held, incoming, blended, tail, result = (f"xf{j}{x}" for x in ("held", "in", "blend", "tail", "out"))
+            graph.append(f"{last}format=yuv420p,setpts=N/{fps}/TB,settb=AVTB,split=4[{pre}][{hi}][{win}][{rest}]")
+            graph.append(f"[{pre}]trim=end_frame={f},setpts=PTS-STARTPTS,settb=AVTB[p{j}]")
+            graph.append(f"[{hi}]trim=start_frame={f - 1}:end_frame={f},loop=loop={m - 1}:size=1:start=0,setpts=N/{fps}/TB,settb=AVTB[{held}]")
+            graph.append(f"[{win}]trim=start_frame={f}:end_frame={f + m},setpts=PTS-STARTPTS,settb=AVTB[{incoming}]")
+            graph.append(f"[{held}][{incoming}]xfade=transition={tr['xfade']}:duration={m / fps:.6f}:offset=0,settb=AVTB[{blended}]")
+            graph.append(f"[{rest}]trim=start_frame={f + m},setpts=PTS-STARTPTS,settb=AVTB[{tail}]")
+            graph.append(f"[p{j}][{blended}][{tail}]concat=n=3:v=1:a=0,setpts=N/{fps}/TB,settb=AVTB[{result}]")
+            last = f"[{result}]"
+
+    transitions_applied = False
     for j, layer in enumerate(layers):
         clip = layer["clip"]
+        if not transitions_applied and main_track_id and clip.get("track") != main_track_id:
+            apply_main_transitions()
+            transitions_applied = True
         start, dur = float(clip["start"]), float(clip["dur"])
         if start >= b - 1e-6 or start + dur <= a + 1e-6:
             continue
@@ -430,8 +565,8 @@ def _part_command(k, f0, f1, fps, width, height, layers, background, finish, enc
             src_len = (lb - seek) * speed + 0.25
             cmd += ["-ss", f"{src_seek:.4f}", "-t", f"{src_len:.4f}", "-i", str(layer["src"])]
             fn = "max" if tr["fit"] == "cover" else "min"
-            k = float(tr["scale"])
-            s = f"{fn}({width}/iw\\,{height}/ih)*{k:.4f}"
+            sc = float(tr["scale"])
+            s = f"{fn}({width}/iw\\,{height}/ih)*{sc:.4f}"
             chain = list(layer["hdr"])
             chain.append(f"setpts=(PTS-STARTPTS)/{speed:.4f}" if speed != 1 else "setpts=PTS-STARTPTS")
             chain.append(f"fps={fps}")
@@ -455,7 +590,121 @@ def _part_command(k, f0, f1, fps, width, height, layers, background, finish, enc
         graph.append(f"{last}[c{j}]overlay={pos}:eof_action=pass:eval=init[b{j}]")
         last = f"[b{j}]"
         n += 1
-    graph.append(f"{last}{','.join(finish + ['format=yuv420p'])}[vout]")
+
+    if not transitions_applied:
+        apply_main_transitions()
+
+    if finish:
+        label = f"finish{k}"
+        graph.append(f"{last}{','.join(finish)}[{label}]")
+        last = f"[{label}]"
+
+    input_count = n
+    segment_length = b - a
+    # 1. Subscribe CTA (including its optional blurred underlay).
+    cfg = cta_cfg or cta.normalise(None)
+    short = cta_short or {}
+    for i, (t0, t1) in enumerate(cta_events):
+        start, end = max(t0, a), min(t1, b)
+        if end - start < 1 / cta.FPS:
+            continue
+        ra, rb = start - a, end - a
+        if cfg["style"] == "blur":
+            bs = cta.SPEC["blur"]
+            rad = max(2, round(min(width, height) * bs["radius"]))
+            fi, fo = min(bs["fade_in"], (t1 - t0) / 3), min(bs["fade_out"], (t1 - t0) / 3)
+            fades = ""
+            if start <= t0 + 1e-6:
+                fades += f",fade=t=in:st={ra:.4f}:d={fi:.4f}:alpha=1"
+            if end >= t1 - 1e-6:
+                fades += f",fade=t=out:st={max(ra, rb - fo):.4f}:d={fo:.4f}:alpha=1"
+            kblur = input_count
+            label = f"blurout{k}_{i}"
+            graph.append(f"{last}split[blm{k}_{i}][blb{k}_{i}];"
+                         f"[blb{k}_{i}]boxblur={rad}:2,eq=brightness={bs['brightness']},format=yuva420p{fades}[blz{k}_{i}];"
+                         f"[blm{k}_{i}][blz{k}_{i}]overlay=0:0:enable='between(t,{ra:.4f},{rb:.4f})':format=yuv420[{label}]")
+            last = f"[{label}]"
+            input_count += 0
+        early = ""
+        if (t0, t1) in short:
+            fo = cta.fade_out_seconds(t0, t1)
+            if t1 - fo < end:
+                early = f",fps={fps}" + cta.fade_filter(start, t1, fo, ra)
+        input_idx = input_count
+        if cta_file:
+            seek = max(0.0, start - t0)
+            if seek > 0.001:
+                cmd += ["-ss", f"{seek:.4f}"]
+            cmd += cta.alpha_decoder(cta_file) + ["-i", str(cta_file)]
+            fw = round(width * cfg["size"] / 2) * 2
+            cta_filter = (f"[{input_idx}:v]scale={fw}:-2:flags=lanczos,format=rgba,setpts=PTS-STARTPTS+{ra:.4f}/TB"
+                          f"{early}[ctav{k}_{i}]")
+            x = f"min(max(0,{cfg['x']}*W-w/2),W-w)"
+            y = f"min(max(0,{cfg['y']}*H-h/2),H-h)"
+            fmt = "auto"
+        else:
+            first = max(0, round((start - t0) * cta.FPS))
+            cmd += ["-framerate", str(cta.FPS), "-start_number", str(first), "-i", str(Path(cta_dir) / "f%04d.png")]
+            cta_filter = f"[{input_idx}:v]format=rgba,setpts=PTS-STARTPTS+{ra:.4f}/TB{early}[ctav{k}_{i}]"
+            x, y, fmt = "0", "0", "yuv420"
+        graph.append(cta_filter)
+        label = f"ctaout{k}_{i}"
+        graph.append(f"{last}[ctav{k}_{i}]overlay=x='{x}':y='{y}':eof_action=pass:enable='between(t,{ra:.4f},{rb:.4f})':format={fmt}[{label}]")
+        last = f"[{label}]"
+        input_count += 1
+
+    # 2. Stickers. The helper's leading label is its handoff point: connect the running chain through it.
+    for i, layer in enumerate(sticker_layers):
+        got = stickers.overlay_filters(layer, input_count, a, segment_length, width, height)
+        if not got:
+            continue
+        args, text = got
+        cmd += args
+        head, rest = text.split(";", 1)
+        label = f"stout{k}_{i}"
+        graph.append(f"{last}null{head};{rest}[{label}]")
+        last = f"[{label}]"
+        input_count += 1
+
+    # 3. Approved motion graphics. Free edits do not use sports' behind-the-player layers.
+    for i, layer in enumerate(motion_layers):
+        if layer.get("behind"):
+            continue
+        got = motiongfx.overlay_filters(layer, input_count, a, segment_length)
+        if not got:
+            continue
+        args, text = got
+        cmd += args
+        head, rest = text.split(";", 1)
+        label = f"mgout{k}_{i}"
+        graph.append(f"{last}null{head};{rest}[{label}]")
+        last = f"[{label}]"
+        input_count += 1
+
+    # 4. A full-frame watermark, then 5. burned captions (captions stay over the logo).
+    if watermark_png:
+        input_idx = input_count
+        cmd += ["-i", str(watermark_png)]
+        label = f"wmout{k}"
+        graph.append(f"{last}[{input_idx}:v]overlay=0:0:format=yuv420[{label}]")
+        last = f"[{label}]"
+        input_count += 1
+    local_cues = []
+    for cue in captions or []:
+        ca, cb = max(a, float(cue["start"])), min(b, float(cue["end"]))
+        if cb > ca:
+            local_cues.append({**cue, "start": ca - a, "end": cb - a})
+    local_hide = [(max(0.0, x - a), min(segment_length, y - a)) for x, y in motion_hide if x < b and y > a]
+    if local_cues:
+        local_cues = renderer.hide_cues(local_cues, local_hide)
+        if local_cues:
+            ass_path = Path(out).with_suffix(f".captions-{k}.ass")
+            ass_path.write_text(captionstyle.ass(local_cues, width, height, caption_style), encoding="utf-8")
+            label = f"capout{k}"
+            graph.append(f"{last}{captionstyle.filter_arg(ass_path.as_posix())}[{label}]")
+            last = f"[{label}]"
+
+    graph.append(f"{last}trim=start_frame={trim_start}:end_frame={trim_end},setpts=PTS-STARTPTS,format=yuv420p[vout]")
     cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]", "-frames:v", str(frames), "-an",
             *enc, "-video_track_timescale", renderer.track_timescale(fps), str(out)]
     return cmd
@@ -598,6 +847,9 @@ def render(project, options, out: Path, progress, cancelled) -> dict:
             lut_paths[lut["id"]] = resolve_asset(lut.get("path"))
         except (ValueError, KeyError, TypeError):
             pass
+    main_video_track = next((t for t in reversed(tl.get("tracks") or []) if t.get("kind") == "video"), None)
+    main_track_id = main_video_track.get("id") if main_video_track else None
+    transition_plan = _main_transitions(project, fps)
     chunk_frames = max(1, round(CHUNK * fps))
     parts = [(f, min(total_frames, f + chunk_frames)) for f in range(0, total_frames, chunk_frames)]
     workers = renderer.render_workers(len(parts) + 1, width * height)
@@ -633,13 +885,90 @@ def render(project, options, out: Path, progress, cancelled) -> dict:
                 colour, sharp = grading.filters(project, clip, work, lut_paths, True)
                 layer["grade"] = colour + sharp + stages["grade"]
             layers.append(layer)
+
+        # v0.6.1 overlays are prepared once for the whole free-edit timeline, then clipped to each part.
+        cta_cfg = cta.normalise(
+            project.get("cta"),
+            {a["id"] for a in project.get("assets", []) if a.get("kind") == "image"},
+            {a["id"] for a in project.get("assets", []) if a.get("kind") == "video"},
+        )
+        cta_events = cta.events(project, total)
+        cta_short = cta.cut_short(project, total)
+        cta_dir = work / "cta"
+        cta_file = None
+        if cta_events and cta_cfg["source"] == "file":
+            try:
+                file_asset = assets.get(cta_cfg["file_id"])
+                if not file_asset or file_asset.get("kind") != "video":
+                    raise ValueError("the animation file is missing")
+                cta_file = renderer.asset_path(file_asset)
+            except (ValueError, OSError, AttributeError, TypeError) as e:
+                warnings.append(f"The subscribe animation was left out: {e}")
+                cta_events = []
+        elif cta_events:
+            try:
+                banner = assets.get(cta_cfg["asset_id"])
+                if not banner or banner.get("kind") != "image":
+                    raise ValueError("the banner image is missing")
+                cta.frames(project, renderer.asset_path(banner), width, height, cta_dir)
+            except (ValueError, OSError, AttributeError, TypeError) as e:
+                warnings.append(f"The subscribe animation was left out: {e}")
+                cta_events = []
+
+        sticker_layers = []
+        if project.get("stickers"):
+            try:
+                sticker_layers = stickers.prepare(project, assets, width, height, work / "stickers", total, renderer.asset_path)
+            except (ValueError, OSError, KeyError, TypeError) as e:
+                warnings.append(f"The stickers were left out: {e}")
+
+        motion_layers, motion_hide = [], []
+        if motiongfx.exported(project):
+            try:
+                motion_failed = []
+                motion_layers = motiongfx.prepare(
+                    project, width, height, DATA, work / "motion", background=lambda _item: None,
+                    cancelled=cancelled, failed=motion_failed,
+                )
+                for item, error in motion_failed:
+                    warnings.append(f"The {motiongfx.describe(item)} was left out: {error}")
+                # The sports behind-the-player layer needs the guided scene's segmentation pipeline.
+                motion_layers = [layer for layer in motion_layers if not layer.get("behind")]
+                motion_hide = motiongfx.caption_gaps(project)
+                if motion_failed:
+                    gone = [(item["start"], item["end"]) for item, _ in motion_failed]
+                    motion_hide = [window for window in motion_hide if not any(
+                        abs(window[0] - start) < 0.05 and abs(window[1] - end) < 0.05 for start, end in gone
+                    )]
+                motiongfx.prune(DATA)
+            except (ValueError, OSError, KeyError, TypeError, RuntimeError) as e:
+                if cancelled():
+                    raise
+                warnings.append(f"The motion graphics were left out: {e}")
+                motion_layers, motion_hide = [], []
+
+        watermark_png = None
+        wm = watermark.active(project)
+        if wm:
+            try:
+                logo = assets.get(wm["asset_id"])
+                watermark_png = watermark.layer(project, renderer.asset_path(logo), width, height, work / "watermark.png")
+            except (ValueError, OSError, AttributeError, TypeError) as e:
+                warnings.append(f"The logo watermark was left out: {e}")
+
+        captions = normalise_captions(project.get("free_captions")) if project.get("captions") and options.get("captions", True) else []
         steps = []
         files = []
         for k, (f0, f1) in enumerate(parts):
             path = work / f"part{k:04d}.mp4"
             files.append(path)
-            steps.append([_part_command(k, f0, f1, fps, width, height, layers, tl.get("background") or "#000000",
-                                        finish, enc, path)])
+            steps.append([_part_command(
+                k, f0, f1, fps, width, height, layers, tl.get("background") or "#000000", finish, enc, path,
+                transitions=transition_plan, main_track_id=main_track_id, cta_cfg=cta_cfg, cta_events=cta_events, cta_short=cta_short,
+                cta_file=cta_file, cta_dir=cta_dir, sticker_layers=sticker_layers, motion_layers=motion_layers,
+                watermark_png=watermark_png, captions=captions, caption_style=project.get("caption_style"),
+                motion_hide=motion_hide,
+            )])
         audio_steps = sound_steps(project, total, work)
         prepared = time.monotonic()
         _run_parallel([audio_steps] + steps, workers, progress, cancelled, len(parts))

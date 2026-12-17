@@ -155,15 +155,15 @@ export default function StickerPanel({ project, time, selectedId, onSelect, onCh
       {!focus && (<>
       <div className="section-label">
         <span>STICKERS</span>
-        <button className="btn" disabled={disabled} onClick={onOpenDialog}>
-          <Plus size={12} /> Add at the playhead
+        <button className="btn" disabled={disabled} title="Browse Point & Mark, text templates and stickers" onClick={onOpenDialog}>
+          <Plus size={12} /> Point & Mark
         </button>
       </div>
       {!list.length && <p className="micro-note block">No stickers yet. Click “Add at the playhead”, then drag the sticker in the preview to move it.</p>}
       <div className="st-list">
         {sorted.map((s) => (
           <button key={s.id} className={`st-item ${s.id === selectedId ? "on" : ""} ${time >= s.start && time < s.start + s.length ? "now" : ""}`}
-            onClick={() => { onSelect(s.id); if (!(time >= s.start && time < s.start + s.length)) onSeek(s.start + 0.05); }}>
+            disabled={disabled} onClick={() => { onSelect(s.id); if (!(time >= s.start && time < s.start + s.length)) onSeek(s.start + 0.05); }}>
             <img src={s.kind === "image" ? assets.find((a) => a.id === s.asset_id)?.url : stickerFrameUrl(s.kind, 1.5, s)} alt="" />
             <span>{stickerLabel(s, assets)}</span>
             <small>{clock(s.start)} · {s.length.toFixed(1)} s{s.keyframes.length ? ` · ◆${s.keyframes.length}` : ""}</small>

@@ -1,4 +1,4 @@
-# Casefile Studio v0.6.0
+# Casefile Studio v0.6.1
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -13,6 +13,15 @@ A working **single-workspace prototype** for a browser-based, AI-assisted true-c
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
 
+## New in v0.6.1 — Free edit gains captions, transitions and the guided overlay tools
+
+The free-edit page now has dedicated panels for **Effects, Transitions, Captions, Looks, Stickers and Graphics**, alongside Media, Audio and Text. Guided projects and their renderer remain unchanged.
+
+- **Whole-timeline captions and Whisper:** import/export SRT, add or edit cues and their timings, position them in the preview, and choose the shared caption styles. The Captions panel shows local Whisper readiness and model choices; transcription uses any audio/video clip on the timeline, mapping source in-point and playback speed back to timeline time. If `faster-whisper` is missing, the panel explains why and SRT import/export remains available. Docker tries the optional Whisper install; for a local Python environment, run `pip install -r requirements-whisper.txt`. The first use of a model downloads it.
+- **Transitions:** choose an incoming transition on an adjacent video clip on the main track. Dissolve, dip, slide, wipe, zoom, circle and pixelate blend frame-exactly without changing clip boundaries. Fade in/out works on a clip even when it has no preceding picture.
+- **Whole-project overlays:** preview and export subscribe CTAs, uploaded and built-in stickers, approved motion graphics, watermark logos, and burned captions in the same order. Free-edit motion uses no guided-scene background, and unsupported behind-the-player sports layers are omitted.
+- **Upload a sticker:** images added from the Sticker gallery become stickers at the playhead; they are not accidentally assigned as the CTA banner.
+
 ## New in v0.6.0 — Free edit: a CapCut-style multitrack editor with no guide
 
 **Start page → Free edit** makes a new kind of project with no script, editing guide or episode setup. Import your files and edit. Nothing is required before you export: no sign-off, narration or preflight.
@@ -22,14 +31,15 @@ The app now has a dedicated **Episode setup** path for a finished voice + narrat
 - **Edit:** trim either edge, split at the playhead (S), duplicate (Ctrl+D), delete (Delete), undo and redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y). Each track can be hidden, muted, locked or deleted.
 - **On the player:** drag a picture or text to move it, and drag its corners to resize it.
 - **Clip settings:** position, scale, rotation, opacity, fit or fill, flip, picture fade in/out, speed (0.25×–4×), volume and sound fades. A video's own sound can be muted.
-- **Text:** presets, any of the app's fonts, size, colour, outline, a box behind it and alignment.
+- **Text:** the Text panel has a manual name-card/lower-third form and six editable text styles, plus a Text templates shelf of animated sticker templates. Scene titles creates a regular editable overlay spanning the selected main-track photo/video clip. The guided Edit's automatic, guide-based name-card and scene-title workflows are still specific to guided projects.
+- **Point & Mark and tracking:** open Stickers → Add at the playhead → Point & Mark to add a pointer, box, blur or spotlight. Select it, move the playhead onto it, then choose **Click what to follow** and click the target in the Free Edit preview; the path is stored as editable keyframes.
 - **Colour:** the v0.5.5 colour grade and LUTs, for the whole video or one clip, previewed live. **Exact frame** shows the export's own picture.
 - **Project:** format (16:9 YouTube or 9:16 vertical, under the player), look, and the background colour that shows in gaps.
 - **Export:** 480p to 4K, 24/25/30/50/60 fps, optional high quality. The export can be cancelled, and the dialog follows it again if you close and reopen it. Earlier exports stay in the list to download.
 
 The export renders 8-second parts in parallel, like the guided export, and joins them without re-encoding. Photos and text are drawn once, not every frame, and the sound is mixed in a separate step at the same time.
 
-The AI and story tools (Director, auto captions, suggested graphics, narration) are not on the Free edit page yet. They come in a later stage as optional buttons that never run or block anything unless you click them.
+Free edit does not require a script, narration or editing guide. Its captions panel supports SRT and local transcription; its graphics panel lets you create and approve a motion graphic with your own words. Story-aware suggestions that need a guided narration remain in guided projects.
 
 Guided projects are unchanged: the same pages, and the same FFmpeg commands for the same project.
 

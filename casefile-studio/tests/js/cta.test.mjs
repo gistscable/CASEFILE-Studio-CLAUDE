@@ -24,6 +24,34 @@ test("banner placement and events", () => {
   assert.equal(normaliseCta({ opacity: 5 }).opacity, 1);
 });
 
+test("free-edit CTA spots use extra rows and the timeline length when there are no scenes", async () => {
+  const { ctaSpots } = await import("../../web/src/cta.js");
+  const project = {
+    scenes: [],
+    assets: [{ id: "banner", kind: "image", width: 1600, height: 900 }],
+    cta: { enabled: true, asset_id: "banner", seconds: 5, extra: [{ id: "x1", start: 4, on: true }] },
+  };
+  const spot = ctaSpots(project, [], () => [], true, 10);
+  assert.equal(spot.length, 1);
+  assert.equal(spot[0].key, "x1");
+  assert.equal(spot[0].start, 4);
+  assert.equal(spot[0].end, 9);
+  assert.equal(spot[0].shown, true);
+  assert.deepEqual(ctaEvents(project, [], () => [], 10).map(([a, b]) => [a, b]), [[4, 9]]);
+  assert.deepEqual(ctaSpots(project, [], () => []), [], "without a timeline length, an extra spot has no span");
+});
+
+test("free-edit CTA spots are cut to the end of the free timeline", async () => {
+  const { ctaSpots } = await import("../../web/src/cta.js");
+  const project = {
+    scenes: [],
+    assets: [{ id: "banner", kind: "image" }],
+    cta: { enabled: true, asset_id: "banner", seconds: 5, extra: [{ id: "x1", start: 8, on: true }] },
+  };
+  assert.deepEqual(ctaEvents(project, [], () => [], 10).map(([a, b]) => [a, b]), [[8, 10]]);
+  assert.equal(ctaSpots(project, [], () => [], true, 10)[0].fade_out, true);
+});
+
 test("v0.4.50 preview stills sit in their part of the card; old soft stills are made again", async () => {
   const { ctaStillBox, ctaStillsCurrent, CTA_PREVIEW_VERSION } = await import("../../web/src/cta.js");
   const card = { left: 100, top: 50, width: 600, height: 337.5 };

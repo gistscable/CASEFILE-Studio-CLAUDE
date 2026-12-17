@@ -8,7 +8,7 @@ const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")
 
 // v0.4.69 The sticker tiles of one tab (Subscribe, Arrows & shapes, Yours). The Stickers tab
 // on the left shows them as a grid (as CapCut does); the "Add at the playhead" dialog too.
-export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "sticker-grid", niche = "" }) {
+export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "sticker-grid", niche = "", disabled = false }) {
   const fileRef = React.useRef(null);
   const yours = assets.filter((a) => a.kind === "image" && (a.sticker || /\.png$|\.webp$|\.gif$/i.test(a.name || "")));
   const all = assets.filter((a) => a.kind === "image");
@@ -42,7 +42,7 @@ export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "stic
           // v0.4.84 the project's niche's chapter card comes first, marked (v0.4.89 after your favourites)
           builtIn.map((c) => (
               <FavCell key={c.id} fav={fav} id={c.id} label={c.label} corner="right">
-              <button className="sticker-card" aria-label={`Add sticker ${c.label}`} title={`Add “${c.label}” at the playhead`} onClick={() => onAdd(c.id)}>
+              <button className="sticker-card" aria-label={`Add sticker ${c.label}`} title={`Add “${c.label}” at the playhead`} disabled={disabled} onClick={() => onAdd(c.id)}>
                 {c.niche && c.niche === niche ? <span className="sticker-badge niche">Your niche</span> : c.animated && <span className="sticker-badge">Animated</span>}
                 <img src={`/api/stickers/${c.id}/${c.once ? Math.round(c.cycle * 24) - 1 : c.animated ? Math.round(c.cycle * 24 * 0.6) : 0}.png`} alt="" draggable={false}
                   style={{ maxWidth: c.aspect >= 1.5 ? "86%" : "56%" }} />
@@ -53,15 +53,15 @@ export function StickerGallery({ tab, assets = [], onAdd, onUpload, grid = "stic
             ))}
         {tab === "yours" && (
           <>
-            <button className="sticker-card sticker-upload" onClick={() => fileRef.current?.click()}>
+            <button className="sticker-card sticker-upload" disabled={disabled} onClick={() => fileRef.current?.click()}>
               <Upload size={22} />
               <span>Upload a sticker</span>
               <small>PNG or WebP with a transparent background</small>
             </button>
-            <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" hidden
+            <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" disabled={disabled} hidden
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onUpload(f); }} />
             {mine.map((a) => (
-              <button key={a.id} className="sticker-card" aria-label={`Add sticker ${a.name}`} title={`Add “${a.name}” at the playhead`} onClick={() => onAdd("image", a.id)}>
+              <button key={a.id} className="sticker-card" aria-label={`Add sticker ${a.name}`} title={`Add “${a.name}” at the playhead`} disabled={disabled} onClick={() => onAdd("image", a.id)}>
                 <img src={a.thumbnail && !/\.png$|\.webp$|\.gif$/i.test(a.name || "") ? a.thumbnail : a.url} alt="" draggable={false} style={{ maxWidth: "70%", maxHeight: "60%" }} />
                 <span>{a.name}</span>
                 <i className="tile-add" aria-hidden="true"><Plus size={13} /></i>

@@ -1,0 +1,4 @@
+# Optional local speech transcription. PyAV 18.1.1 avoids the faster-whisper 1.2.1
+# metadata_errors incompatibility with PyAV 19.0.2; keep this pin in sync with Dockerfile.
+av==18.1.1
+faster-whisper>=1.1

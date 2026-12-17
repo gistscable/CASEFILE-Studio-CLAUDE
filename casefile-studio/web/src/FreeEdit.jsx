@@ -5,11 +5,28 @@ import {
   FlipHorizontal, FlipVertical, RotateCcw, Maximize2, Layers, Gauge, Palette, SlidersHorizontal,
 } from "lucide-react";
 import GradePanel, { gradeFilterFor } from "./GradePanel.jsx";
+import FreeAudioPanel from "./FreeAudioPanel.jsx";
+import Effects from "./Effects.jsx";
+import CaptionStyles from "./CaptionStyles.jsx";
+import StickerPanel, { SavedStickers } from "./StickerPanel.jsx";
+import StickerDialog, { StickerGallery } from "./StickerDialog.jsx";
+import StickerLayer from "./StickerLayer.jsx";
+import { makeTracker, grabFreeFrame, simplifyPath, TRACK } from "./tracker.js";
+import MotionPanel from "./MotionPanel.jsx";
+import MotionLayer, { MotionTry } from "./MotionLayer.jsx";
+import CtaOverlay from "./CtaOverlay.jsx";
 import FX from "./effectsSpec.json" with { type: "json" };
 import CAPTION from "./captionPresets.json" with { type: "json" };
 import * as T from "./freeTimeline.js";
+import { normaliseCta, ctaSpots, ctaEvents, ctaSpotAlpha, ctaLength } from "./cta.js";
+import { normaliseWatermark, watermarkBox, watermarkSpots } from "./watermark.js";
+import { normaliseStickers, normaliseStickerKeys, newSticker, stickerAt, stickerLabel, ST } from "./stickers.js";
+import { captionAt, captionCss, normaliseStyle } from "./captionStyle.js";
+import { transitionId, transitionLength, transitionStyle, transitionUnder, normaliseEffects, letterboxBar } from "./effects.js";
+import { graphicsAt, normaliseMotion } from "./motion.js";
+import { parseSrt, normaliseFreeCaptions } from "./freeCaptions.js";
 
-// v0.6.0 Free edit: a CapCut-style page for a project of its own kind (mode "free"). Import, then
+// v0.6.1 Free edit: the v0.6.0 multitrack page now includes whole-timeline overlays and captions. Import, then
 // edit on a multitrack timeline: layers of video, photos and text (picture in picture, overlays) and
 // tracks of sound; clips overlap, leave gaps and go anywhere. No guide, script, sign-off or
 // narration rules: the export renders what is on the timeline (freeedit.py).
@@ -18,7 +35,7 @@ const LOOKS = FX.looks;
 const FONTS = Object.entries(CAPTION.fonts);
 const RESOLUTIONS = ["480p", "720p", "1080p", "1440p", "2160p"];
 const FPS_CHOICES = [24, 25, 30, 50, 60];
-const ROW_H = { video: 56, audio: 44 };
+const ROW_H = { video: 56, audio: 44, effects: 36, stickers: 36, captions: 38 };
 const HEAD_W = 156;
 const RULER_H = 26;
 const SAVE_DELAY = 450;
@@ -41,6 +58,18 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const [project, setProject] = useState(initial);
   const [tl, setTl] = useState(() => initial.timeline || { tracks: [], clips: [], background: "#000000" });
   const [selected, setSelected] = useState(null);
+  const [selectedLane, setSelectedLane] = useState(null);
+  const [selectedCaptionIndex, setSelectedCaptionIndex] = useState(null);
+  const [stickerId, setStickerId] = useState(null);
+  const [stickerDialog, setStickerDialog] = useState(false);
+  const [stickerPickingId, setStickerPickingId] = useState(null);
+  const [stickerTracking, setStickerTracking] = useState(null);
+  const trackRef = useRef(null);
+  const [textSub, setTextSub] = useState("cards");
+  const [motionId, setMotionId] = useState(null);
+  const [motionTry, setMotionTry] = useState(null);
+  const [motionStatus, setMotionStatus] = useState("idle");
+  const [hoverLook, setHoverLook] = useState(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [pps, setPps] = useState(48); // timeline pixels a second
@@ -54,6 +83,7 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const [dims, setDims] = useState({}); // asset id -> [width, height] as the browser decodes it
   const pending = useRef(null);
   const timer = useRef(null);
+  const saveInFlight = useRef(null);
   const rev = useRef(0);
   const tlRef = useRef(tl);
   tlRef.current = tl;
@@ -66,25 +96,90 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const sel = tl.clips.find((c) => c.id === selected) || null;
   const selAsset = sel ? assets[sel.asset_id] : null;
   const selTrack = sel ? T.trackOf(tl, sel.track) : null;
+  const ctaPlaceRows = useMemo(() => ctaSpots(project, [], () => [], true, total), [project, total]);
+  const ctaEventRows = useMemo(() => ctaEvents(project, [], () => [], total), [project, total]);
+  const ctaNatural = ctaPlaceRows[0]?.natural || ctaLength(normaliseCta(project.cta), project.assets || []);
+  const mainTrack = T.mainTrack(tl);
+  const mainClips = useMemo(() => (tl.clips || []).filter((c) => c.track === mainTrack?.id)
+    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id)), [tl, mainTrack?.id]);
+  const transitionIndex = mainClips.findIndex((c) => c.id === sel?.id);
+  const transitionPrevious = transitionIndex > 0 ? mainClips[transitionIndex - 1] : null;
+  const transitionEligible = !!(sel && sel.type === "media" && ["image", "video"].includes(selAsset?.kind) && sel.track === mainTrack?.id);
+  const transitionChoice = T.transitionOf(sel);
+  const transitionScene = transitionEligible ? {
+    ...sel,
+    duration: sel.dur,
+    transition: transitionChoice.kind,
+    transition_duration: transitionLength({ transition: transitionChoice.kind, transition_duration: transitionChoice.length }, sel.dur),
+  } : null;
+  const transitionAdjacent = !!(transitionEligible && transitionPrevious &&
+    Math.abs(T.clipEnd(transitionPrevious) - sel.start) < 1 / T.FPS / 2);
+  const captionCues = useMemo(() => normaliseFreeCaptions(project.free_captions), [project.free_captions]);
+  const stickerLaneItems = useMemo(() => normaliseStickers(project.stickers, project.assets || []).map((sticker) => ({
+    id: `sticker:${sticker.id}`, entityId: sticker.id, kind: "sticker", start: sticker.start,
+    end: sticker.start + sticker.length, label: stickerLabel(sticker, project.assets || []),
+  })), [project.stickers, project.assets]);
+  const effectLaneItems = useMemo(() => {
+    const items = normaliseMotion(project.motion).items.map((item) => ({
+      id: `motion:${item.id}`, entityId: item.id, kind: "motion", start: Number(item.start), end: Number(item.end),
+      label: item.title || item.heading || item.lines?.[0]?.text || "Motion graphic", status: item.status,
+    })).filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
+    ctaEventRows.forEach(([start, end, event], index) => items.push({
+      id: `cta:${event?.key || index}`, entityId: event?.key, kind: "cta", start, end, label: "Subscribe animation",
+    }));
+    const mainId = T.mainTrack(tl)?.id;
+    for (const clip of tl.clips) {
+      if (clip.track !== mainId || clip.type !== "media" || !["image", "video"].includes(assets[clip.asset_id]?.kind)) continue;
+      const transition = T.transitionOf(clip);
+      if (transition.kind === "none") continue;
+      items.push({ id: `transition:${clip.id}`, entityId: clip.id, kind: "transition", start: clip.start,
+        end: Math.min(T.clipEnd(clip), clip.start + transition.length), label: `${transition.kind} transition` });
+    }
+    return items.filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start)
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+  }, [project.motion, ctaEventRows, tl, assets]);
 
   // ------------------------------------------------------------ saving
-  const save = useCallback(async () => {
+  const save = useCallback(async function flush(throwOnError = false) {
     clearTimeout(timer.current);
+    if (saveInFlight.current) {
+      try {
+        await saveInFlight.current;
+      } catch (e) {
+        if (throwOnError) throw e;
+      }
+    }
     const body = pending.current;
     if (!body) return;
     pending.current = null;
     const mine = rev.current;
     setSaveState("saving");
+    const request = (async () => {
+      try {
+        const p = await api(`/api/projects/${projectRef.current.id}`, "PATCH", body);
+        const latest = pending.current ? { ...p, ...pending.current } : p;
+        setProject(latest);
+        onReplace?.(latest);
+        if (rev.current === mine && p.timeline) setTl(p.timeline); // the server's checked copy, unless you edited since
+        setSaveState(pending.current ? "pending" : "saved");
+      } catch (e) {
+        // Keep the failed patch (with newer edits taking precedence) so a later Save can retry it.
+        pending.current = { ...body, ...(pending.current || {}) };
+        setSaveState("error");
+        if (!throwOnError) notify(e.message || String(e), "error");
+        throw e;
+      }
+    })();
+    saveInFlight.current = request;
     try {
-      const p = await api(`/api/projects/${projectRef.current.id}`, "PATCH", body);
-      setProject(p);
-      onReplace?.(p);
-      if (rev.current === mine && p.timeline) setTl(p.timeline); // the server's checked copy, unless you edited since
-      setSaveState(pending.current ? "pending" : "saved");
+      await request;
     } catch (e) {
-      setSaveState("error");
-      notify(e.message || String(e), "error");
+      if (throwOnError) throw e;
+      return;
+    } finally {
+      if (saveInFlight.current === request) saveInFlight.current = null;
     }
+    if (pending.current) return flush(throwOnError);
   }, [api, notify, onReplace]);
 
   const queue = useCallback((changes) => {
@@ -103,8 +198,13 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   }, [queue]);
 
   const patchProject = useCallback((changes) => queue(changes), [queue]);
+  const setProjectAndSave = useCallback((changes) => {
+    setProject((p) => ({ ...p, ...changes }));
+    queue(changes);
+  }, [queue]);
 
   useEffect(() => () => {
+    if (trackRef.current) trackRef.current.stop = true;
     // leaving the page: whatever is still waiting is saved
     clearTimeout(timer.current);
     if (pending.current) {
@@ -156,13 +256,74 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
 
   // ------------------------------------------------------------ editing actions
   function addAsset(asset, at = time, trackId = null) {
-    if (!asset) return;
+    if (!asset) return false;
     const r = T.addMedia(tlRef.current, asset, at, trackId);
-    if (!r) return notify(`A free edit has up to ${T.MAX_TRACKS} tracks.`, "error");
+    if (!r) {
+      notify(`A free edit has up to ${T.MAX_TRACKS} tracks.`, "error");
+      return false;
+    }
     commit(r.tl);
+    setSelectedLane(null);
+    setSelectedCaptionIndex(null);
     setSelected(r.clip.id);
+    setInspector(T.hasSound(asset) && !T.hasPicture(asset) ? "audio" : "video");
     if (needsProxy(asset)) makeProxy(asset);
+    return true;
   }
+
+  function useLibraryMusic(asset, previousMusicId) {
+    if (!asset || !T.hasSound(asset)) return false;
+    const current = tlRef.current;
+    const removedClips = current.clips.filter((clip) => previousMusicId && previousMusicId !== asset.id &&
+      clip.asset_id === previousMusicId && T.trackOf(current, clip.track)?.kind === "audio");
+    let next = { ...current, clips: current.clips.filter((clip) => !removedClips.some((removed) => removed.id === clip.id)) };
+    let placed = next.clips.find((clip) => clip.asset_id === asset.id && T.trackOf(next, clip.track)?.kind === "audio");
+    if (!placed) {
+      const trackMap = new Map(next.tracks.map((track) => [track.id, track]));
+      const pictureEnd = Math.max(0, ...next.clips.filter((clip) => trackMap.get(clip.track)?.kind === "video").map(T.clipEnd));
+      const target = pictureEnd || T.totalDuration(next) || T.mediaLength(asset);
+      const result = T.addLoopedAudio(next, asset, target, projectRef.current.music_volume ?? 0.12);
+      if (!result.firstClip) return false;
+      next = result.tl;
+      placed = result.firstClip;
+      if (!result.complete) notify("Music was placed only up to a timeline capacity limit. Shorten the picture or free up clip and track space.", "info");
+    }
+    commit(next);
+    setSelectedLane(null);
+    setSelectedCaptionIndex(null);
+    setSelected(placed.id);
+    setInspector("audio");
+    seek(placed.start);
+    return true;
+  }
+
+  function selectTimelineLane(item) {
+    if (!item) return;
+    stopStickerFollow();
+    setPlaying(false);
+    setSelectedLane({ kind: item.kind, id: item.id });
+    setSelected(null);
+    setSelectedCaptionIndex(null);
+    setStickerId(null);
+    setMotionId(null);
+    seek(item.start);
+    if (item.kind === "caption") {
+      setSelectedCaptionIndex(item.cueIndex);
+      setPanel("captions");
+    } else if (item.kind === "sticker") {
+      setStickerId(item.entityId);
+      setPanel("stickers");
+    } else if (item.kind === "motion") {
+      setMotionId(item.entityId);
+      setPanel("graphics");
+    } else if (item.kind === "transition") {
+      setSelected(item.entityId);
+      setPanel("transitions");
+    } else if (item.kind === "cta") {
+      setPanel("effects");
+    }
+  }
+
   async function makeProxy(asset) {
     try {
       notify("Preparing a lightweight edit copy for smooth playback. The original is used for the export.", "info");
@@ -173,11 +334,31 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
     }
   }
   function addTextClip(preset = {}) {
-    const r = T.addText(tlRef.current, time, preset.text || "Your text", preset.style, preset.transform);
+    const r = T.addText(tlRef.current, time, preset.text || "Your text", preset.style, preset.transform, preset.duration || T.STILL_SECONDS);
     if (!r) return;
     commit(r.tl);
+    setSelectedLane(null);
+    setSelectedCaptionIndex(null);
     setSelected(r.clip.id);
     setInspector("text");
+  }
+  function addSceneTitle(clip, index, title) {
+    const heading = String(title || "").trim().slice(0, 100);
+    if (!clip || !heading) return notify("Enter a title and choose a video or photo clip first.", "info");
+    const text = `SCENE ${String(index + 1).padStart(2, "0")}\n${heading}`;
+    const r = T.addText(tlRef.current, clip.start, text,
+      { font: "inter-black", size: 0.055, color: "#ffffff", bg: "#090a0c", bg_opacity: 0.56, align: "left" },
+      { x: -0.26, y: -0.30 }, clip.dur);
+    if (!r) return notify("There is no free video layer for this title. Add or unlock a video track first.", "error");
+    commit(r.tl);
+    setSelectedLane(null);
+    setSelectedCaptionIndex(null);
+    setSelected(r.clip.id);
+    setStickerId(null);
+    setInspector("text");
+    setPlaying(false);
+    setTime(clip.start);
+    notify("Scene title added as an editable text overlay across the selected clip.");
   }
   function updateClip(id, patch, live = false) {
     const cur = tlRef.current;
@@ -259,6 +440,187 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
     }
   }
 
+  async function uploadOverlayAsset(file, role) {
+    if (!file) return null;
+    try {
+      await save();
+      const before = new Set((projectRef.current.assets || []).map((a) => a.id));
+      const form = new FormData();
+      form.append("files", file);
+      const p = await api(`/api/projects/${projectRef.current.id}/upload`, "POST", form);
+      const expected = role === "animation" ? "video" : "image";
+      const added = p.assets.filter((a) => !before.has(a.id) && a.kind === expected).at(-1);
+      setProject(p);
+      onReplace?.(p);
+      if (!added) throw new Error(`The uploaded file was not recognised as ${expected} media.`);
+      if (role === "sticker") {
+        const existing = normaliseStickers(p.stickers, p.assets || []);
+        const item = newSticker("image", time, added.id, existing);
+        const changes = { stickers: normaliseStickers([...existing, item], p.assets || []) };
+        setProject((cur) => ({ ...cur, ...changes }));
+        queue(changes);
+        setStickerId(item.id);
+        setSelected(null);
+        setStickerDialog(false);
+        notify(`${added.name} added as a sticker.`);
+        return added;
+      }
+      const changes = role === "logo"
+        ? { watermark: { ...normaliseWatermark(p.watermark), enabled: true, asset_id: added.id } }
+        : role === "animation"
+          ? { cta: { ...normaliseCta(p.cta), enabled: true, source: "file", file_id: added.id } }
+          : { cta: { ...normaliseCta(p.cta), enabled: true, source: "casefile", asset_id: added.id } };
+      setProject((cur) => ({ ...cur, ...changes }));
+      queue(changes);
+      notify(`${added.name} added to the project.`);
+      return added;
+    } catch (e) {
+      notify(e.message || String(e), "error");
+      return null;
+    }
+  }
+
+  async function needPreview(assetId) {
+    try {
+      const a = await api(`/api/projects/${projectRef.current.id}/assets/${assetId}/preview`, "POST");
+      setProject((p) => p.id === projectRef.current.id
+        ? { ...p, assets: p.assets.map((x) => (x.id === a.id ? { ...x, ...a } : x)) }
+        : p);
+    } catch (e) {
+      setProject((p) => ({ ...p, assets: p.assets.map((x) => (x.id === assetId ? { ...x, preview_error: e.message || String(e) } : x)) }));
+      notify(e.message || String(e), "warning");
+    }
+  }
+
+  function addSticker(kind, assetId = null, preset = null) {
+    const assetsNow = projectRef.current.assets || [];
+    const list = normaliseStickers(projectRef.current.stickers, assetsNow);
+    const fresh = newSticker(kind, time, assetId, list);
+    const item = preset ? { ...fresh, ...preset, id: fresh.id, start: fresh.start, kind } : fresh;
+    const next = normaliseStickers([...list, item], assetsNow);
+    setProjectAndSave({ stickers: next });
+    setStickerId(fresh.id);
+    setSelected(null);
+    setStickerDialog(false);
+    setPanel("stickers");
+    setStickerPickingId(null);
+    setStickerTracking(null);
+    return next.find((sticker) => sticker.id === fresh.id);
+  }
+
+  function editSticker(id, patch, local = null) {
+    const assetsNow = projectRef.current.assets || [];
+    const list = normaliseStickers(projectRef.current.stickers, assetsNow);
+    const current = list.find((s) => s.id === id);
+    if (!current) return;
+    const values = typeof patch === "function" ? patch(current) : patch;
+    let changed = { ...current, ...values };
+    if (local !== null && current.keyframes.length && ("x" in values || "y" in values || "size" in values || "opacity" in values || "ratio" in values)) {
+      const at = Math.max(0, Math.min(current.length, local));
+      const value = stickerAt(current, at);
+      const near = current.keyframes.find((k) => Math.abs(k.t - at) < 0.05);
+      const key = { t: at, x: value.x, y: value.y, size: value.size, opacity: value.raw, ...(near ? { ease: near.ease } : {}), ...values };
+      changed = { ...current, keyframes: normaliseStickerKeys([...current.keyframes.filter((k) => Math.abs(k.t - at) >= 0.05), key], current.length, current) };
+    }
+    const next = normaliseStickers(list.map((s) => (s.id === id ? changed : s)), assetsNow);
+    setProjectAndSave({ stickers: next });
+  }
+
+  function stopStickerFollow() {
+    if (trackRef.current) trackRef.current.stop = true;
+    setStickerPickingId(null);
+  }
+
+  async function followSticker(id, point = null) {
+    if (trackRef.current) return;
+    const assetsNow = projectRef.current.assets || [];
+    const list = normaliseStickers(projectRef.current.stickers, assetsNow);
+    const sticker = list.find((item) => item.id === id);
+    const box = document.querySelector(".fe-canvas");
+    if (!sticker || !box) {
+      notify("Add a sticker and put the playhead over it before following a target.", "info");
+      return;
+    }
+    const t0 = Math.max(0, Math.min(sticker.length - TRACK.step, time - sticker.start));
+    const initial = stickerAt(sticker, t0);
+    const start = point ? { x: point.x, y: point.y } : { x: initial.x, y: initial.y };
+    const run = { stop: false };
+    trackRef.current = run;
+    setStickerPickingId(null);
+    setPlaying(false);
+    setStickerTracking({ id, progress: 0 });
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const settle = async () => {
+      await frame();
+      const until = Date.now() + 2500;
+      for (;;) {
+        const visible = (el) => {
+          const css = window.getComputedStyle(el);
+          return css.display !== "none" && css.visibility !== "hidden";
+        };
+        const videos = [...box.querySelectorAll("video.fe-layer")].filter(visible);
+        const images = [...box.querySelectorAll("img.fe-layer")].filter(visible);
+        const ready = videos.every((video) => !video.seeking && video.readyState >= 2) &&
+          images.every((image) => image.complete && image.naturalWidth > 0);
+        if (ready || Date.now() > until || run.stop) break;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      await frame();
+    };
+    const points = [];
+    let note = "";
+    try {
+      setTime(sticker.start + t0);
+      await settle();
+      const tracker = makeTracker();
+      const first = grabFreeFrame(box);
+      if (!first || !tracker.start(first, start.x, start.y, initial.size)) {
+        throw new Error("Casefile could not read this preview frame. Try a local image or video and make sure the target is visible.");
+      }
+      points.push({ t: t0, ...start });
+      const steps = Math.floor((sticker.length - t0) / TRACK.step);
+      for (let i = 1; i <= steps && !run.stop; i++) {
+        const local = Math.round((t0 + i * TRACK.step) * 1000) / 1000;
+        setTime(sticker.start + local);
+        await settle();
+        if (run.stop) break;
+        const picture = grabFreeFrame(box);
+        const match = picture && tracker.next(picture);
+        if (!match || match.lost) {
+          note = `Lost it at ${(sticker.start + local).toFixed(1)} s (the target left the picture or the shot changed). The path stops at its last match.`;
+          break;
+        }
+        points.push({ t: local, x: match.x, y: match.y });
+        setStickerTracking({ id, progress: i / Math.max(1, steps) });
+      }
+      if (run.stop) note = "Stopped. The path so far is kept.";
+      const path = simplifyPath(points).map((p) => {
+        const value = stickerAt(sticker, p.t);
+        return { t: p.t, x: p.x, y: p.y, size: value.size, opacity: value.raw, ease: "linear" };
+      });
+      const currentAssets = projectRef.current.assets || [];
+      const current = normaliseStickers(projectRef.current.stickers, currentAssets);
+      setProjectAndSave({ stickers: current.map((item) => {
+        if (item.id !== id) return item;
+        const before = item.keyframes.filter((key) => key.t < t0 - 0.02);
+        if (!before.length && t0 > 0.001) {
+          const base = stickerAt(item, 0);
+          before.push({ t: 0, x: base.x, y: base.y, size: base.size, opacity: base.raw, ease: "linear" });
+        }
+        return { ...item, keyframes: normaliseStickerKeys([...before, ...path], item.length, item) };
+      }) });
+      const seconds = points.length > 1 ? points[points.length - 1].t - t0 : 0;
+      note = `${note ? `${note} ` : ""}Followed for ${seconds.toFixed(1)} s · ${path.length} keyframes.`;
+    } catch (error) {
+      note = error.message || String(error);
+    } finally {
+      if (trackRef.current === run) trackRef.current = null;
+      setStickerTracking({ id, done: true, note });
+      setTime(sticker.start + t0);
+      notify(note || "Follow complete.");
+    }
+  }
+
   async function deleteAsset(a) {
     const used = tl.clips.filter((c) => c.asset_id === a.id).length;
     if (!window.confirm(`Remove “${a.name}” from this project?${used ? ` Its ${used} clip${used > 1 ? "s" : ""} on the timeline go too.` : ""}`)) return;
@@ -313,7 +675,10 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
         seek(time + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / T.FPS));
       } else if (e.key === "Home") seek(0);
       else if (e.key === "End") seek(total);
-      else if (e.key === "Escape") setSelected(null);
+      else if (e.key === "Escape") {
+        if (stickerPickingId || trackRef.current) stopStickerFollow();
+        else setSelected(null);
+      }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -323,10 +688,79 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const saveLabel = { saved: "Saved", saving: "Saving…", pending: "Saving…", error: "Not saved" }[saveState];
   const undoName = project.history?.undo?.slice(-1)[0];
   const redoName = project.history?.redo?.slice(-1)[0];
+
+  function setClipTransition(patch) {
+    if (!transitionEligible) return;
+    const current = T.transitionOf(sel);
+    const kind = transitionId(patch.transition ?? current.kind);
+    const length = Number(patch.transition_duration ?? current.length);
+    const cur = tlRef.current;
+    commit({ ...cur, clips: cur.clips.map((c) => c.id === sel.id ? T.setTransition(c, kind, length) : c) });
+  }
+
+  async function suggestGraphics(body = {}) {
+    await save();
+    const r = await api(`/api/projects/${projectRef.current.id}/motion/suggest`, "POST", body);
+    setProject(r.project);
+    onReplace?.(r.project);
+    const what = body.engine === "cinematic" ? "cinematic graphic" : body.engine === "sports" ? "sports graphic" : "motion graphic";
+    notify(r.added ? `${r.added} ${what}${r.added > 1 ? "s" : ""} suggested from timed caption cues. Review each one, then approve it.` : `No caption cues support a ${what}.`, "info");
+    return r;
+  }
+
+  async function presentGraphics(body = {}) {
+    await save();
+    const r = await api(`/api/projects/${projectRef.current.id}/motion/present`, "POST", body);
+    if (r.project) {
+      setProject(r.project);
+      onReplace?.(r.project);
+      notify(r.applied ? `Presentation applied to ${r.applied} graphic${r.applied > 1 ? "s" : ""}. Undo puts them back.` : "Nothing to change.", "info");
+    }
+    return r;
+  }
+
+  function renderEffectPanel(only) {
+    const shown = T.picturesAt(tl, time);
+    const previewClip = sel || shown[0];
+    const thumb = assets[previewClip?.asset_id]?.thumbnail || assets[previewClip?.asset_id]?.url;
+    const prev = transitionPrevious;
+    const prevThumb = assets[prev?.asset_id]?.thumbnail || assets[prev?.asset_id]?.url;
+    return (
+      <>
+        {panel === "transitions" && !transitionEligible && (
+          <p className="micro-note block fe-transition-note">Select a photo or video on the bottom video track to set its incoming transition. Fade in and out also works on the first clip.</p>
+        )}
+        {panel === "transitions" && transitionEligible && (
+          <p className="micro-note block fe-transition-note">
+            Transitions blend from the preceding clip only when it ends exactly where this clip begins. Fade in and out can also be used on the first clip.
+            {mainTrack?.hidden ? " The main video track is hidden, so its transitions will appear again when you unhide it." : transitionPrevious && !transitionAdjacent ? " There is a gap before this clip, so a blend will not be exported." : ""}
+          </p>
+        )}
+        <Effects only={only} project={project} scene={transitionScene} sceneIndex={Math.max(0, transitionIndex)} thumb={thumb} prevThumb={prevThumb}
+          disabled={exporting || (panel === "transitions" && !transitionEligible)} onProject={setProjectAndSave} onScene={setClipTransition}
+          onHoverLook={setHoverLook} ctaEvents={ctaEventRows} ctaSpots={ctaPlaceRows} ctaNatural={ctaNatural} playhead={time}
+          sceneStart={sel?.start || 0} onSeek={(at) => { setPlaying(false); seek(at); }}
+          api={api} onUploadBanner={(file, animation = false) => uploadOverlayAsset(file, animation === true ? "animation" : "banner")}
+          onUploadLogo={(file) => uploadOverlayAsset(file, "logo")} onPlayCta={(at) => { seek(at); setPlaying(true); }} />
+      </>
+    );
+  }
+
+  function renderMotionPanel() {
+    return <MotionPanel freeEdit project={project} time={time} playing={playing} selectedId={motionId} onSelect={(id) => { setMotionId(id); setSelected(null); }}
+      onChange={(motion) => setProjectAndSave({ motion })} onSuggest={suggestGraphics}
+      onDraft={async (body) => (await api(`/api/projects/${projectRef.current.id}/motion/draft`, "POST", body)).item}
+      onCinematic={(kind, body) => api(`/api/projects/${projectRef.current.id}/motion/cinematic/${kind}`, "POST", body)}
+      onPresent={presentGraphics} onSeek={(at) => { setPlaying(false); seek(at); }}
+      onPlayFrom={(at) => { seek(at); setPlaying(true); }} previewStatus={motionStatus} disabled={exporting}
+      onTry={(body) => api(`/api/projects/${projectRef.current.id}/motion/try`, "POST", body)}
+      onPreview={setMotionTry} tryShown={!!motionTry} />;
+  }
+
   return (
     <div className="fe" role="main" aria-label="Free edit">
       <header className="fe-top">
-        <button className="fe-iconbtn" onClick={async () => { await save(); setPlaying(false); onHome(); }} title="Home" aria-label="Home">
+        <button className="fe-iconbtn" onClick={async () => { stopStickerFollow(); await save(); setPlaying(false); onHome(); }} title="Home" aria-label="Home">
           <ArrowLeft size={16} />
         </button>
         <span className="fe-badge">FREE EDIT</span>
@@ -340,7 +774,7 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
         </div>
         <div className="fe-top-right">
           <span className="fe-version">v{version}</span>
-          <button className="fe-export" onClick={async () => { await save(); setPlaying(false); setExporting(true); }} disabled={!total}>
+          <button className="fe-export" onClick={async () => { stopStickerFollow(); await save(); setPlaying(false); setExporting(true); }} disabled={!total}>
             <Download size={15} /> Export
           </button>
         </div>
@@ -348,9 +782,12 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
 
       <div className="fe-body">
         <aside className="fe-left">
-          <nav className="fe-tabs" role="tablist">
-            {[["media", "Media", Film], ["audio", "Audio", Music], ["text", "Text", Type]].map(([id, label, Icon]) => (
-              <button key={id} role="tab" aria-selected={panel === id} className={panel === id ? "on" : ""} onClick={() => setPanel(id)}>
+          <nav className="fe-tabs" role="tablist" aria-label="Free-edit panels">
+            {[["media", "Media", Film], ["audio", "Audio", Music], ["text", "Text", Type],
+              ["stickers", "Stickers", ImageIcon], ["effects", "Effects", SlidersHorizontal], ["transitions", "Transitions", Scissors],
+              ["captions", "Captions", Type], ["looks", "Looks", Palette], ["graphics", "Graphics", Layers]].map(([id, label, Icon]) => (
+              <button key={id} role="tab" aria-selected={panel === id} aria-label={label} title={label}
+                className={panel === id ? "on" : ""} onClick={() => { if (id !== "stickers") stopStickerFollow(); setPanel(id); }}>
                 <Icon size={16} />
                 <span>{label}</span>
               </button>
@@ -358,18 +795,53 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
           </nav>
           <div className="fe-panel">
             {panel === "text" ? (
-              <TextPresets onAdd={addTextClip} />
-            ) : (
-              <MediaBin
-                kind={panel}
-                assets={project.assets || []}
-                used={tl.clips}
-                uploading={uploading}
-                onUpload={(f) => upload(f)}
-                onAdd={(a) => addAsset(a)}
-                onDelete={deleteAsset}
-              />
-            )}
+              <div className="fe-text-tool">
+                <nav className="fe-text-subnav" role="tablist" aria-label="Text tools">
+                  {[["cards", "Name cards + styles"], ["templates", "Text templates"], ["titles", "Scene titles"]].map(([id, label]) => (
+                    <button key={id} role="tab" aria-selected={textSub === id} className={textSub === id ? "on" : ""} onClick={() => setTextSub(id)}>{label}</button>
+                  ))}
+                </nav>
+                {textSub === "cards" ? <TextPresets onAdd={addTextClip} disabled={exporting} />
+                  : textSub === "templates" ? (
+                    <div className="fe-bin fe-text-templates">
+                      <div className="section-label"><span>ANIMATED TEXT TEMPLATES</span></div>
+                      <p className="fe-hint">These are sticker-style animated templates, not ordinary text clips. Add one, then edit its lines in Stickers.</p>
+                      <SavedStickers disabled={exporting} empty={false} only={(item) => !!ST.catalog.find((entry) => entry.id === item.kind)?.fields}
+                        onAdd={(preset) => addSticker(preset.kind, null, preset)} />
+                      <StickerGallery tab="text" assets={project.assets || []} niche={project.niche || ""}
+                        grid="sticker-grid" disabled={exporting} onAdd={(kind, assetId) => addSticker(kind, assetId)}
+                        onUpload={(file) => uploadOverlayAsset(file, "sticker")} />
+                    </div>
+                  ) : (
+                    <SceneTitles clips={mainClips.filter((clip) => clip.type === "media" && T.hasPicture(assets[clip.asset_id]))}
+                      assets={assets} disabled={exporting}
+                      onSelectClip={(clip) => { setStickerPickingId(null); setSelectedLane(null); setStickerId(null); setSelected(clip.id); setPlaying(false); }}
+                      onSeek={(at) => seek(at)} onAdd={addSceneTitle} />
+                  )}
+              </div>
+            ) : panel === "stickers" ? <StickerPanel project={project} time={time} selectedId={stickerId}
+                onSelect={(id) => { setStickerPickingId(null); setStickerId(id); setSelected(null); }} onChange={(stickers) => setProjectAndSave({ stickers: normaliseStickers(stickers, projectRef.current.assets || []) })}
+                onOpenDialog={() => setStickerDialog(true)} onSeek={(at) => { setPlaying(false); seek(at); }}
+                tracking={stickerTracking} picking={!!stickerPickingId} onStopFollow={stopStickerFollow}
+                onFollow={(id, pick) => {
+                  setStickerId(id);
+                  setSelected(null);
+                  setPlaying(false);
+                  if (pick) setStickerPickingId(id);
+                  else followSticker(id);
+                }} disabled={exporting || !!(stickerTracking && !stickerTracking.done)} />
+              : panel === "effects" ? renderEffectPanel(["fx", "watermark", "cta"])
+              : panel === "transitions" ? renderEffectPanel(["transitions"])
+              : panel === "captions" ? <CaptionPanel project={project} cues={captionCues} selectedCueIndex={selectedCaptionIndex} assets={project.assets || []}
+                clips={tl.clips} tracks={tl.tracks} time={time} total={total} api={api} notify={notify} disabled={exporting}
+                onSeek={(at) => { setPlaying(false); seek(at); }} onProject={setProjectAndSave} />
+              : panel === "looks" ? renderEffectPanel(["looks"])
+              : panel === "graphics" ? renderMotionPanel()
+              : panel === "audio" ? <FreeAudioPanel project={project} api={api} time={time} uploading={uploading} disabled={exporting} save={save}
+                onUpload={(files) => upload(files)} onAddAsset={addAsset} onDelete={deleteAsset} onUseMusic={useLibraryMusic}
+                onProject={(p) => { setProject(p); onReplace?.(p); }} notify={notify} version={version} />
+              : <MediaBin kind={panel} assets={project.assets || []} used={tl.clips} uploading={uploading}
+                onUpload={(f) => upload(f)} onAdd={(a) => addAsset(a)} onDelete={deleteAsset} />}
           </div>
         </aside>
 
@@ -384,8 +856,27 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
             selected={sel}
             bypass={bypass}
             dims={dims}
+            previewLook={hoverLook}
+            stickerId={stickerId}
+            stickerPicking={!!stickerPickingId}
+            stickerDisabled={exporting || !!(stickerTracking && !stickerTracking.done)}
+            onStickerPick={(x, y) => {
+              const id = stickerPickingId;
+              if (id) followSticker(id, { x, y });
+            }}
+            motionId={motionId}
+            motionTry={motionTry}
+            onMotionStatus={setMotionStatus}
+            freeCaptions={captionCues}
+            total={total}
+            ctaNatural={ctaNatural}
+            onNeedPreview={needPreview}
+            onCaptionStyle={(style) => setProjectAndSave({ caption_style: style })}
+            onStickerSelect={(id) => { setStickerId(id); setSelected(null); }}
+            onStickerMove={(id, x, y, local) => editSticker(id, { x, y }, local)}
+            onStickerResize={(id, patch, local) => editSticker(id, patch, local)}
             onDims={(id, wh) => setDims((d) => (d[id] && d[id][0] === wh[0] && d[id][1] === wh[1] ? d : { ...d, [id]: wh }))}
-            onSelect={(id) => setSelected(id)}
+            onSelect={(id) => { setSelected(id); if (id) setStickerId(null); }}
             onTransform={(id, patch, live) => setTransform(id, patch, live)}
             onCommit={() => commit(tlRef.current)}
           />
@@ -453,7 +944,14 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
         snapOn={snapOn}
         setSnapOn={setSnapOn}
         selected={selected}
-        onSelect={setSelected}
+        selectedLane={selectedLane}
+        captions={captionCues}
+        captionsEnabled={!!project.captions}
+        effectItems={effectLaneItems}
+        stickerItems={stickerLaneItems}
+        onSelectLane={selectTimelineLane}
+        onToggleCaptions={() => setProjectAndSave({ captions: !project.captions })}
+        onSelect={(id) => { stopStickerFollow(); setSelectedLane(null); setSelectedCaptionIndex(null); setSelected(id); }}
         onSeek={(t) => { setPlaying(false); seek(t); }}
         onChange={commit}
         onSplit={splitNow}
@@ -471,6 +969,9 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
         <ExportDialog project={project} api={api} total={total} notify={notify}
           onProject={(p) => { setProject(p); onReplace?.(p); }} onClose={() => setExporting(false)} />
       )}
+      {stickerDialog && <StickerDialog time={time} assets={project.assets || []} niche={project.niche || ""}
+        onAdd={(kind, assetId) => addSticker(kind, assetId)} onUpload={(file) => uploadOverlayAsset(file, "sticker")}
+        onClose={() => setStickerDialog(false)} />}
     </div>
   );
 }
@@ -546,18 +1047,81 @@ const TEXT_PRESETS = [
   { name: "Typewriter", text: "Your text", style: { font: "mono", size: 0.06 } },
 ];
 
-function TextPresets({ onAdd }) {
+function TextPresets({ onAdd, disabled = false }) {
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
   return (
     <div className="fe-bin">
+      <div className="section-label"><span>NAME CARD · LOWER THIRD</span></div>
+      <p className="fe-hint">Build a manual editable lower-third at the playhead. The guided Edit’s automatic, guide-based name cards are not part of Free Edit.</p>
+      <label className="fe-field">Name<input aria-label="Name card name" maxLength={80} value={name} disabled={disabled} placeholder="e.g. Dana Brooks" onChange={(e) => setName(e.target.value)} /></label>
+      <label className="fe-field">Role or description<input aria-label="Name card role" maxLength={100} value={role} disabled={disabled} placeholder="e.g. Former investigator" onChange={(e) => setRole(e.target.value)} /></label>
+      <button className="btn fe-namecard-add" disabled={disabled || !(name.trim() || role.trim())} onClick={() => onAdd({
+        text: [name.trim(), role.trim()].filter(Boolean).join("\n"), duration: 5,
+        style: { font: "inter", size: 0.052, color: "#ffffff", bg: "#111214", bg_opacity: 0.76, align: "left" },
+        transform: { x: -0.27, y: 0.32 },
+      })}><Plus size={13} /> Add name card at the playhead</button>
+      <div className="section-label fe-text-presets-label"><span>TEXT STYLES</span></div>
       <p className="fe-hint">Click a style to add text at the playhead, on the top layer. Edit it on the right.</p>
       <div className="fe-grid">
         {TEXT_PRESETS.map((p) => (
-          <button key={p.name} className="fe-textpreset" onClick={() => onAdd(p)} title={`Add “${p.name}” text`}>
+          <button key={p.name} className="fe-textpreset" disabled={disabled} onClick={() => onAdd(p)} title={`Add “${p.name}” text`}>
             <span className="fe-textpreset-sample" style={textCss(p.style, 0.22)}>{p.name === "Lower third" ? "Name" : "Aa"}</span>
             <span className="fe-name">{p.name}</span>
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+function SceneTitles({ clips, assets, disabled, onSelectClip, onSeek, onAdd }) {
+  const [clipId, setClipId] = useState("");
+  const [title, setTitle] = useState("");
+  const clip = clips.find((item) => item.id === clipId) || null;
+  const index = clip ? clips.findIndex((item) => item.id === clip.id) : -1;
+  const asset = clip ? assets[clip.asset_id] : null;
+  useEffect(() => {
+    if (!clips.some((item) => item.id === clipId)) setClipId(clips[0]?.id || "");
+  }, [clips, clipId]);
+  useEffect(() => {
+    if (!clip) return;
+    const raw = String(asset?.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+    setTitle(raw || `Scene ${index + 1}`);
+  }, [clip?.id]);
+  return (
+    <div className="fe-bin fe-scene-titles">
+      <div className="section-label"><span>SCENE TITLES · FREE EDIT</span></div>
+      <p className="fe-hint">Free Edit uses timeline clips rather than guided scenes. Add an editable title overlay to a photo or video; it spans that clip and can be restyled on the right.</p>
+      {!clips.length ? <p className="micro-note block">Add a photo or video to the main video track to create a scene title.</p> : (
+        <>
+          <div className="fe-title-sources">
+            {clips.map((item, i) => {
+              const source = assets[item.asset_id];
+              return (
+                <button key={item.id} className={`fe-title-source ${item.id === clipId ? "on" : ""}`} aria-pressed={item.id === clipId}
+                  onClick={() => { setClipId(item.id); onSelectClip(item); onSeek(item.start); }}>
+                  <b>{String(i + 1).padStart(2, "0")}</b>
+                  <span>{source?.name || "Untitled picture"}</span>
+                  <small>{T.clock(item.start, true)} · {item.dur.toFixed(1)} s</small>
+                </button>
+              );
+            })}
+          </div>
+          {clip && (
+            <>
+              <label className="fe-field">Title for scene {index + 1}
+                <input aria-label={`Title for scene ${index + 1}`} maxLength={100} value={title} disabled={disabled}
+                  onChange={(e) => setTitle(e.target.value)} />
+              </label>
+              <button className="btn fe-namecard-add" disabled={disabled || !title.trim()} onClick={() => onAdd(clip, index, title)}>
+                <Plus size={13} /> Add title across this clip
+              </button>
+              <p className="micro-note block">This creates a regular text clip on an upper video layer, not the Edit page’s automatic guide-based scene-title system.</p>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -583,7 +1147,8 @@ function textCss(style, sizeOverride = null, scale = 1) {
 
 // ================================================================ the monitor
 
-function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass, dims, onDims, onSelect, onTransform, onCommit }) {
+function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass, dims, previewLook, stickerId, stickerPicking, stickerDisabled, onStickerPick, motionId, motionTry, onMotionStatus, freeCaptions, total, ctaNatural,
+  onNeedPreview, onCaptionStyle, onStickerSelect, onStickerMove, onStickerResize, onDims, onSelect, onTransform, onCommit }) {
   const box = useRef(null);
   const [size, setSize] = useState([640, 360]);
   useEffect(() => {
@@ -605,15 +1170,51 @@ function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass,
     return () => ro.disconnect();
   }, [canvas[0], canvas[1]]);
 
-  const shown = T.picturesAt(tl, time);
+  const mainTrack = T.mainTrack(tl);
+  const mainClips = (tl.clips || []).filter((c) => c.track === mainTrack?.id).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const transition = (() => {
+    if (!mainTrack || mainTrack.hidden) return null;
+    for (let i = 1; i < mainClips.length; i++) {
+      const incoming = mainClips[i];
+      const asset = assets[incoming.asset_id];
+      const chosen = T.transitionOf(incoming);
+      const kind = transitionId(chosen.kind);
+      if (incoming.type !== "media" || !["image", "video"].includes(asset?.kind) || kind === "none" || kind === "fade") continue;
+      const previous = mainClips[i - 1];
+      if (Math.round(T.clipEnd(previous) * T.FPS) !== Math.round(incoming.start * T.FPS)) continue;
+      const seconds = Math.max(2 / T.FPS, Math.min(2, chosen.length, incoming.dur / 2));
+      if (time < incoming.start || time >= incoming.start + seconds) continue;
+      return { incoming, outgoing: previous, kind, length: seconds, q: Math.max(0, Math.min(1, (time - incoming.start) / seconds)) };
+    }
+    return null;
+  })();
+  const current = T.picturesAt(tl, time);
+  const shownMap = new Map(current.map((c) => [c.id, c]));
+  if (transition) shownMap.set(transition.outgoing.id, transition.outgoing);
+  const trackOrder = new Map(tl.tracks.map((t, i) => [t.id, i]));
+  const shown = [...shownMap.values()].sort((a, b) => trackOrder.get(b.track) - trackOrder.get(a.track) || a.start - b.start);
   const order = new Map(shown.map((c, i) => [c.id, i]));
   // media elements: the clips on screen now and those starting within 2.5 s (preloaded, paused)
-  const near = tl.clips.filter((c) => c.type !== "text" && time >= c.start - 2.5 && time < T.clipEnd(c) + 0.2);
-  const look = LOOKS.find((l) => l.id === project.look);
+  const nearMap = new Map(tl.clips.filter((c) => c.type !== "text" && time >= c.start - 2.5 && time < T.clipEnd(c) + 0.2).map((c) => [c.id, c]));
+  if (transition) nearMap.set(transition.outgoing.id, transition.outgoing);
+  const near = [...nearMap.values()];
+  const look = LOOKS.find((l) => l.id === (previewLook || project.look));
   const lookCss = look && look.css && look.css !== "none" ? look.css : "";
   const mutedTracks = new Set(tl.tracks.filter((t) => t.muted).map((t) => t.id));
   const hiddenTracks = new Set(tl.tracks.filter((t) => t.hidden).map((t) => t.id));
   const filters = [];
+  const liveCta = ctaEvents(project, [], () => [], total).find(([a, b]) => time >= a && time < b);
+  const ctaConfig = normaliseCta(project.cta);
+  const ctaBanner = liveCta && assets[ctaConfig.asset_id];
+  const ctaFile = liveCta && ctaConfig.source === "file" && assets[ctaConfig.file_id];
+  const activeWatermark = normaliseWatermark(project.watermark);
+  const logo = activeWatermark.enabled ? assets[activeWatermark.asset_id] : null;
+  const activeCaptions = project.captions ? (freeCaptions || []) : [];
+  const caption = activeCaptions.length ? captionAt({ duration: total, captions_exact: true, captions: activeCaptions }, time, project.caption_style, (s) => s) : null;
+  const captionStyle = caption ? captionCss(project.caption_style, size[0], size[1]) : null;
+  const graphics = graphicsAt(project.motion, time, motionId);
+  const pictureEffects = normaliseEffects(project.effects);
+  const cinemaBar = pictureEffects.letterbox ? letterboxBar(size[0], size[1]) : 0;
 
   const drag = useRef(null);
   function startMove(e, clip, mode) {
@@ -645,6 +1246,23 @@ function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass,
     drag.current = null;
   }
 
+  function applyTransitionStyle(style, clip, active, outgoing, incoming) {
+    if (outgoing && transition) style.opacity *= transitionUnder(transition.kind, transition.q).prevOpacity;
+    if (incoming && transition) {
+      const effect = transitionStyle(transition.kind, transition.q);
+      if (effect.opacity !== undefined) style.opacity *= effect.opacity;
+      if (effect.transform) style.transform = `${style.transform} ${effect.transform}`;
+      if (effect.filter) style.filter = [style.filter, effect.filter].filter(Boolean).join(" ");
+      for (const [key, value] of Object.entries(effect)) if (!["opacity", "transform", "filter"].includes(key)) style[key] = value;
+    }
+    if (T.transitionOf(clip).kind === "fade" && active) {
+      const span = Math.max(2 / T.FPS, Math.min(2, T.transitionOf(clip).length, clip.dur / 2));
+      const local = time - clip.start;
+      style.opacity *= Math.max(0, Math.min(1, local / span, (clip.dur - local) / span));
+    }
+    return style;
+  }
+
   return (
     <div className="fe-monitor" ref={box} onPointerDown={() => onSelect(null)}>
       <div className="fe-canvas" style={{ width: size[0], height: size[1], background: tl.background || "#000" }}
@@ -654,27 +1272,41 @@ function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass,
           if (!a || a.kind === "image") return null;
           const track = T.trackOf(tl, c.track);
           const active = time >= c.start && time < T.clipEnd(c);
+          const outgoing = transition?.outgoing.id === c.id;
+          const incoming = transition?.incoming.id === c.id;
+          const displayTime = outgoing ? Math.max(c.start, T.clipEnd(c) - 1 / T.FPS) : time;
           const asPicture = track?.kind === "video" && a.kind === "video";
-          const visible = active && asPicture && !hiddenTracks.has(c.track);
-          const heard = !c.muted && !mutedTracks.has(c.track) && T.hasSound(a);
+          const visible = (active || outgoing) && asPicture && !hiddenTracks.has(c.track);
+          const heard = active && !c.muted && !mutedTracks.has(c.track) && T.hasSound(a);
           let style = { display: "none" };
           if (asPicture) {
             const b = T.boxFor(c, dims[a.id] || [a.width, a.height], canvas);
             const [el, css] = gradeFilterFor(project, c, bypass);
             if (el) filters.push(<React.Fragment key={c.id}>{el}</React.Fragment>);
-            style = layerStyle(c, b, time, order.get(c.id) ?? 0, [lookCss, css].filter(Boolean).join(" "), visible);
+            const z = transition ? (outgoing ? 0 : 2 + (order.get(c.id) ?? 0)) : (order.get(c.id) ?? 0);
+            style = applyTransitionStyle(layerStyle(c, b, displayTime, z, [lookCss, css].filter(Boolean).join(" "), visible), c, active, outgoing, incoming);
           }
           return (
-            <MediaEl key={c.id} clip={c} asset={a} time={time} playing={playing} active={active} heard={heard} video={asPicture}
+            <MediaEl key={c.id} clip={c} asset={a} time={displayTime} playing={playing} active={active} heard={heard} video={asPicture}
               style={style} onDims={onDims} onPointerDown={visible ? (e) => startMove(e, c, "move") : undefined} />
           );
         })}
+        {transition && (() => {
+          const under = transitionUnder(transition.kind, transition.q);
+          if (!under.colour) return null;
+          const fade = transition.q <= 0.5 ? transition.q * 2 : (1 - transition.q) * 2;
+          return <div className="fe-transition-under" style={{ background: under.colour, opacity: Math.max(0, fade) }} />;
+        })()}
         {shown.map((c) => {
+          const outgoing = transition?.outgoing.id === c.id;
+          const displayTime = outgoing ? Math.max(c.start, T.clipEnd(c) - 1 / T.FPS) : time;
+          const z = transition ? (outgoing ? 0 : 2 + (order.get(c.id) ?? 0)) : (order.get(c.id) ?? 0);
           if (c.type === "text") {
             const tr = { ...T.TRANSFORM, ...(c.transform || {}) };
+            const opacity = T.opacityAt(c, displayTime) * (outgoing && transition ? transitionUnder(transition.kind, transition.q).prevOpacity : 1);
             return (
               <div key={c.id} className="fe-layer fe-textlayer" onPointerDown={(e) => startMove(e, c, "move")}
-                style={{ left: pct(0.5 + tr.x), top: pct(0.5 + tr.y), zIndex: order.get(c.id), opacity: T.opacityAt(c, time),
+                style={{ left: pct(0.5 + tr.x), top: pct(0.5 + tr.y), zIndex: z, opacity,
                   transform: `translate(-50%, -50%) rotate(${tr.rotation}deg)`, ...textCss(c.style, null, tr.scale) }}>
                 {c.text}
               </div>
@@ -685,13 +1317,77 @@ function Monitor({ tl, time, playing, assets, project, canvas, selected, bypass,
           const b = T.boxFor(c, dims[a.id] || [a.width, a.height], canvas);
           const [el, css] = gradeFilterFor(project, c, bypass);
           if (el) filters.push(<React.Fragment key={c.id}>{el}</React.Fragment>);
+          const style = applyTransitionStyle(layerStyle(c, b, displayTime, z, [lookCss, css].filter(Boolean).join(" "), true), c,
+            time >= c.start && time < T.clipEnd(c), outgoing, transition?.incoming.id === c.id);
           return (
             <img key={c.id} className="fe-layer" src={a.url} alt="" draggable={false}
               onLoad={(e) => onDims(a.id, [e.target.naturalWidth, e.target.naturalHeight])}
               onPointerDown={(e) => startMove(e, c, "move")}
-              style={layerStyle(c, b, time, order.get(c.id), [lookCss, css].filter(Boolean).join(" "), true)} />
+              style={style} />
           );
         })}
+        {pictureEffects.vignette > 0 && <div className="fx-vignette fe-preview-fx" style={{ zIndex: 30,
+          background: `radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,${(0.9 * pictureEffects.vignette).toFixed(3)}) 100%)` }} />}
+        {pictureEffects.grain > 0 && <div className="fx-grain fe-preview-fx" style={{ zIndex: 30, opacity: (0.06 + 0.3 * pictureEffects.grain).toFixed(3) }} />}
+        {cinemaBar > 0 && <>
+          <div className="fx-bar top fe-preview-fx" style={{ zIndex: 30, height: cinemaBar }} />
+          <div className="fx-bar bottom fe-preview-fx" style={{ zIndex: 30, height: cinemaBar }} />
+        </>}
+        {liveCta && (ctaBanner || ctaFile) && (
+          <div className="fe-overlay-stage" style={{ zIndex: 31 }}>
+            <CtaOverlay project={project} banner={ctaBanner} file={ctaFile} t={time - liveCta[0]}
+              fade={ctaSpotAlpha(time, liveCta[0], liveCta[1], liveCta[2]?.natural ?? ctaNatural)}
+              width={size[0]} height={size[1]} playing={playing} onNeedPreview={onNeedPreview} />
+          </div>
+        )}
+        <div className="fe-overlay-stage" style={{ zIndex: 32 }}>
+          <StickerLayer project={project} time={time} playing={playing} width={size[0]} height={size[1]}
+            selectedId={stickerId} disabled={stickerDisabled} onSelect={onStickerSelect} onMove={onStickerMove} onResize={onStickerResize}
+            picking={stickerPicking} onPick={onStickerPick} />
+        </div>
+        {motionTry ? (
+          <div className="fe-overlay-stage" style={{ zIndex: 33 }}>
+            <MotionTry projectId={project.id} item={motionTry.item} origin={motionTry.origin} look={project.motion?.look} width={size[0]} height={size[1]} />
+          </div>
+        ) : graphics.map((g, i) => (
+          <div key={g.item.id} className="fe-overlay-stage" style={{ zIndex: 33 }}>
+            <div className={`motion-wrap ${g.exported ? "" : "draft"}`}>
+              <MotionLayer projectId={project.id} item={g.item} look={project.motion?.look} time={time} width={size[0]} height={size[1]}
+                playing={playing} onStatus={i === graphics.length - 1 ? onMotionStatus : undefined} />
+              {!g.exported && <span className="motion-draft-tag">{g.item.status === "approved" ? "Approved · export is off" : "Preview · not approved"}</span>}
+            </div>
+          </div>
+        ))}
+        {logo?.kind === "image" && watermarkSpots(activeWatermark).map((spot) => {
+          const b = watermarkBox(size[0], size[1], logo.width || 1, logo.height || 1, spot.position, spot.size);
+          return <img key={spot.position} className="film-watermark" alt="" src={logo.url}
+            style={{ left: b.x, top: b.y, width: b.w, height: b.h, opacity: spot.opacity, zIndex: 34 }} />;
+        })}
+        {caption && captionStyle && !((motionTry && motionTry.item.hide_captions !== false) || (!motionTry && graphics.some((g) => g.item.hide_captions))) && (
+          <div className="film-captions styled fe-captions" style={{ ...captionStyle.wrap, zIndex: 104 }}
+            title="Drag up or down to move captions" onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const frame = e.currentTarget.closest(".fe-canvas").getBoundingClientRect();
+              const startY = e.clientY;
+              const start = normaliseStyle(project.caption_style).position;
+              let latest = start;
+              const move = (ev) => {
+                latest = Math.min(0.85, Math.max(0.03, start + (startY - ev.clientY) / frame.height));
+                onCaptionStyle({ ...normaliseStyle(project.caption_style), position: Math.round(latest * 1000) / 1000 });
+              };
+              const up = () => {
+                window.removeEventListener("pointermove", move);
+                window.removeEventListener("pointerup", up);
+              };
+              window.addEventListener("pointermove", move);
+              window.addEventListener("pointerup", up, { once: true });
+            }}>
+            <span key={caption.key} className={`cap-text anim-${captionStyle.animation}`} style={captionStyle.text}>
+              {caption.words.map((word, i) => <React.Fragment key={i}>{i > 0 && " "}<span style={i === caption.active ? { color: captionStyle.highlight } : undefined}>{word}</span></React.Fragment>)}
+            </span>
+          </div>
+        )}
         {selected && shown.some((c) => c.id === selected.id) && (
           <SelectionBox clip={selected} asset={assets[selected.asset_id]} canvas={canvas} dims={dims} size={size}
             onScale={(e) => startMove(e, selected, "scale")} />
@@ -763,7 +1459,8 @@ const MediaEl = memo(function MediaEl({ clip, asset, time, playing, active, hear
 
 // ================================================================ the timeline
 
-function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, selected, onSelect, onSeek, onChange, onSplit, onDelete, onDuplicate,
+function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, selected, selectedLane, captions, captionsEnabled, effectItems, stickerItems,
+  onSelect, onSelectLane, onToggleCaptions, onSeek, onChange, onSplit, onDelete, onDuplicate,
   onTrackFlag, onNewTrack, onDropTrack, onDropAsset, onDropFiles, canSplit }) {
   const scroller = useRef(null);
   const rows = useRef(null);
@@ -773,22 +1470,28 @@ function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, sel
   const view = ghost || tl;
   const length = Math.max(total + 10, 30);
   const width = length * pps;
+  const virtualTracks = useMemo(() => [
+    { id: "__effects__", kind: "effects", name: "Effects / overlays", count: effectItems.length, virtual: true },
+    { id: "__stickers__", kind: "stickers", name: "Stickers", count: stickerItems.length, virtual: true },
+    { id: "__captions__", kind: "captions", name: "Captions", count: captions.length, virtual: true },
+  ], [effectItems.length, stickerItems.length, captions.length]);
+  const displayTracks = useMemo(() => [...virtualTracks, ...view.tracks], [virtualTracks, view.tracks]);
   const tops = useMemo(() => {
     let y = 0;
-    return view.tracks.map((t) => {
+    return displayTracks.map((track) => {
       const top = y;
-      y += ROW_H[t.kind];
+      y += ROW_H[track.kind];
       return top;
     });
-  }, [view.tracks]);
-  const rowsHeight = view.tracks.reduce((h, t) => h + ROW_H[t.kind], 0);
+  }, [displayTracks]);
+  const rowsHeight = displayTracks.reduce((h, track) => h + ROW_H[track.kind], 0);
 
   function trackAtY(clientY) {
     const r = rows.current.getBoundingClientRect();
     const y = clientY - r.top;
-    let i = tops.findIndex((top, k) => y >= top && y < top + ROW_H[view.tracks[k].kind]);
-    if (i < 0) i = y < 0 ? 0 : view.tracks.length - 1;
-    return view.tracks[i];
+    let i = tops.findIndex((top, k) => y >= top && y < top + ROW_H[displayTracks[k].kind]);
+    if (i < 0) i = y < 0 ? 0 : displayTracks.length - 1;
+    return displayTracks[i];
   }
   const timeAtX = (clientX) => Math.max(0, (clientX - rows.current.getBoundingClientRect().left) / pps);
 
@@ -817,7 +1520,7 @@ function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, sel
         start = Math.abs(s1 - start) <= Math.abs(s2 - start) || s2 < 0 ? s1 : s2;
       }
       const over = trackAtY(e.clientY);
-      const trackId = over && T.fits(over, c, asset) && !over.locked ? over.id : c.track;
+      const trackId = over && !over.virtual && T.fits(over, c, asset) && !over.locked ? over.id : c.track;
       next = { ...tl, clips: tl.clips.map((x) => (x.id === c.id ? { ...x, start: T.frame(start), track: trackId } : x)) };
       d.target = { start, trackId };
     } else {
@@ -895,8 +1598,9 @@ function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, sel
     const t = trackAtY(e.clientY);
     setDropAt(null);
     const id = e.dataTransfer.getData("application/x-casefile-asset");
-    if (id) onDropAsset(id, at, t?.id);
-    else if (e.dataTransfer.files?.length) onDropFiles(e.dataTransfer.files, at, t?.id);
+    const trackId = t?.virtual ? null : t?.id;
+    if (id) onDropAsset(id, at, trackId);
+    else if (e.dataTransfer.files?.length) onDropFiles(e.dataTransfer.files, at, trackId);
   }
 
   const ticks = T.ticks(pps, 0, length);
@@ -929,7 +1633,20 @@ function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, sel
           </div>
           <div className="fe-tracks">
             <div className="fe-heads" style={{ width: HEAD_W }}>
-              {view.tracks.map((t) => (
+              {displayTracks.map((t) => t.virtual ? (
+                <div key={t.id} className={`fe-head fe-head-virtual ${t.kind}`} style={{ height: ROW_H[t.kind] }}>
+                  <span className="fe-head-name" title={`${t.name} track`}>
+                    {t.kind === "effects" ? <SlidersHorizontal size={12} /> : t.kind === "stickers" ? <ImageIcon size={12} /> : <Type size={12} />}{t.name}
+                  </span>
+                  <span className="fe-head-btns">
+                    <small>{t.count} {t.kind === "captions" ? "cues" : "items"}</small>
+                    {t.kind === "captions" && <button onClick={onToggleCaptions} aria-label={captionsEnabled ? "Hide captions" : "Show captions"}
+                      title={captionsEnabled ? "Captions are visible in preview and export" : "Captions are hidden in preview and export"}>
+                      {captionsEnabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                    </button>}
+                  </span>
+                </div>
+              ) : (
                 <div key={t.id} className={`fe-head ${t.kind}`} style={{ height: ROW_H[t.kind] }}>
                   <span className="fe-head-name" title={t.name}>{t.kind === "audio" ? <Music size={12} /> : <Film size={12} />}{t.name}</span>
                   <span className="fe-head-btns">
@@ -946,14 +1663,32 @@ function Timeline({ tl, assets, time, total, pps, setPps, snapOn, setSnapOn, sel
             <div className="fe-rows" ref={rows} style={{ width, height: rowsHeight }} onPointerDown={scrub}
               onPointerMove={move} onPointerUp={end} onPointerCancel={end}
               onDragOver={dragOver} onDragLeave={() => setDropAt(null)} onDrop={drop}>
-              {view.tracks.map((t, i) => (
-                <div key={t.id} className={`fe-row ${t.kind} ${t.locked ? "locked" : ""} ${dropAt?.track === t.id ? "drop" : ""}`} style={{ top: tops[i], height: ROW_H[t.kind] }} />
+              {displayTracks.map((t, i) => (
+                <div key={t.id} className={`fe-row ${t.kind} ${t.virtual ? "fe-virtual-row" : ""} ${t.locked ? "locked" : ""} ${dropAt?.track === t.id ? "drop" : ""}`} style={{ top: tops[i], height: ROW_H[t.kind] }} />
               ))}
+              {[
+                ...effectItems,
+                ...stickerItems,
+                ...captions.map((cue, cueIndex) => ({
+                  id: `caption:${cueIndex}:${cue.start}:${cue.end}`, kind: "caption", cueIndex, start: cue.start, end: cue.end, label: cue.text,
+                })),
+              ].map((item) => {
+                const laneKind = item.kind === "sticker" ? "stickers" : item.kind === "caption" ? "captions" : "effects";
+                const laneIndex = displayTracks.findIndex((track) => track.virtual && track.kind === laneKind);
+                if (laneIndex < 0) return null;
+                return <button key={item.id} className={`fe-lane-clip ${laneKind} ${item.kind} ${selectedLane?.id === item.id ? "selected" : ""} ${laneKind === "captions" && !captionsEnabled ? "off" : ""} ${item.status || ""}`}
+                  aria-label={`${laneKind} item: ${item.label}, ${T.clock(item.start, true)} to ${T.clock(item.end, true)}${laneKind === "captions" && !captionsEnabled ? ", captions hidden" : ""}`}
+                  title={`${item.label} · ${T.clock(item.start, true)}–${T.clock(item.end, true)}${laneKind === "captions" && !captionsEnabled ? " · captions hidden in preview and export" : ""}`}
+                  style={{ left: Math.max(0, item.start) * pps, width: Math.max(4, (item.end - item.start) * pps), top: tops[laneIndex] + 4, height: ROW_H[laneKind] - 8 }}
+                  onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onSelectLane(item); }}>
+                  {item.label}
+                </button>;
+              })}
               {view.clips.map((c) => {
-                const i = view.tracks.findIndex((t) => t.id === c.track);
+                const i = displayTracks.findIndex((t) => !t.virtual && t.id === c.track);
                 if (i < 0) return null;
                 return (
-                  <ClipBlock key={c.id} clip={c} asset={assets[c.asset_id]} track={view.tracks[i]} top={tops[i]} pps={pps}
+                  <ClipBlock key={c.id} clip={c} asset={assets[c.asset_id]} track={displayTracks[i]} top={tops[i]} pps={pps}
                     selected={selected === c.id} onBegin={begin} />
                 );
               })}
@@ -1139,6 +1874,199 @@ function TextEditor({ clip, onClip }) {
   );
 }
 
+function CaptionPanel({ project, cues, selectedCueIndex, assets, clips, tracks, time, total, api, notify, disabled, onSeek, onProject }) {
+  const fileRef = useRef(null);
+  const [sourceClipId, setSourceClipId] = useState("");
+  const [whisper, setWhisper] = useState(null);
+  const [model, setModel] = useState("base");
+  const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(0);
+  const [lastSrt, setLastSrt] = useState(null);
+  const pageSize = 50;
+  useEffect(() => {
+    let live = true;
+    api("/api/transcription/status").then((result) => {
+      if (!live) return;
+      const status = result.whisper || { ready: false, models: [], error: "Transcription status was not returned." };
+      setWhisper(status);
+      setModel((current) => (status.models || []).includes(current) ? current : status.models?.[0] || "base");
+    }).catch((error) => {
+      if (live) setWhisper({ ready: false, models: [], error: error.message || String(error) });
+    });
+    return () => { live = false; };
+  }, [api]);
+  const sourceClips = useMemo(() => clips.filter((clip) => {
+    const asset = assets.find((a) => a.id === clip.asset_id);
+    return clip.type === "media" && T.hasSound(asset);
+  }).sort((a, b) => a.start - b.start), [clips, assets]);
+  const pages = Math.max(1, Math.ceil(cues.length / pageSize));
+  const startAt = page * pageSize;
+  const visible = cues.slice(startAt, startAt + pageSize);
+  const sourceClip = sourceClips.find((c) => c.id === sourceClipId) || sourceClips[0];
+  const sourceAsset = sourceClip && assets.find((a) => a.id === sourceClip.asset_id);
+  const trackById = Object.fromEntries(tracks.map((t) => [t.id, t]));
+  useEffect(() => {
+    if (!sourceClips.some((c) => c.id === sourceClipId)) setSourceClipId(sourceClips[0]?.id || "");
+  }, [sourceClips, sourceClipId]);
+  useEffect(() => setPage((p) => Math.min(p, pages - 1)), [pages]);
+
+  function updateCue(index, patch) {
+    const next = normaliseFreeCaptions(cues.map((cue, i) => i === index ? { ...cue, ...patch } : cue));
+    onProject({ free_captions: next });
+  }
+  function removeCue(index) {
+    onProject({ free_captions: cues.filter((_, i) => i !== index) });
+  }
+  function addCue() {
+    const start = Math.min(6 * 3600 - 0.1, Math.max(0, time));
+    const next = normaliseFreeCaptions([...cues, { start, end: Math.min(6 * 3600, Math.max(start + 0.1, Math.min(total || start + 2, start + 2))), text: "Your caption" }]);
+    onProject({ free_captions: next, captions: true });
+  }
+  function srtOf(list) {
+    const stamp = (value) => {
+      const ms = Math.max(0, Math.round(Number(value) * 1000));
+      const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60, rem = ms % 1000;
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(rem).padStart(3, "0")}`;
+    };
+    return list.map((cue, i) => `${i + 1}\n${stamp(cue.start)} --> ${stamp(cue.end)}\n${cue.text}\n`).join("\n");
+  }
+  function downloadSrt(record = lastSrt) {
+    if (!record?.content) return;
+    const url = URL.createObjectURL(new Blob([record.content], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = record.name || "captions.srt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function importSrt(file) {
+    if (!file || disabled) return;
+    if (file.size > 40 * 1024 * 1024) return notify("SRT files must be 40 MB or smaller.", "error");
+    setBusy(true);
+    try {
+      const imported = parseSrt(await file.text());
+      if (!imported.length) throw new Error("No valid timestamped captions were found in that SRT file.");
+      onProject({ free_captions: imported, captions: true });
+      setPage(0);
+      setLastSrt({ name: file.name || "captions.srt", content: srtOf(imported) });
+      notify(`${imported.length} caption cues imported on the free-edit timeline.`);
+    } catch (e) {
+      notify(e.message || String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function transcribe() {
+    if (!sourceClip || !sourceAsset || disabled || busy) return;
+    setBusy(true);
+    try {
+      const result = await api(`/api/projects/${project.id}/assets/${sourceAsset.id}/local-captions`, "POST", { model, use_script: false });
+      const speed = Math.max(0.25, Number(sourceClip.speed) || 1);
+      const sourceStart = Math.max(0, Number(sourceClip.in) || 0);
+      const sourceEnd = sourceStart + Math.max(0.1, Number(sourceClip.dur) || 0.1) * speed;
+      const mapped = [];
+      for (const cue of result.captions || []) {
+        const a = Math.max(sourceStart, Number(cue.start));
+        const b = Math.min(sourceEnd, Number(cue.end));
+        if (b <= a) continue;
+        mapped.push({
+          start: sourceClip.start + (a - sourceStart) / speed,
+          end: sourceClip.start + (b - sourceStart) / speed,
+          text: cue.text,
+        });
+      }
+      const clipStart = sourceClip.start, clipEnd = T.clipEnd(sourceClip);
+      const kept = cues.filter((cue) => cue.end <= clipStart || cue.start >= clipEnd);
+      const next = normaliseFreeCaptions([...kept, ...mapped]);
+      if (!next.length) throw new Error("No speech was found inside this timeline clip.");
+      onProject({ free_captions: next, captions: true });
+      setPage(Math.floor(Math.max(0, next.findIndex((c) => c.start >= clipStart)) / pageSize));
+      setLastSrt({ name: `${sourceAsset.name || "captions"}.srt`, content: srtOf(next) });
+      notify(`${mapped.length} timed caption lines added for ${sourceAsset.name || "the selected clip"}${result.cached ? " (transcription cached)" : ""}.`);
+    } catch (e) {
+      notify(e.message || String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="inspector-content cs fe-caption-panel">
+      <div className="section-label"><span>WHISPER · WHOLE-TIMELINE CAPTIONS</span><b>{cues.length.toLocaleString()} cues</b></div>
+      <p className="micro-note block">Import an SRT already timed to this edit, or transcribe a media clip locally. The chosen clip’s source in-point and speed are mapped onto the timeline.</p>
+      <div className="fe-caption-actions">
+        <button className="btn" disabled={disabled || busy} onClick={() => fileRef.current?.click()}><Upload size={13} /> Import SRT</button>
+        <input ref={fileRef} type="file" accept=".srt,application/x-subrip,text/plain" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; importSrt(f); }} />
+        <button className="btn" disabled={disabled || busy || !cues.length} onClick={() => downloadSrt({ name: lastSrt?.name || "captions.srt", content: srtOf(cues) })}><Download size={13} /> Export SRT</button>
+      </div>
+      <label className="field fe-caption-source">Transcribe from a timeline clip
+        <select aria-label="Clip to transcribe" value={sourceClip?.id || ""} disabled={disabled || busy || !sourceClips.length} onChange={(e) => setSourceClipId(e.target.value)}>
+          {!sourceClips.length && <option value="">Add an audio/video clip with sound first</option>}
+          {sourceClips.map((clip) => {
+            const asset = assets.find((a) => a.id === clip.asset_id);
+            const track = trackById[clip.track];
+            return <option key={clip.id} value={clip.id}>{asset?.name || "Media"} · {T.clock(clip.start, true)} · {clip.dur.toFixed(1)} s{track ? ` · ${track.name}` : ""}</option>;
+          })}
+        </select>
+      </label>
+      <p className={`micro-note block ${whisper && !whisper.ready ? "mg-warn" : ""}`} role="status">
+        {!whisper ? "Checking local speech recognition…" : whisper.ready
+          ? "Whisper runs locally on this machine. The first use of a model may download it."
+          : `Whisper is unavailable in this runtime${whisper.error ? `: ${whisper.error}` : "."} Install the optional faster-whisper dependency to enable it; SRT import and export still work.`}
+      </p>
+      {whisper?.models?.length > 0 && <label className="field fe-caption-source">Whisper model
+        <select aria-label="Local transcription model" value={model} disabled={disabled || busy} onChange={(e) => setModel(e.target.value)}>
+          {whisper.models.map((choice) => <option key={choice} value={choice}>{choice}{choice.endsWith(".en") ? " · English only" : " · multilingual"}</option>)}
+        </select>
+      </label>}
+      <button className="btn fe-transcribe" disabled={disabled || busy || !sourceClip || !whisper?.ready} onClick={transcribe}>
+        {busy ? "Working…" : "Transcribe locally and add to captions"}
+      </button>
+      <button className="btn fe-caption-add" disabled={disabled} onClick={addCue}><Plus size={13} /> Add a cue at {T.clock(time, true)}</button>
+      <div className="fe-caption-list-head">
+        <div className="section-label"><span>EDIT CUES</span></div>
+        <div className="fe-caption-pages">
+          <button className="fe-iconbtn" aria-label="Previous caption page" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>‹</button>
+          <span>{cues.length ? `${page + 1}/${pages}` : "0"}</span>
+          <button className="fe-iconbtn" aria-label="Next caption page" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>›</button>
+        </div>
+      </div>
+      {!visible.length ? <p className="micro-note block">No caption cues yet. Import an SRT, transcribe a timeline clip, or add one at the playhead.</p> : (
+        <div className="fe-caption-cues">
+          {visible.map((cue, i) => {
+            const index = startAt + i;
+            return <FreeCaptionRow key={`${cue.start}:${cue.end}:${index}`} cue={cue} index={index} active={selectedCueIndex === index} disabled={disabled}
+              onSeek={onSeek} onUpdate={updateCue} onRemove={removeCue} />;
+          })}
+        </div>
+      )}
+      <CaptionStyles value={project.caption_style} enabled={!!project.captions} niche={project.niche || ""}
+        disabled={disabled} section="styles" onChange={(style) => onProject({ caption_style: style })}
+        onToggle={(enabled) => onProject({ captions: enabled })} />
+    </div>
+  );
+}
+
+function FreeCaptionRow({ cue, index, active, disabled, onSeek, onUpdate, onRemove }) {
+  const [start, setStart] = useState(String(cue.start));
+  const [end, setEnd] = useState(String(cue.end));
+  const [text, setText] = useState(cue.text);
+  useEffect(() => { setStart(String(cue.start)); setEnd(String(cue.end)); setText(cue.text); }, [cue.start, cue.end, cue.text]);
+  const commit = () => onUpdate(index, { start: Number(start), end: Number(end), text });
+  return (
+    <div className={`fe-caption-cue ${active ? "active" : ""}`}>
+      <button className="fe-caption-jump" title="Go to cue" onClick={() => onSeek(cue.start)}>{T.clock(cue.start, true)}</button>
+      <div className="fe-caption-times">
+        <label>In<input type="number" min="0" max={6 * 3600} step="0.05" value={start} disabled={disabled} onChange={(e) => setStart(e.target.value)} onBlur={commit} /></label>
+        <label>Out<input type="number" min="0" max={6 * 3600} step="0.05" value={end} disabled={disabled} onChange={(e) => setEnd(e.target.value)} onBlur={commit} /></label>
+      </div>
+      <input className="fe-caption-text" aria-label={`Caption ${index + 1} text`} value={text} maxLength={500} disabled={disabled}
+        onChange={(e) => setText(e.target.value)} onBlur={commit} />
+      <button className="fe-iconbtn fe-caption-remove" aria-label={`Remove caption ${index + 1}`} disabled={disabled} onClick={() => onRemove(index)}><Trash2 size={13} /></button>
+    </div>
+  );
+}
+
 function ProjectPanel({ project, tl, api, notify, bypass, setBypass, onTimeline, onProject, onProjectReplace }) {
   const [tab, setTab] = useState("project");
   return (
@@ -1203,7 +2131,7 @@ function ExportDialog({ project, api, total, notify, onProject, onClose }) {
   async function start() {
     try {
       setDone(null);
-      const j = await api(`/api/projects/${project.id}/render`, "POST", { resolution, fps, quality, draft: false, captions: false });
+      const j = await api(`/api/projects/${project.id}/render`, "POST", { resolution, fps, quality, draft: false });
       setJob({ id: j.job_id, status: "queued", progress: 0, message: "Queued" });
       watch(j.job_id);
     } catch (e) {
