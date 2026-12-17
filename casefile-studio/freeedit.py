@@ -926,8 +926,16 @@ def render(project, options, out: Path, progress, cancelled) -> dict:
         if motiongfx.exported(project):
             try:
                 motion_failed = []
+                def background_of(item):
+                    # v0.6.2 the same pictures as the editor's preview (app._motion_photo): a cinematic graphic's
+                    # photos (its own slots and yours) and a photo behind a graphic. A still from the footage needs
+                    # the guided scenes, which a free edit has none of (background_path gives None then).
+                    if item.get("template") != "cinematic" and item.get("background") != "photo":
+                        return None
+                    return motiongfx.background_path(project, item, DATA, renderer.asset_path)
+
                 motion_layers = motiongfx.prepare(
-                    project, width, height, DATA, work / "motion", background=lambda _item: None,
+                    project, width, height, DATA, work / "motion", background=background_of,
                     cancelled=cancelled, failed=motion_failed,
                 )
                 for item, error in motion_failed:

@@ -8,8 +8,9 @@ const shortTime = (seconds) => {
   return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
 };
 
-export default function FreeAudioPanel({ project, api, time, uploading, disabled, onUpload, onAddAsset, onDelete, onProject, onUseMusic, notify, version, save }) {
-  const [tab, setTab] = useState("music");
+export default function FreeAudioPanel({ project, api, time, uploading, disabled, onUpload, onAddAsset, onDelete, onProject, onUseMusic, notify, version, save, tab: tabProp }) {
+  const [ownTab, setTab] = useState("music");
+  const tab = tabProp || ownTab; // v0.6.2 the left panel's sections pick it (as on the guided page)
   const [musicBusy, setMusicBusy] = useState(false);
   const [musicJob, setMusicJob] = useState(null);
   const [musicVersion, setMusicVersion] = useState(0);
@@ -98,11 +99,11 @@ export default function FreeAudioPanel({ project, api, time, uploading, disabled
 
   return (
     <div className="fe-audio-panel">
-      <div className="fe-audio-tabs" role="tablist" aria-label="Audio sources">
+      {!tabProp && <div className="fe-audio-tabs" role="tablist" aria-label="Audio sources">
         {[["music", "Music library"], ["sfx", "Sound effects"], ["mine", "Your audio"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
         ))}
-      </div>
+      </div>}
       {tab === "music" && <>
         <p className="micro-note block">Use a studio score or a free CC0 track. It is placed on an audio lane, trimmed or repeated to cover the picture, then adjustable like any other clip.</p>
         {musicBusy && <p className="fe-audio-busy">{musicJob?.purpose === "library" ? "Updating the music library…" : musicJob ? "Preparing music…" : "Adding music to the timeline…"}</p>}

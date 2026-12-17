@@ -441,7 +441,7 @@ function Watermark({ project, thumb, disabled, onProject, onUploadLogo }) {
   );
 }
 
-export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, disabled, onProject, onScene, onAllScenes, onHoverLook, onUploadBanner, onUploadLogo, ctaEvents = [], ctaSpots = [], ctaNatural = 5, playhead = 0, sceneStart = 0, onSeek, onCrop, onPlayCta, api, autoCard, only }) {
+export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, disabled, onProject, onScene, onAllScenes, onHoverLook, onUploadBanner, onUploadLogo, ctaEvents = [], ctaSpots = [], ctaNatural = 5, playhead = 0, sceneStart = 0, onSeek, onCrop, onPlayCta, api, autoCard, only, unit = "scene" }) {
   // v0.4.67 CapCut layout: each left-panel tab shows only its own part (Filters, Effects,
   // Transitions, Text …); without `only` every part shows, as before.
   const show = (k) => !only || only.includes(k);
@@ -666,9 +666,9 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
         <>
           {show("transitions") && (<>
           <div className="section-label">
-            <span>SCENE {String(sceneIndex + 1).padStart(2, "0")} · TRANSITION IN</span>
+            <span>{unit === "clip" ? "CLIP" : "SCENE"} {String(sceneIndex + 1).padStart(2, "0")} · TRANSITION IN</span>
           </div>
-          {sceneIndex === 0 && <p className="micro-note block">The first scene has nothing before it; “Fade in and out” still works here.</p>}
+          {sceneIndex === 0 && <p className="micro-note block">The first {unit} has nothing before it; “Fade in and out” still works here.</p>}
           <div className="fx-trans cc-tiles">
             {favouritesFirst(TRANSITIONS, (t) => t.id, favTr).map((t) => (
               <FavCell key={t.id} fav={favTr} id={t.id} label={`the ${t.label} transition`}>
@@ -706,10 +706,12 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
               title="Every scene gets this transition and length"
               onClick={() => onAllScenes({ transition: trans, transition_duration: trans === "none" ? 0 : scene.transition_duration || 0.5 }, TRANSITIONS.find((t) => t.id === trans)?.label)}
             >
-              Use “{TRANSITIONS.find((t) => t.id === trans)?.label || "None"}” on every scene
+              Use “{TRANSITIONS.find((t) => t.id === trans)?.label || "None"}” on every {unit === "clip" ? "clip of the main video track" : "scene"}
             </button>
           )}
-          <p className="micro-note block">Transitions blend into the scene and never move it, so the narration stays in sync. Star (☆) the ones you use most: they come first in every project.</p>
+          <p className="micro-note block">{unit === "clip"
+            ? "A transition blends this clip in from the clip before it on the main video track (when that one ends exactly where this begins); it never moves a clip. Point at a tile to see it. Star (☆) the ones you use most: they come first in every project."
+            : "Transitions blend into the scene and never move it, so the narration stays in sync. Star (☆) the ones you use most: they come first in every project."}</p>
           </>)}
 
           {show("picture") && (<>
@@ -769,7 +771,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
           </>)}
         </>
       ) : (show("transitions") || show("picture") || show("lowerthird")) ? (
-        <p className="micro-note block">Select a scene for its transition, movement and name card.</p>
+        <p className="micro-note block">{unit === "clip" ? "Put the playhead over a photo or video on the main video track (or select one) to set its transition." : "Select a scene for its transition, movement and name card."}</p>
       ) : null}
     </div>
   );

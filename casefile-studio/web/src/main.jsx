@@ -2545,6 +2545,23 @@ function App() {
               onTry={(body) => api(`/api/projects/${project.id}/motion/try`, "POST", body)}
               onPreview={setMotionTry}
               tryShown={tryOn}
+              onUploadPhoto={async (file) => {
+                // v0.6.2 a photo for a cinematic graphic: into the project's media, then onto the graphic
+                try {
+                  await flushSave();
+                  const before = new Set((project.assets || []).map((a) => a.id));
+                  const form = new FormData();
+                  form.append("files", file);
+                  const p = await api(`/api/projects/${project.id}/upload`, "POST", form);
+                  acceptProject(p);
+                  const added = p.assets.filter((a) => !before.has(a.id) && a.kind === "image").at(-1);
+                  if (!added) notify("That file was not recognised as a photo.", "error");
+                  return added || null;
+                } catch (e) {
+                  report(e);
+                  return null;
+                }
+              }}
             />
     );
   }
