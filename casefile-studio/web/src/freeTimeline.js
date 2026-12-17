@@ -9,6 +9,8 @@ export const FPS = 24;
 export const MIN_DUR = 1 / FPS;
 export const STILL_SECONDS = 3; // a photo or a text clip starts 3 s long
 export const MAX_TRACKS = 24;
+export const MAX_CLIPS = 2000; // keep in sync with freeedit.py
+export const MAX_AUDIO_SEGMENTS = 200; // a safety cap for very short loops on long pictures
 export const TEXT_STYLE = { font: "inter", size: 0.08, color: "#ffffff", bg: "", bg_opacity: 0.6, stroke: "", align: "center" };
 export const TRANSFORM = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, fit: "contain", flip_h: false, flip_v: false };
 export const CANVAS = { "16:9": [1920, 1080], "9:16": [1080, 1920] };
@@ -97,6 +99,28 @@ export function firstAudio(tl) {
   return tl.tracks.find((t) => t.kind === "audio");
 }
 
+/** The transition into a free-edit clip (the backend validates the kind and incoming footage). */
+export function transitionOf(clip) {
+  const transition = clip?.transition && typeof clip.transition === "object" ? clip.transition : {};
+  return { kind: transition.kind || "none", length: Number(transition.length) || 0.5 };
+}
+
+export function setTransition(clip, kind, length = 0.5) {
+  if (!clip) return clip;
+  if (clip.type !== "media" || kind === "none") {
+    const { transition, ...rest } = clip;
+    return rest;
+  }
+  const seconds = Number(length);
+  return {
+    ...clip,
+    transition: {
+      kind: String(kind),
+      length: Math.round(Math.min(2, Math.max(2 / FPS, Number.isFinite(seconds) ? seconds : 0.5)) * 1000) / 1000,
+    },
+  };
+}
+
 /** A clip of a file at `at` seconds: a photo or video goes on the main track (a layer above when the
  * spot is taken), an audio file on the first audio track. */
 export function mediaClip(asset, at = 0) {
@@ -118,9 +142,49 @@ export function addMedia(tl, asset, at = 0, trackId = null) {
   return out && { tl: out, clip: out.clips.find((c) => c.id === clip.id) };
 }
 
-export function addText(tl, at = 0, text = "Your text", style = {}, transform = {}) {
+/** Place a music file from the start of the edit, repeating it and trimming the final copy to `target`.
+ * Returns the first placed clip so the editor can select it, and whether the whole picture was covered. */
+export function addLoopedAudio(tl, asset, target, volume = 0.12) {
+  target = Number(target);
+  const sourceLength = mediaLength(asset);
+  if (!tl || !asset || !hasSound(asset) || !Number.isFinite(target) || target <= 0 || sourceLength < MIN_DUR) {
+    return { tl, firstClip: null, count: 0, complete: false };
+  }
+  const room = Math.max(0, MAX_CLIPS - (tl.clips || []).length);
+  const maxLoops = Math.min(MAX_AUDIO_SEGMENTS, room);
+  const level = Number(volume);
+  const round4 = (value) => Math.round(value * 10000) / 10000;
+  let next = tl, at = 0, count = 0, firstClip = null, preferred = firstAudio(tl)?.id;
+  while (at < target - 1e-3 && count < maxLoops) {
+    const start = round4(at);
+    const remaining = Math.max(0, target - start);
+    const dur = round4(Math.min(sourceLength, remaining));
+    if (dur < MIN_DUR) break;
+    const clip = mediaClip(asset, start);
+    // Audio loop lengths need not be whole video frames. Preserve the exact boundary so a
+    // fractional-frame source duration does not overlap its next copy and spill onto a new lane.
+    clip.start = start;
+    clip.dur = dur;
+    clip.volume = Math.max(0, Math.min(2, Number.isFinite(level) ? level : 0.12));
+    if (count > 0) clip.fade_in = 0.05;
+    if (dur < sourceLength) clip.fade_out = 0.05;
+    const placedTimeline = place(next, clip, asset, preferred);
+    if (!placedTimeline) break;
+    next = placedTimeline;
+    const placed = next.clips.find((item) => item.id === clip.id);
+    firstClip ||= placed || null;
+    preferred = placed?.track || preferred;
+    at = round4(start + dur);
+    count += 1;
+  }
+  return { tl: next, firstClip, count, complete: at >= target - 1 / FPS };
+}
+
+export function addText(tl, at = 0, text = "Your text", style = {}, transform = {}, duration = STILL_SECONDS) {
+  const length = Number(duration);
   const clip = {
-    id: newId(), type: "text", text, start: frame(at), dur: STILL_SECONDS,
+    id: newId(), type: "text", text, start: frame(at),
+    dur: frame(Number.isFinite(length) ? Math.max(MIN_DUR, length) : STILL_SECONDS),
     style: { ...TEXT_STYLE, ...style }, transform: { ...TRANSFORM, y: 0.3, ...transform }, pic_in: 0, pic_out: 0,
   };
   const top = tl.tracks.find((t) => t.kind === "video");

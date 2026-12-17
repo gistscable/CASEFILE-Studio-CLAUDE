@@ -161,6 +161,52 @@ export function simplifyPath(pts, tol = 0.004, max = TRACK.max) {
   return out;
 }
 
+// Grab a Free Edit preview frame (without stickers, captions, text, or graphics). Unlike the
+// guided Edit's .fx-media markup, Free Edit layers are positioned directly in .fe-canvas.
+export function grabFreeFrame(box, w = TRACK.width) {
+  const fr = box.getBoundingClientRect();
+  if (!fr.width || !fr.height) return null;
+  const h = Math.max(8, Math.round((w * fr.height) / fr.width));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, w, h);
+  const kx = w / fr.width;
+  const ky = h / fr.height;
+  const media = [...box.querySelectorAll("video.fe-layer, img.fe-layer")]
+    .map((el, index) => {
+      const css = window.getComputedStyle(el);
+      return { el, css, index, z: Number(css.zIndex) || 0 };
+    })
+    .filter(({ el, css }) => css.display !== "none" && css.visibility !== "hidden" &&
+      (el.tagName === "VIDEO" ? el.readyState >= 2 : el.complete && el.naturalWidth))
+    .sort((a, b) => a.z - b.z || a.index - b.index);
+  if (!media.length) return null;
+  for (const { el, css } of media) {
+    const r = el.getBoundingClientRect();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    ctx.globalAlpha = Math.min(1, Math.max(0, Number(css.opacity) || 0));
+    try {
+      ctx.drawImage(el, (r.left - fr.left) * kx, (r.top - fr.top) * ky, r.width * kx, r.height * ky);
+    } catch {
+      ctx.restore();
+      return null;
+    }
+    ctx.restore();
+  }
+  try {
+    return { data: grey(ctx.getImageData(0, 0, w, h).data, w, h), w, h };
+  } catch {
+    return null;
+  }
+}
+
 // v0.4.72 Grab the picture (no stickers, captions or graphics) from the preview frame `box`:
 // every scene <img>/<video> drawn where the page draws it (its movement and crop included).
 export function grabFrame(box, w = TRACK.width) {

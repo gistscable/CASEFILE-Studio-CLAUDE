@@ -54,12 +54,25 @@ def eligible(project) -> bool:
 
 
 def words(project):
-    """The narration on the timeline as cinegfx.sports.semantics.Word (script words, recorded times).
-    A chapter of the edit is a segment of the narration (a player's name opening one is an intro)."""
+    """The timed source as cinegfx.sports.semantics.Word.
+
+    Guided projects use their script words and chapter boundaries. Free Edit uses caption words only;
+    one cue is one sentence unit and all its words keep the cue's timing.
+    """
     from cinegfx.sports import semantics as S
     scenes = project.get("scenes") or []
+    timeline = motion.timeline_words(project)
+    if (project or {}).get("mode") == "free":
+        out, sent, last_cue = [], 0, object()
+        for w in timeline:
+            cue = w.get("cue")
+            if out and cue != last_cue:
+                sent += 1
+            last_cue = cue
+            out.append(S.Word(w["w"], float(w["t"]), max(float(w["e"]), float(w["t"]) + 0.02), 0, sent))
+        return out
     out, sent, seg, last_chapter = [], 0, -1, object()
-    for w in motion.timeline_words(project):
+    for w in timeline:
         ch = scenes[w["scene"]].get("chapter") if w["scene"] < len(scenes) else None
         if ch != last_chapter:
             last_chapter = ch

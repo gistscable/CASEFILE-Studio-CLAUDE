@@ -173,6 +173,8 @@ def new_project(title, mode="topic", minutes=25, project_id=None, niche=None):
         project["title"] = title or "Untitled edit"
         project["topic"] = ""
         project["captions"] = False
+        project["free_captions"] = []
+        project["narration_context"] = ""
         project["timeline"] = freeedit.new_timeline()
         return save_project(project)
     if niche:  # v0.4.76: the kind of documentary (niches.py); it also picks the look a new project starts with

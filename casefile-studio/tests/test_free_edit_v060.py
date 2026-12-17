@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 import freeedit
 import storage
@@ -63,6 +64,11 @@ def pixel(path, t, x, y):
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
     i = (int(y * 89) * 160 + int(x * 159)) * 3
     return tuple(raw[i:i + 3])
+
+
+def frame(path, t):
+    return subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t}", "-i", str(path), "-frames:v", "1", "-vf", "scale=160:90",
+                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
 
 
 def near(rgb, want, tol=40):
@@ -284,3 +290,178 @@ def test_guided_projects_have_no_timeline_field(isolated):
     assert "timeline" not in p and p["mode"] == "script"
     r = client.patch(f"/api/projects/{p['id']}", json={"timeline": {"tracks": [{"id": "V", "kind": "video"}], "clips": []}})
     assert r.status_code == 422
+
+
+# ------------------------------------------------------------------ v0.6.1 transitions
+
+def transition_project(folder, kind, length=0.5):
+    return project_of(folder, [
+        {"id": "out", "track": "V", "asset_id": "red", "start": 0, "dur": 3},
+        {"id": "in", "track": "V", "asset_id": "blue", "start": 3, "dur": 3,
+         "transition": {"kind": kind, "length": length}},
+    ])
+
+
+def test_dissolve_blends_the_exact_adjacent_main_track_frames(media, tmp_path):
+    p = transition_project(media, "dissolve", 0.5)
+    assert freeedit._main_transitions(p, 24) == [{"at": 72, "frames": 12, "kind": "dissolve", "xfade": "fade"}]
+    out, info = render(p, tmp_path)
+    assert info["duration"] == pytest.approx(6)
+    middle = pixel(out, 3.25, 0.2, 0.5)
+    assert 70 < middle[0] < 200 and 40 < middle[2] < 200, f"the outgoing red and incoming blue blend: {middle}"
+    assert near(pixel(out, 3.8, 0.2, 0.5), (0, 0, 255), 50), "the incoming clip resumes after its transition"
+
+
+def test_free_edit_whole_video_effects_render_over_the_picture(media, tmp_path):
+    p = project_of(media, [{"id": "base", "track": "V", "asset_id": "red", "start": 0, "dur": 4}])
+    p["effects"] = {"grain": 0, "vignette": 1, "letterbox": True}
+    out, info = render(p, tmp_path)
+    assert info["warnings"] == []
+    assert near(pixel(out, 2, 0.5, 0.5), (255, 0, 0), 35), "the picture remains visible in the centre"
+    assert pixel(out, 2, 0.5, 0.04)[0] < 20, "cinema bars are burned into the whole-video effect"
+    assert pixel(out, 2, 0.05, 0.5)[0] < 220, "the vignette darkens the outer picture"
+
+
+def test_main_track_transition_blends_photos_and_leaves_upper_layers_untouched(media, tmp_path):
+    p = project_of(media, [
+        {"id": "out", "track": "V", "asset_id": "red", "start": 0, "dur": 3},
+        {"id": "in", "track": "V", "asset_id": "green", "start": 3, "dur": 3,
+         "transition": {"kind": "dissolve", "length": 0.5}, "transform": {"fit": "cover"}},
+        {"id": "pip", "track": "P", "asset_id": "blue", "start": 3, "dur": 2,
+         "muted": True, "transform": {"scale": 0.25}},
+    ])
+    assert freeedit._main_transitions(p, 24) == [{"at": 72, "frames": 12, "kind": "dissolve", "xfade": "fade"}]
+    out, info = render(p, tmp_path)
+    assert info["warnings"] == []
+    assert near(pixel(out, 3.25, 0.5, 0.5), (0, 0, 255), 45), "the PiP is composited above the transitioning main track"
+    blend = pixel(out, 3.25, 0.1, 0.5)
+    assert 70 < blend[0] < 200 and 40 < blend[1] < 200, f"the incoming photo dissolves over the outgoing picture: {blend}"
+    assert near(pixel(out, 4.0, 0.1, 0.5), (0, 255, 0), 50), "a photo is valid as the incoming transition clip"
+
+
+def test_main_track_transition_is_skipped_when_the_bottom_video_track_is_hidden(media):
+    p = transition_project(media, "dissolve", 0.5)
+    main = next(t for t in reversed(p["timeline"]["tracks"]) if t["kind"] == "video")
+    main["hidden"] = True
+    assert freeedit._main_transitions(p, 24) == []
+
+
+def test_fade_transition_is_alpha_on_the_clip_not_an_xfade(media, tmp_path):
+    p = transition_project(media, "fade", 0.5)
+    assert freeedit._main_transitions(p, 24) == []
+    incoming = next(c for c in p["timeline"]["clips"] if c["id"] == "in")
+    assert freeedit._transition_fade(incoming) == pytest.approx(0.5)
+    out, _ = render(p, tmp_path)
+    background = pixel(out, 3.04, 0.2, 0.5)
+    halfway_in = pixel(out, 3.25, 0.2, 0.5)
+    full = pixel(out, 3.75, 0.2, 0.5)
+    halfway_out = pixel(out, 5.75, 0.2, 0.5)
+    assert near(background, (32, 32, 32), 18), f"fade starts over the free-edit background: {background}"
+    assert 40 < halfway_in[2] < 190 and halfway_in[0] < 90, f"the fade-in is visible: {halfway_in}"
+    assert near(full, (0, 0, 255), 50)
+    assert 40 < halfway_out[2] < 190 and halfway_out[0] < 90, f"the fade-out returns to the background: {halfway_out}"
+
+
+def test_cta_sticker_watermark_and_captions_are_composited_over_the_timeline(media, tmp_path):
+    yellow = media / "yellow.png"
+    Image.new("RGB", (200, 200), (255, 255, 0)).save(yellow)
+    p = project_of(media, [{"id": "base", "track": "V", "asset_id": "red", "start": 0, "dur": 4}])
+    p["assets"].append({"id": "yellow", "name": "yellow.png", "kind": "image", "path": str(yellow), "width": 200, "height": 200})
+    p.update({
+        "captions": True,
+        "free_captions": [{"start": 1, "end": 3, "text": "Free edit caption"}],
+        "caption_style": {"preset": "documentary", "size": 0.06, "position": 0.1},
+        "stickers": [{"id": "sticker", "kind": "image", "asset_id": "yellow", "start": 1, "length": 2,
+                      "x": 0.5, "y": 0.5, "size": 0.28, "opacity": 1}],
+        "watermark": {"enabled": True, "asset_id": "green", "positions": ["top-left"], "size": 0.18,
+                      "opacity": 1, "opacities": {"top-left": 1}},
+        "cta": {"enabled": True, "asset_id": "green", "seconds": 2,
+                "extra": [{"id": "spot", "start": 1, "length": 2, "on": True}]},
+    })
+    out, info = render(p, tmp_path)
+    assert info["warnings"] == []
+    assert near(pixel(out, 2, 0.5, 0.5), (255, 255, 0), 30), "the sticker is above the CTA and footage"
+    logo = pixel(out, 2, 0.05, 0.05)
+    assert logo[1] > 170 and logo[0] < 100, f"the watermark is visible in its chosen corner: {logo}"
+    banner = pixel(out, 2, 0.5, 0.2)
+    assert banner[0] < 220 and banner[1] > 30, f"the CTA is visible over the base picture: {banner}"
+    assert near(pixel(out, 0.5, 0.5, 0.2), (255, 0, 0), 45), "the CTA is only shown at its timeline event"
+
+    no_caption_dir = tmp_path / "without-captions"
+    no_caption_dir.mkdir()
+    no_caption, _ = render(p, no_caption_dir, captions=False)
+    with_text, without_text = frame(out, 2), frame(no_caption, 2)
+    changed = sum(
+        1
+        for y in range(60, 88)
+        for x in range(15, 145)
+        if max(abs(with_text[(y * 160 + x) * 3 + j] - without_text[(y * 160 + x) * 3 + j]) for j in range(3)) > 24
+    )
+    assert changed > 20, "whole-timeline captions are burned into the picture"
+
+
+def test_free_export_layer_order_is_cta_sticker_motion_watermark_then_caption(media, tmp_path, monkeypatch):
+    import copy
+
+    monkeypatch.setattr(freeedit, "DATA", tmp_path / "app-data")
+    yellow = media / "yellow.png"
+    Image.new("RGB", (200, 200), (255, 255, 0)).save(yellow)
+    p = project_of(media, [{"id": "base", "track": "V", "asset_id": "red", "start": 0, "dur": 4}])
+    p["assets"].append({"id": "yellow", "name": "yellow.png", "kind": "image", "path": str(yellow), "width": 200, "height": 200})
+    p.update({
+        "captions": True,
+        "free_captions": [{"start": 1, "end": 3, "text": "Free edit caption"}],
+        "caption_style": {"preset": "clean", "size": 0.05, "color": "#FFFFFF", "outline": 0, "box": False, "position": 0.075},
+        "cta": {"enabled": True, "asset_id": "green", "seconds": 2,
+                "extra": [{"id": "spot", "start": 1, "length": 2, "on": True}]},
+        "stickers": [{"id": "sticker", "kind": "image", "asset_id": "yellow", "start": 1, "length": 2,
+                      "x": 0.5, "y": 0.5, "size": 0.28, "opacity": 1}],
+        "motion": {"enabled": True, "items": [{
+            "id": "motion1", "template": "timeline", "status": "approved", "start": 1, "end": 3,
+            "heading": "THE RECORD", "title": "A TIMELINE", "background": "charcoal", "hide_captions": False,
+            "lines": [{"text": "Evidence found", "label": "At the scene", "at": 1.5}],
+        }]},
+        "watermark": {"enabled": True, "asset_id": "green", "positions": ["top-left", "bottom-center"],
+                      "size": 0.18, "center_size": 0.45, "opacity": 1, "center_opacity": 1,
+                      "opacities": {"top-left": 1, "bottom-center": 1}},
+    })
+    out, info = render(p, tmp_path)
+    assert info["warnings"] == []
+    assert not near(pixel(out, 2, 0.5, 0.5), (255, 255, 0), 45), "the motion graphic is above the sticker and CTA"
+    assert near(pixel(out, 2, 0.05, 0.05), (0, 255, 0), 55), "the watermark is above the motion graphic"
+
+    no_motion_dir = tmp_path / "without-motion"
+    no_motion_dir.mkdir()
+    no_motion = copy.deepcopy(p)
+    no_motion["motion"]["enabled"] = False
+    below_motion, _ = render(no_motion, no_motion_dir)
+    assert near(pixel(below_motion, 2, 0.5, 0.5), (255, 255, 0), 35), "the sticker is above the CTA"
+
+    no_caption_dir = tmp_path / "without-captions"
+    no_caption_dir.mkdir()
+    no_caption, _ = render(p, no_caption_dir, captions=False)
+    with_text, without_text = frame(out, 2), frame(no_caption, 2)
+    changed_white = 0
+    for y in range(72, 89):
+        for x in range(45, 116):
+            i = (y * 160 + x) * 3
+            new = with_text[i:i + 3]
+            old = without_text[i:i + 3]
+            if min(new) > 140 and max(abs(new[j] - old[j]) for j in range(3)) > 55:
+                changed_white += 1
+    assert changed_white > 5, "burned captions draw above the bottom-center watermark"
+
+
+def test_approved_motion_graphic_renders_over_free_edit_footage(media, tmp_path, monkeypatch):
+    monkeypatch.setattr(freeedit, "DATA", tmp_path / "app-data")
+    p = project_of(media, [{"id": "base", "track": "V", "asset_id": "red", "start": 0, "dur": 4}])
+    p["motion"] = {"enabled": True, "items": [{
+        "id": "motion1", "template": "timeline", "status": "approved", "start": 0.5, "end": 3.5,
+        "heading": "THE RECORD", "title": "A TIMELINE", "background": "charcoal", "hide_captions": False,
+        "lines": [{"text": "Evidence found", "label": "At the scene", "at": 1.0}],
+    }]}
+    out, info = render(p, tmp_path)
+    assert info["warnings"] == []
+    assert near(pixel(out, 0.25, 0.5, 0.5), (255, 0, 0), 45), "the footage is visible before the graphic starts"
+    active = pixel(out, 2, 0.5, 0.5)
+    assert not near(active, (255, 0, 0), 45), f"the approved motion graphic overlays the free-edit picture: {active}"

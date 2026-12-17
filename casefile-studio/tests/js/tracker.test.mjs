@@ -1,7 +1,7 @@
 // v0.4.72 following something on screen, and the sticker extras
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeTracker, simplifyPath, match, patchSize, TRACK } from "../../web/src/tracker.js";
+import { makeTracker, grabFreeFrame, simplifyPath, match, patchSize, TRACK } from "../../web/src/tracker.js";
 import { normaliseStickers, stickerAspect, stickerFrameUrl, cleanText, blurPx, regionOf } from "../../web/src/stickers.js";
 
 // a textured grey frame with a bright, detailed blob centred at (cx, cy)
@@ -20,6 +20,42 @@ function frame(w, h, cx, cy, seed = 1) {
     }
   return { data, w, h };
 }
+
+test("Free Edit tracking capture reads visible picture layers in z order", () => {
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const draws = [];
+  const ctx = {
+    globalAlpha: 1,
+    fillRect() {}, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {},
+    drawImage(el) { draws.push({ el, alpha: this.globalAlpha }); },
+    getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4).fill(96) }; },
+  };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  globalThis.window = { getComputedStyle: (el) => el.css };
+  const layer = (tagName, zIndex, { visibility = "visible", opacity = "1" } = {}) => ({
+    tagName, complete: true, naturalWidth: tagName === "IMG" ? 40 : undefined, readyState: 2,
+    css: { display: "block", visibility, opacity, zIndex },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 160, height: 90 }),
+  });
+  const upper = layer("VIDEO", "2", { opacity: "0.5" });
+  const lower = layer("IMG", "1");
+  const hidden = layer("IMG", "8", { visibility: "hidden" });
+  const box = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 160, height: 90 }),
+    querySelectorAll: () => [upper, hidden, lower],
+  };
+  try {
+    const frame = grabFreeFrame(box, 20);
+    assert.deepEqual(draws.map((draw) => draw.el), [lower, upper]);
+    assert.equal(draws[1].alpha, 0.5);
+    assert.equal(frame.w, 20);
+    assert.equal(frame.data.length, frame.w * frame.h);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument;
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+  }
+});
 
 test("the tracker follows a moving thing", () => {
   const w = 240;

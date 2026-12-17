@@ -249,7 +249,7 @@ def is_cta_scene(scene):
     return bool(re.search(r"subscri|\bCTA\b|call to action", head, re.I))
 
 
-def spots(project, ready_only=True):
+def spots(project, ready_only=True, total=None):
     """v0.4.49 Every place the animation can show, in time order:
     [{key, start, end, natural, fade_out, on, auto, scene, label}].
     `on` places that do not overlap an earlier one are the ones that show.
@@ -268,7 +268,8 @@ def spots(project, ready_only=True):
     for s in scenes:
         offsets.append(t)
         t += round(float(s["duration"]) * FPS) / FPS
-    total = t
+    # v0.6.1 a free edit has no scenes: the caller gives the timeline's length instead
+    total = t if scenes else max(0.0, float(total or 0.0))
     found = []  # (key, scene index, start, default on)
     heads = [i for i, s in enumerate(scenes) if is_cta_scene(s)]
     said = [i for i, s in enumerate(scenes) if re.search(r"subscri", s.get("narration", ""), re.I)]
@@ -344,14 +345,14 @@ def alpha_at(t, start, end, natural):
     return max(0.0, min(1.0, (end - t) / fo)) if fo > 0 else 1.0
 
 
-def events(project):
+def events(project, total=None):
     """[(start, end)] on the whole timeline, in seconds: the places that show."""
-    return [(r["start"], r["end"]) for r in spots(project) if r["shown"]]
+    return [(r["start"], r["end"]) for r in spots(project, total=total) if r["shown"]]
 
 
-def cut_short(project):
+def cut_short(project, total=None):
     """{(start, end): True} for places that end before the animation does (they fade out)."""
-    return {(r["start"], r["end"]): True for r in spots(project) if r["shown"] and r["fade_out"]}
+    return {(r["start"], r["end"]): True for r in spots(project, total=total) if r["shown"] and r["fade_out"]}
 
 
 # --------------------------------------------------------------------------

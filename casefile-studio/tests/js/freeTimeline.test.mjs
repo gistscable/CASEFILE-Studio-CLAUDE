@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   addMedia, addText, split, trim, move, place, setSpeed, snap, snapPoints, picturesAt, soundsAt, boxFor,
   opacityAt, volumeAt, sourceTime, tidyTracks, removeTrack, duplicate, totalDuration, collides, mainTrack, ticks,
+  transitionOf, setTransition, addLoopedAudio, MAX_CLIPS,
 } from "../../web/src/freeTimeline.js";
 
 const A = {
@@ -101,6 +102,15 @@ test("speed keeps the part of the file played", () => {
   assert.equal(setSpeed(c, 99, A.clip).speed, 4);
 });
 
+test("text duration is accounted for before placing the overlay layer", () => {
+  const picture = addMedia(base(), A.clip, 0).tl;
+  const title = addText(picture, 0, "Scene\nTitle", {}, {}, 10);
+  assert.ok(title);
+  assert.equal(title.clip.dur, 10);
+  assert.notEqual(title.clip.track, "V1", "the title spans the picture on a separate layer");
+  assert.equal(title.tl.tracks.length, 3);
+});
+
 test("snapping, layers, sounds, boxes and fades", () => {
   let tl = addMedia(base(), A.clip, 0).tl;
   tl = addMedia(tl, A.photo, 1).tl;
@@ -128,6 +138,44 @@ test("snapping, layers, sounds, boxes and fades", () => {
   assert.equal(opacityAt(f, 13), 0.25);
   assert.equal(volumeAt(f, 11), 1);
   assert.equal(sourceTime({ start: 10, in: 3, speed: 2 }, 11), 5);
+});
+
+test("library music repeats from the start, trims the last copy and respects clip limits", () => {
+  const placed = addLoopedAudio(base(), A.song, 65, 0.3);
+  assert.equal(placed.count, 3);
+  assert.equal(placed.complete, true);
+  assert.deepEqual(placed.tl.clips.map((c) => [c.start, c.dur]), [[0, 30], [30, 30], [60, 5]]);
+  assert.equal(placed.firstClip.volume, 0.3);
+  assert.equal(placed.tl.clips[1].fade_in, 0.05);
+  assert.equal(placed.tl.clips[2].fade_out, 0.05);
+  assert.equal(MAX_CLIPS, 2000);
+
+  const nearlyFull = { ...base(), clips: Array.from({ length: MAX_CLIPS - 1 }, (_, i) => ({ id: `used-${i}`, track: "V1", start: i, dur: 0.5 })) };
+  const limited = addLoopedAudio(nearlyFull, A.song, 65, 0.3);
+  assert.equal(limited.count, 1);
+  assert.equal(limited.complete, false);
+  assert.equal(limited.tl.clips.length, MAX_CLIPS);
+});
+
+test("fractional-frame music loops stay adjacent on one audio lane", () => {
+  const asset = { ...A.song, duration: 2.1 };
+  const placed = addLoopedAudio(base(), asset, 6.5, 0.2);
+  assert.equal(placed.complete, true);
+  assert.equal(placed.count, 4);
+  assert.equal(new Set(placed.tl.clips.map((clip) => clip.track)).size, 1);
+  assert.deepEqual(placed.tl.clips.map((clip) => [clip.start, clip.dur]), [
+    [0, 2.1], [2.1, 2.1], [4.2, 2.1], [6.3, 0.2],
+  ]);
+});
+
+test("free-edit clip transitions keep their kind and a bounded duration", () => {
+  const clip = { id: "incoming", type: "media", start: 3, dur: 4 };
+  const chosen = setTransition(clip, "dissolve", 0.5);
+  assert.deepEqual(chosen.transition, { kind: "dissolve", length: 0.5 });
+  assert.deepEqual(transitionOf(chosen), { kind: "dissolve", length: 0.5 });
+  assert.deepEqual(setTransition(chosen, "none"), clip);
+  assert.equal(setTransition(clip, "wipe-left", 20).transition.length, 2);
+  assert.equal(setTransition({ ...clip, type: "text" }, "fade").transition, undefined);
 });
 
 test("tracks: tidy, remove, duplicate, total", () => {

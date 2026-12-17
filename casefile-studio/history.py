@@ -36,7 +36,7 @@ OPEN_SECONDS = 300  # a begun step whose save never came (the edit failed) is fo
 FIELDS = (
     "title", "topic", "target_minutes",
     "script", "script_dirty", "script_origin", "script_approved_hash",
-    "scenes", "assets", "look", "captions", "narration_id", "music_id", "music_volume", "narration_volume", "review",
+    "scenes", "assets", "look", "captions", "free_captions", "narration_id", "music_id", "music_volume", "narration_volume", "review",
     "episode", "caption_style", "effects", "aspect", "vertical_fit", "cta", "name_cards",
     "watermark", "stickers", "motion", "sound", "music", "niche",
     "grade", "timeline",  # v0.6.0 the colour grade of the whole video, and a free edit's timeline

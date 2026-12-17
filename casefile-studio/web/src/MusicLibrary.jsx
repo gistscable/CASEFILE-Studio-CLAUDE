@@ -23,7 +23,7 @@ function mmss(s) {
 
 export { libraryFilter };
 
-export default function MusicLibrary({ project, api, locked, onJob, onProject, notify, version }) {
+export default function MusicLibrary({ project, api, locked, onJob, onProject, onUseTrack, notify, version }) {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState("picks");
   const [mood, setMood] = useState("");
@@ -87,6 +87,17 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
     } catch (e) {
       notify?.(e.message || String(e), "error");
     }
+  }
+  async function useTrack(t) {
+    if (onUseTrack) {
+      try {
+        await onUseTrack(t);
+      } catch (e) {
+        notify?.(e.message || String(e), "error");
+      }
+      return;
+    }
+    await post("use", { track_id: t.id });
   }
   async function remove(t) {
     try {
@@ -208,11 +219,11 @@ export default function MusicLibrary({ project, api, locked, onJob, onProject, n
             </div>
             <div className="mlib-act">
               <FavStar on={fav.has(t.id)} label={t.title} onToggle={() => fav.toggle(t.id)} />
-              {current === t.id ? (
+              {current === t.id && !onUseTrack ? (
                 <span className="mlib-in"><Check size={12} /> Your music</span>
               ) : (
-                <button className="btn" disabled={locked} onClick={() => post("use", { track_id: t.id })} title={t.kind === "studio" ? "Write this score to your timeline's length and make it the music" : "Make this the project's music"}>
-                  <Music2 size={12} /> Use
+                <button className="btn" disabled={locked} onClick={() => useTrack(t)} title={onUseTrack ? "Add this track to the edit's audio timeline" : "Make this the project's music"}>
+                  <Music2 size={12} /> {current === t.id && onUseTrack ? "Add to timeline" : "Use"}
                 </button>
               )}
               {t.kind === "cc0" &&

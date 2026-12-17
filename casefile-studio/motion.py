@@ -199,9 +199,25 @@ def _norm(w):
 
 def timeline_words(project):
     """Every narrated word with its time on the timeline: [{w, t, e, scene}].
-    Guide projects: the episode word clock (exact); otherwise each caption's words spread over
-    the caption; otherwise the scene's narration spread over the scene."""
+    Free edits use only timed whole-timeline captions: each SRT cue is a distinct selection unit and
+    its words are evenly divided across that cue. Guided projects keep their episode word clock;
+    otherwise each caption's words spread over the caption, then the scene."""
     import difflib
+
+    if (project or {}).get("mode") == "free":
+        import freeedit
+        captions = freeedit.normalise_captions(project.get("free_captions"))
+        out = []
+        for cue_index, cue in enumerate(captions):
+            tokens = str(cue.get("text") or "").split()
+            span = max(0.0, float(cue["end"]) - float(cue["start"]))
+            if not tokens or span <= 0:
+                continue
+            for i, word in enumerate(tokens):
+                start = float(cue["start"]) + span * i / len(tokens)
+                end = float(cue["start"]) + span * (i + 1) / len(tokens)
+                out.append({"w": word, "t": round(start, 3), "e": round(end, 3), "scene": -1, "cue": cue_index})
+        return sorted(out, key=lambda w: (w["t"], w["e"]))
 
     scenes = project.get("scenes") or []
     offsets, _ = scene_offsets(scenes)
@@ -257,7 +273,20 @@ def timeline_words(project):
 
 
 def sentences(words):
-    """Group words into sentences: [{text, t, e, words}]."""
+    """Group a free edit by its original SRT cue; guided narration keeps sentence splitting."""
+    if words and any("cue" in word for word in words):
+        groups, current, cue_id = [], [], object()
+        for word in words:
+            current_id = word.get("cue")
+            if current and current_id != cue_id:
+                groups.append(current)
+                current = []
+            cue_id = current_id
+            current.append(word)
+        if current:
+            groups.append(current)
+        return [{"text": " ".join(w["w"] for w in group), "t": group[0]["t"], "e": group[-1]["e"],
+                 "words": group, "scene": group[0]["scene"], "cue": group[0].get("cue")} for group in groups]
     out, cur = [], []
     for k, w in enumerate(words):
         cur.append(w)
@@ -512,6 +541,9 @@ def _flags(project):
 
     scenes = project.get("scenes") or []
     offsets, total = scene_offsets(scenes)
+    if (project or {}).get("mode") == "free":
+        import freeedit
+        total = freeedit.picture_duration(project.get("timeline")) or freeedit.duration(project.get("timeline"))
     blocked = []
     for i, s in enumerate(scenes):
         a, b = offsets[i], offsets[i] + max(1, round(float(s.get("duration") or 0) * FPS)) / FPS
@@ -525,7 +557,7 @@ def _flags(project):
         elif kind == "closing":
             blocked.append((a, b, "the closing"))
     try:
-        for ev in cta.events(project):
+        for ev in cta.events(project, total):
             blocked.append((ev[0] - 2.0, ev[1] + 2.0, "the subscribe animation"))
     except Exception:  # pragma: no cover - the CTA is optional
         pass

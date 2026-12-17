@@ -156,7 +156,8 @@ def story_for(project):
     Cached by the narration's words, chapters and times."""
     words = motion.timeline_words(project)
     scenes = project.get("scenes") or []
-    key = hashlib.sha1(json.dumps([[w["w"], w["t"], w["e"], w["scene"]] for w in words] +
+    free_cues = bool(words and all("cue" in w for w in words))
+    key = hashlib.sha1(json.dumps([[w["w"], w["t"], w["e"], w["scene"], w.get("cue")] for w in words] +
                                   [[s.get("chapter") for s in scenes], project.get("topic"), project.get("title"),
                                    str(project.get("created_at") or "")[:10]]).encode()).hexdigest()
     with _STORY_LOCK:
@@ -166,7 +167,7 @@ def story_for(project):
             return hit
     # a chapter changes only between sentences: the scene slices of a guide can give a chapter's first word to
     # the scene before it ("Jevario | Buie was fourteen"); each sentence takes the chapter most of its words are in
-    titles = [scenes[w["scene"]].get("chapter") if w["scene"] < len(scenes) else "" for w in words]
+    titles = [scenes[w["scene"]].get("chapter") if 0 <= w["scene"] < len(scenes) else "" for w in words]
     flat, offs = "", []
     for w in words:
         offs.append(len(flat) + (1 if flat else 0))
@@ -185,21 +186,44 @@ def story_for(project):
             for j in idx:
                 titles[j] = best
     chapters, paras, para_words = [], [], []  # para_words: [(char start, char end, word index)] per paragraph
-    cur_title = object()
-    for i, w in enumerate(words):
-        title = titles[i]
-        if title != cur_title:
-            cur_title = title
-            chapters.append(_chapter(title, len(chapters)))
-            paras.append([len(chapters) - 1, ""])
-            para_words.append([])
-        text = paras[-1][1]
-        start = len(text) + (1 if text else 0)
-        paras[-1][1] = (text + " " + w["w"]) if text else w["w"]
-        para_words[-1].append((start, start + len(w["w"]), i))
+    if free_cues:
+        # Each SRT cue stays a separate story paragraph so cinematic selection/timing never
+        # glues neighbouring subtitle cards into one synthetic sentence.
+        chapters = [_chapter("", 0)]
+        groups, current, cue_id = [], [], object()
+        for i, word in enumerate(words):
+            if current and word["cue"] != cue_id:
+                groups.append(current)
+                current = []
+            cue_id = word["cue"]
+            current.append((i, word))
+        if current:
+            groups.append(current)
+        for group in groups:
+            text = ""
+            spans = []
+            for i, word in group:
+                start = len(text) + (1 if text else 0)
+                text = (text + " " + word["w"]) if text else word["w"]
+                spans.append((start, start + len(word["w"]), i))
+            paras.append([0, text])
+            para_words.append(spans)
+    else:
+        cur_title = object()
+        for i, w in enumerate(words):
+            title = titles[i]
+            if title != cur_title:
+                cur_title = title
+                chapters.append(_chapter(title, len(chapters)))
+                paras.append([len(chapters) - 1, ""])
+                para_words.append([])
+            text = paras[-1][1]
+            start = len(text) + (1 if text else 0)
+            paras[-1][1] = (text + " " + w["w"]) if text else w["w"]
+            para_words[-1].append((start, start + len(w["w"]), i))
     full = " ".join(p[1] for p in paras)
     st = S.build(chapters, [tuple(p) for p in paras], title=str(project.get("title") or ""),
-                 subject=_subject(project, full), reference=_reference(project, full))
+                 subject=_subject(project, full), reference=_reference(project, full), preserve_paragraphs=free_cues)
     times = []
     for s in st.sentences:
         a, b = s.span

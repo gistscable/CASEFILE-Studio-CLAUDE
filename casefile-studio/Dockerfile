@@ -7,14 +7,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-de
 COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 RUN deno --version
 WORKDIR /app
-COPY requirements.txt ./
+COPY requirements.txt requirements-whisper.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && yt-dlp --version
 # v0.4.21 "Make the timing from the audio": Whisper on this computer. Optional:
 # if it cannot be installed on this machine the build still succeeds and the
 # app says so; CapCut SRT/JSON upload keeps working.
 # faster-whisper 1.2.1 passes `metadata_errors` to av.open(); PyAV 19.0.2
 # rejects it, while PyAV 18.1.1 accepts it. Pin until the decoder APIs agree.
-RUN pip install --no-cache-dir "av==18.1.1" "faster-whisper>=1.1" \
+RUN pip install --no-cache-dir -r requirements-whisper.txt \
     && python -c "import av, faster_whisper, ctranslate2; print('Whisper ready:', faster_whisper.__version__, 'PyAV', av.__version__, 'ctranslate2', ctranslate2.__version__)" \
     || echo "WARNING: Whisper was not installed; timing from audio is unavailable. The lines above say why."
 # v0.4.96 Finding faces in the footage, so a motion graphic is not placed over one (models/face-rfb320.onnx,

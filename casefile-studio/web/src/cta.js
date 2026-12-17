@@ -135,14 +135,15 @@ const isCtaScene = (s) => /subscri|\bCTA\b|call to action/i.test(`${s.chapter ||
 // v0.4.49 Same as cta.spots: every place the animation can show, in time order.
 // `shown` ones are drawn; one cut short (its length, the end of its scene or the
 // next place) fades out instead of stopping hard.
-export function ctaSpots(project, offsets, captionsOf, readyOnly = true) {
+export function ctaSpots(project, offsets, captionsOf, readyOnly = true, total = null) {
   const c = normaliseCta(project?.cta);
   const assets = project?.assets || [];
   if (readyOnly && !ctaReady(c, assets)) return [];
   const natural = ctaLength(c, assets);
   const scenes = project?.scenes || [];
   const len = (s) => Math.round(Number(s.duration) * FPS) / FPS;
-  const total = scenes.reduce((a, s) => a + len(s), 0);
+  // v0.6.1 a free edit has no scenes: the caller gives the timeline's length instead (cta.py spots)
+  const span = scenes.length ? scenes.reduce((a, s) => a + len(s), 0) : Math.max(0, Number(total) || 0);
   const heads = scenes.map((s, i) => (isCtaScene(s) ? i : -1)).filter((i) => i >= 0);
   const said = scenes.map((s, i) => (/subscri/i.test(s.narration || "") ? i : -1)).filter((i) => i >= 0);
   const ticked = scenes.map((s, i) => (s.cta ? i : -1)).filter((i) => i >= 0);
@@ -174,7 +175,7 @@ export function ctaSpots(project, offsets, captionsOf, readyOnly = true) {
     const run = sp.length ? Math.min(natural, sp.length) : natural;
     let end = begin + run;
     if (sp.scene_end && scenes[r.i]) end = Math.min(end, (offsets[r.i] || 0) + len(scenes[r.i]));
-    end = Math.min(end, total);
+    end = Math.min(end, span);
     if (end - begin < 1 / FPS) continue;
     out.push({
       key: r.key, start: Math.round(begin * 1000) / 1000, end: Math.round(end * 1000) / 1000, natural,
@@ -191,9 +192,9 @@ export function ctaSpots(project, offsets, captionsOf, readyOnly = true) {
   return out;
 }
 
-// [[start, end, spot]] that show.
-export function ctaEvents(project, offsets, captionsOf) {
-  return ctaSpots(project, offsets, captionsOf).filter((r) => r.shown).map((r) => [r.start, r.end, r]);
+// [[start, end, spot]] that show. `total`: the timeline's length when there are no scenes (a free edit).
+export function ctaEvents(project, offsets, captionsOf, total = null) {
+  return ctaSpots(project, offsets, captionsOf, true, total).filter((r) => r.shown).map((r) => [r.start, r.end, r]);
 }
 
 // Same as cta.alpha_at: 1 while the place shows, fading out when it was cut short.

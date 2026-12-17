@@ -160,13 +160,22 @@ def parse_script(raw: str, title: str = "", subject: str = "") -> Story:
     return build(chapters, paras, title, subject, reference)
 
 
-def build(chapters: list, paras: list, title: str = "", subject: str = "", reference: dt.date | None = None) -> Story:
-    """The story model from chapters ([Chapter]) and paragraphs ([(chapter index, text)]): how the app
-    builds it from the narration on its timeline, so every sentence maps back to timed words."""
+def build(chapters: list, paras: list, title: str = "", subject: str = "", reference: dt.date | None = None,
+          preserve_paragraphs: bool = False) -> Story:
+    """Build a story from chapters and paragraphs, mapping sentences back to timed words.
+
+    `preserve_paragraphs` treats each supplied paragraph as a single selection unit. Free-edit SRT
+    cues use this so punctuation inside a subtitle never splits or joins its timing boundary.
+    """
     reference = reference or dt.date(dt.date.today().year, 12, 31)
     sentences = []
     for pi, (ci, ptext) in enumerate(paras):
-        for a, b in T.split_sentences(ptext):
+        if preserve_paragraphs:
+            raw = ptext
+            ranges = [(0, len(raw))] if raw.strip() else []
+        else:
+            ranges = T.split_sentences(ptext)
+        for a, b in ranges:
             raw = ptext[a:b]
             st = raw.strip()
             if st:

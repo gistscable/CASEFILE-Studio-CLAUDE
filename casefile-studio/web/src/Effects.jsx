@@ -77,7 +77,7 @@ export function parseClock(s) {
 
 // v0.4.49 Every place the subscribe animation shows: tick it on or off, nudge
 // its start, cut it shorter (it fades out), or stop it at the end of its scene.
-function CtaPlaces({ cta, spots, natural, playhead, disabled, setCta, onPlay }) {
+function CtaPlaces({ cta, spots, natural, playhead, disabled, setCta, onPlay, sceneEnd = true }) {
   const [open, setOpen] = React.useState(null);
   const setSpot = (r, patch) => {
     if (r.auto) setCta({ spots: { ...cta.spots, [r.key]: { ...r.spot, ...patch } } });
@@ -127,10 +127,10 @@ function CtaPlaces({ cta, spots, natural, playhead, disabled, setCta, onPlay }) 
                   <Step label="Length" value={r.spot.length || natural} display={r.spot.length && r.spot.length < natural ? `${r.spot.length.toFixed(1)} s` : `full ${natural.toFixed(1)} s`}
                     step={0.5} min={0.5} max={natural} disabled={disabled}
                     onChange={(v) => setSpot(r, { length: v >= natural - 1e-3 ? null : v })} />
-                  <label className="cs-check">
+                  {sceneEnd && <label className="cs-check">
                     <input type="checkbox" aria-label="Stop at the end of this scene" checked={r.spot.scene_end} disabled={disabled} onChange={(e) => setSpot(r, { scene_end: e.target.checked })} />
                     Stop at the end of this scene
-                  </label>
+                  </label>}
                   <div className="cta-place-actions">
                     <button className="btn" onClick={() => onPlay(Math.max(0, r.start - 1))}>Play from here</button>
                     {r.auto ? (
@@ -147,8 +147,10 @@ function CtaPlaces({ cta, spots, natural, playhead, disabled, setCta, onPlay }) 
       </div>
       <button className="btn" disabled={disabled} onClick={add}>+ Add one at the playhead ({clock(playhead)})</button>
       <p className="micro-note block">
-        CASEFILE lists every scene that says “subscribe”. When one is cut short (by its length, the end of its scene or the next one) it fades out instead of stopping.
-        Captions stay on top. Download MP4 includes it.
+        {sceneEnd
+          ? <>CASEFILE lists every scene that says “subscribe”. When one is cut short (by its length, the end of its scene or the next one) it fades out instead of stopping.</>
+          : <>In a free edit, add one or more placements at the playhead. A shortened placement fades out instead of stopping.</>}
+        {" "}Captions stay on top. Download MP4 includes it.
       </p>
     </>
   );
@@ -652,7 +654,7 @@ export default function Effects({ project, scene, sceneIndex, thumb, prevThumb, 
             </label>
           )}
           {(ownFile ? animFile : banner) ? (
-            <CtaPlaces cta={cta} spots={ctaSpots} natural={ctaNatural} playhead={playhead} disabled={disabled} setCta={setCta} onPlay={onPlayCta} />
+            <CtaPlaces cta={cta} spots={ctaSpots} natural={ctaNatural} playhead={playhead} disabled={disabled} setCta={setCta} onPlay={onPlayCta} sceneEnd={!!project.scenes?.length} />
           ) : (
             <p className="micro-note block">{ownFile ? "Upload or choose your animation file first." : "Choose your banner first."}</p>
           )}

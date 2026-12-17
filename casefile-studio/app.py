@@ -45,7 +45,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.6.0", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.6.1", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -708,6 +708,8 @@ async def update_project(id: str, request: Request):
             "scenes",
             "look",
             "captions",
+            "free_captions",
+            "narration_context",
             "music_volume",
             "narration_volume",
             "narration_id",
@@ -739,6 +741,8 @@ async def update_project(id: str, request: Request):
                     changes["timeline"], p["assets"], {l["id"] for l in p.get("luts") or [] if isinstance(l, dict)})
             except ValueError as e:
                 raise HTTPException(422, str(e))
+        if "free_captions" in changes and not freeedit.is_free(p):
+            raise HTTPException(422, "Whole-timeline captions are only available in a free edit.")
         # v0.4.51: every edit can be undone (an edit that changes nothing makes no step).
         checkpoint(p)
         old_script = p["script"]
@@ -800,6 +804,12 @@ async def update_project(id: str, request: Request):
             p["timeline"] = changes["timeline"]
         if "captions" in changes:
             p["captions"] = bool(changes["captions"])
+        if "free_captions" in changes:
+            p["free_captions"] = freeedit.normalise_captions(changes["free_captions"])
+        if "narration_context" in changes:
+            if not freeedit.is_free(p):
+                raise HTTPException(422, "Free-edit narration context is only available on a free edit.")
+            p["narration_context"] = str(changes["narration_context"] or "")[:200000]
         if "name_cards" in changes:
             p["name_cards"] = effects.normalise_name_cards(changes["name_cards"])
         if "cta" in changes:
@@ -1424,12 +1434,16 @@ def _motion_photo(p, item):
 
 @app.get("/api/projects/{id}/motion/narration")
 def motion_narration(id: str):
-    """The narration's sentences with their times on the timeline (to choose a passage)."""
+    """Timed selection units for graphics: SRT cues in Free Edit, narrated sentences otherwise."""
     p = project_or_404(id)
     words = motiongfx.timeline_words(p)
-    return {"sentences": [{"text": s["text"], "start": round(s["t"], 3), "end": round(s["e"], 3), "scene": s["scene"]}
-                          for s in motiongfx.sentences(words)],
-            "exact": bool(((p.get("episode") or {}).get("timings") or {}).get("words"))}
+    cues = freeedit.is_free(p)
+    sentences = motiongfx.sentences(words)
+    return {"sentences": [{"text": s["text"], "start": round(s["t"], 3), "end": round(s["e"], 3), "scene": s["scene"],
+                            **({"cue": s["cue"]} if "cue" in s else {})}
+                          for s in sentences],
+            "exact": bool(((p.get("episode") or {}).get("timings") or {}).get("words")),
+            "source": "captions" if cues and p.get("free_captions") else "none" if cues else "script"}
 
 
 @app.get("/api/motion/catalog")
@@ -1749,6 +1763,63 @@ def favourites_set(kind: str, body: FavouriteIn):
 def sound_catalog():
     """The built-in library (made by sfxlib on this computer; nothing is downloaded)."""
     return {"sounds": sfxlib.catalog(), "categories": sfxlib.CATEGORIES, "version": sfxlib.LIB_VERSION}
+
+
+@app.post("/api/projects/{id}/sound/import")
+async def import_library_sound(id: str, request: Request):
+    """Copy one built-in SFX into a free-edit project so it can be placed on an audio track."""
+    p = project_or_404(id)
+    if not freeedit.is_free(p):
+        raise HTTPException(422, "The free-edit sound library is only available on a free edit.")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    sid = str((body or {}).get("sound_id") or "")
+    if sid not in sfxlib.BY_ID:
+        raise HTTPException(422, "Choose a sound from the built-in effects library.")
+    with LOCK:
+        p = project_or_404(id)
+        existing = next((a for a in p.get("assets", []) if a.get("library_sound_id") == sid), None)
+        if existing:
+            return {"project": p, "asset": existing}
+    try:
+        manifest = sfxlib.ensure(DATA, [sid])[sid]
+        source = sfxlib.path_of(DATA, sid)
+        folder = DATA / "media" / id
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"sfx-{uid()}.wav"
+        path = folder / name
+        await asyncio.to_thread(shutil.copyfile, source, path)
+        meta = next(x for x in sfxlib.catalog() if x["id"] == sid)
+        asset = {
+            "id": uid(), "name": f"{meta['label']} (SFX)", "path": asset_reference(path),
+            "url": f"/media/{id}/{name}", "size": path.stat().st_size, "generated": True,
+            "license": manifest.get("license", "Made by Casefile Studio; free to use, change and publish."),
+            "kind": "audio", "duration": manifest["seconds"], "has_audio": True, "has_video": False,
+            "audio_role": "sfx", "sfx": True, "library_sound_id": sid,
+        }
+        try:
+            asset["waveform"] = await asyncio.to_thread(renderer.waveform, path)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        with LOCK:
+            p = project_or_404(id)
+            existing = next((a for a in p.get("assets", []) if a.get("library_sound_id") == sid), None)
+            if existing:
+                path.unlink(missing_ok=True)
+                return {"project": p, "asset": existing}
+            checkpoint(p, "Add a sound effect")
+            p["assets"].append(asset)
+            return {"project": save_project(p), "asset": asset}
+    except HTTPException:
+        raise
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as e:
+        try:
+            path.unlink(missing_ok=True)
+        except (UnboundLocalError, OSError):
+            pass
+        raise HTTPException(422, f"This sound could not be added: {str(e)[:240]}")
 
 
 @app.get("/api/sound/lib/{sid}.wav")
@@ -2079,6 +2150,12 @@ def caption_chunks(words, max_chars=42, max_seconds=5.0):
     return captions[:20000]
 
 
+@app.get("/api/transcription/status")
+def transcription_status():
+    """Availability and supported model choices for local Whisper transcription."""
+    return {"whisper": {"ready": autotiming.available(), "models": list(autotiming.MODELS), "error": autotiming.unavailable_reason()}}
+
+
 def project_caption_script(p, id):
     """The producer's canonical script, if one is loaded (never inferred from raw footage)."""
     if p.get("episode"):
@@ -2096,6 +2173,7 @@ async def local_captions(id: str, asset_id: str, request: Request):
         scenes = copy.deepcopy(p.get("scenes") or [])
         narration_id = p.get("narration_id")
         script = project_caption_script(p, id)
+        free_project = freeedit.is_free(p)
     if not asset or not asset.get("has_audio"):
         raise HTTPException(422, "Choose an uploaded audio or video file that contains an audio track.")
     if not autotiming.available():
@@ -2104,8 +2182,10 @@ async def local_captions(id: str, asset_id: str, request: Request):
     model = str(body.get("model") or "base")
     if model not in autotiming.MODELS:
         raise HTTPException(422, "Choose a supported local speech model.")
-    scene = next((s for s in scenes if s.get("id") == body.get("scene_id")), None) if body.get("scene_id") else None
-    if body.get("scene_id") and (not scene or not scene.get("direct_clip")):
+    scene = next((s for s in scenes if s.get("id") == body.get("scene_id")), None) if body.get("scene_id") and not free_project else None
+    if free_project and body.get("scene_id"):
+        raise HTTPException(422, "Free-edit captions transcribe the whole media file; they do not use a guided scene.")
+    if not free_project and body.get("scene_id") and (not scene or not scene.get("direct_clip")):
         raise HTTPException(422, "Select a direct timeline clip before applying captions.")
     use_script = body.get("use_script") is True
     if use_script and not str(script).strip():
@@ -4886,7 +4966,7 @@ def musiclib_use(id: str, body: MusicLibBody):
         key = tid.split(":", 1)[1]
         if key not in musicgen_keys():
             raise HTTPException(404, "No such studio score.")
-        length = musicbank.project_length(p)
+        length = (freeedit.picture_duration(p.get("timeline")) if freeedit.is_free(p) else musicbank.project_length(p))
         length = (length + 1.0) if length >= 4 else 180.0
         done = reuse(lambda a: abs(float(a.get("duration") or 0) - length) < 0.5)
         if done:

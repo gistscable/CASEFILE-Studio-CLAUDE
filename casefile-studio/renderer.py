@@ -76,6 +76,21 @@ def probe(path: Path) -> dict:
     audio = next(
         (s for s in data.get("streams", []) if s["codec_type"] == "audio"), None
     )
+    duration = float(
+        data.get("format", {}).get("duration")
+        or (video or audio or {}).get("duration")
+        or 0
+    )
+    # ffprobe does not report a duration or frame count for some animated GIFs.
+    # Read their per-frame delays so CTA timing follows the actual animation length.
+    if duration <= 0 and video and video.get("codec_name") == "gif":
+        try:
+            with Image.open(path) as image:
+                for frame in range(getattr(image, "n_frames", 1)):
+                    image.seek(frame)
+                    duration += max(0.0, float(image.info.get("duration") or 0)) / 1000
+        except (EOFError, OSError, ValueError, TypeError):
+            duration = 0.0
     return {
         "video_duration": float(video["duration"])
         if video and video.get("duration") not in (None, "N/A")
@@ -83,11 +98,7 @@ def probe(path: Path) -> dict:
         "audio_duration": float(audio["duration"])
         if audio and audio.get("duration") not in (None, "N/A")
         else None,
-        "duration": float(
-            data.get("format", {}).get("duration")
-            or (video or audio or {}).get("duration")
-            or 0
-        ),
+        "duration": duration,
         "width": (video or {}).get("width"),
         "height": (video or {}).get("height"),
         "has_audio": bool(audio),

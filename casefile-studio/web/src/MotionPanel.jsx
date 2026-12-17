@@ -1,5 +1,6 @@
 import React from "react";
 import { Plus, Trash2, Check, RotateCcw, Play, Sparkles, X, Shuffle, Film, Trophy } from "lucide-react";
+import * as T from "./freeTimeline.js";
 import { MG, TEMPLATES, STATUS, normaliseMotion, optionLabel, cleanLook, SPORTS_FAMILIES, SPORTS_NICHES, tryRequest, addFromTry, retimeCinematic, cleanLineAt, getPath, setPath, typedLines, editList } from "./motion.js";
 import { Step, clock, parseClock } from "./Effects.jsx";
 import { planFor } from "./MotionLayer.jsx";
@@ -75,7 +76,7 @@ const kindName = (catalog, x) => (x.template === "sports" ? `Sports · ${familyN
 // v0.4.79 A sports editorial graphic (sportsgfx.py): drawn from the narration's words over your own footage (the type
 // goes behind the player where segmentation is available). You approve it, move it, make it again as another
 // kind, or remove it; the words are the narration's.
-function SportsEditor({ sel, disabled, busy, update, onPlayFrom, onRemove, onRemake, previewStatus, time }) {
+function SportsEditor({ sel, disabled, busy, update, onPlayFrom, onRemove, onRemake, previewStatus, time, freeEdit = false }) {
   const move = (x) => update(sel.id, { start: round3(Math.max(0, x)) });
   return (
     <div className="st-edit">
@@ -102,11 +103,11 @@ function SportsEditor({ sel, disabled, busy, update, onPlayFrom, onRemove, onRem
       </div>
       {previewStatus === "preparing" && <p className="micro-note">Preparing the preview…</p>}
       <Choice label="Kind" value={sel.family} options={SPORTS_FAMILIES} disabled={disabled || !!busy} onChange={(v) => v !== sel.family && onRemake(sel, v)} />
-      <p className="micro-note block">Another kind is made from the same passage only if the narration supports it there (it says what is missing if not).</p>
+      <p className="micro-note block">Another kind is made from the same {freeEdit ? "caption cue passage" : "passage"} only if {freeEdit ? "the timed captions" : "the narration"} supports it there (it says what is missing if not).</p>
       <div className="section-label sub"><span>TIMING</span></div>
       <Step label="Starts at" value={sel.start} display={clock(sel.start)} typed={parseClock} step={0.1} min={0} max={86400} disabled={disabled} onChange={move} />
       <button className="text-link" disabled={disabled} onClick={() => move(time)}>Start at the playhead</button>
-      <p className="micro-note block">On screen {clock(sel.start)}–{clock(sel.end)} ({(sel.end - sel.start).toFixed(1)} s): as long as the narration it shows, so it stays in time with the words.</p>
+      <p className="micro-note block">On screen {clock(sel.start)}–{clock(sel.end)} ({(sel.end - sel.start).toFixed(1)} s): {freeEdit ? "timed to the caption cue words" : "as long as the narration it shows, so it stays in time with the words"}.</p>
       <label className="cs-check">
         <input type="checkbox" checked={sel.hide_captions} disabled={disabled} onChange={(e) => update(sel.id, { hide_captions: e.target.checked })} />
         Hide captions while it is on screen
@@ -358,7 +359,7 @@ function ProjectLook({ project, look, coll, catalog, images, disabled, onChange 
 // category, the photos of its slots (only your own, with the credit you type) and the captions.
 // v0.4.97 Each line on its own time: a list item, a step, a date, an outcome, the marked words ... come in when the
 // narration says them unless you move one (to the millisecond; only that line moves, the preview and export alike).
-function LineTimes({ sel, disabled, time, update }) {
+function LineTimes({ sel, disabled, time, update, freeEdit = false }) {
   const lines = Array.isArray(sel.lines) ? sel.lines : [];
   if (!lines.length) return null;
   const la = sel.line_at || {};
@@ -372,7 +373,7 @@ function LineTimes({ sel, disabled, time, update }) {
     <div className="mg-lines">
       <div className="section-label sub"><span>LINES</span></div>
       <p className="micro-note block">
-        Each line comes in when the narration says it. Move one to bring it in earlier or later: only that line moves, and the export matches the preview.
+        {freeEdit ? "Each line follows the timed caption cue words." : "Each line comes in when the narration says it."} Move one to bring it in earlier or later: only that line moves, and the export matches the preview.
       </p>
       {lines.map((ln) => {
         const moved = ln.key in la;
@@ -381,7 +382,7 @@ function LineTimes({ sel, disabled, time, update }) {
           <div key={ln.key} className={`mg-line mg-line-time${moved ? " moved" : ""}`}>
             <div className="mg-line-head">
               <b>{ln.label}</b>
-              {moved && <small>moved · said at {clock(ln.at)}</small>}
+              {moved && <small>moved · {freeEdit ? "cue time" : "said"} at {clock(ln.at)}</small>}
             </div>
             <div className="mg-line-text" title={ln.text}>{ln.text}</div>
             {ln.fixed ? (
@@ -392,7 +393,7 @@ function LineTimes({ sel, disabled, time, update }) {
                   onChange={(x) => setAt(ln.key, x)} />
                 <span className="mg-line-links">
                   <button className="text-link" disabled={disabled} onClick={() => setAt(ln.key, time)}>set to playhead</button>
-                  {moved && <button className="text-link" disabled={disabled} onClick={() => setAt(ln.key, null)}>back to narration</button>}
+                  {moved && <button className="text-link" disabled={disabled} onClick={() => setAt(ln.key, null)}>{freeEdit ? "back to cue timing" : "back to narration"}</button>}
                 </span>
               </div>
             )}
@@ -449,7 +450,7 @@ function TypedField({ f, value, onChange, disabled, id }) {
   );
 }
 
-function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, onNarration }) {
+function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, onNarration, freeEdit = false }) {
   const fields = cat?.fields;
   if (!fields) return null;
   const pay = sel.payload || {};
@@ -477,7 +478,7 @@ function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, o
       <p className="micro-note block">
         {typed
           ? "Your own words: each one is drawn exactly as you type it. An empty field or line is not drawn."
-          : "From your narration. Type in any box to change the words: they are drawn exactly as you type them, and each line keeps its time (change it below each line)."}
+          : `${freeEdit ? "From your timed caption cues" : "From your narration"}. Type in any box to change the words: they are drawn exactly as you type them, and each line keeps its time (change it below each line).`}
       </p>
       {missing.length > 0 && <p className="micro-note block mg-warn">Still to type before it is drawn: {missing.join("; ")}.</p>}
       {(cat.alts || []).length > 0 && (
@@ -539,14 +540,14 @@ function TypedWords({ sel, cat, info, disabled, busy, time, update, onAnother, o
       {typed && !typed.at && <p className="micro-note">Timing the lines…</p>}
       {typed && onNarration && (
         <p className="micro-note block">
-          <button className="text-link" disabled={disabled || !!busy} onClick={onNarration}>Back to the narration's words</button> (your typing is dropped)
+          <button className="text-link" disabled={disabled || !!busy} onClick={onNarration}>{freeEdit ? "Back to the caption cue words" : "Back to the narration's words"}</button> (your typing is dropped)
         </p>
       )}
     </>
   );
 }
 
-function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, onAnother, previewStatus, time }) {
+function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, onPlayFrom, onRemove, onRemake, onAnother, previewStatus, time, freeEdit = false }) {
   const cat = categoryOf(catalog, sel);
   const own = sel.look || {};
   const setLook = (patch) => update(sel.id, { look: cleanLook({ ...own, ...patch }) });
@@ -603,7 +604,7 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
       <p className="micro-note block">
         {sel.typed
           ? <>It covers {clock(sel.start)}–{clock(sel.end)}. Each line comes in at its own time; a line timed later makes it longer.</>
-          : <>It covers {clock(sel.start)}–{clock(sel.end)} and follows the narration word by word. Type below to use your own words.</>}
+          : <>It covers {clock(sel.start)}–{clock(sel.end)} and follows {freeEdit ? "the timed caption cues word by word" : "the narration word by word"}. Type below to use your own words.</>}
       </p>
       <label className="cs-check">
         <input type="checkbox" checked={sel.hide_captions} disabled={disabled} onChange={(e) => update(sel.id, { hide_captions: e.target.checked })} />
@@ -624,10 +625,11 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
             <button className="text-link" disabled={disabled} onClick={() => retime({ end: round3(time) })}>set to playhead</button>
           </div>
           <p className="micro-note block">
-            Every word still appears exactly when it is said: an earlier start shows the graphic before its first word (up to {F.early} s), a later
-            one shows the words already said at once. A later end holds the last word longer.
+            {freeEdit
+              ? <>Caption words keep their cue timing. An earlier start shows the graphic before the first cue word (up to {F.early} s); a later start shows earlier cue words at once. A later end holds the last word longer.</>
+              : <>Every word still appears exactly when it is said: an earlier start shows the graphic before its first word (up to {F.early} s), a later one shows the words already said at once. A later end holds the last word longer.</>}
           </p>
-          {!sel.typed && <LineTimes sel={sel} disabled={disabled} time={time} update={update} />}
+          {!sel.typed && <LineTimes sel={sel} disabled={disabled} time={time} update={update} freeEdit={freeEdit} />}
           <Choice label="Entrance" value={fx.enter} options={F.enters} disabled={disabled} onChange={(v) => setFx({ enter: v })} />
           <Choice label="Exit" value={fx.exit} options={F.exits} disabled={disabled} onChange={(v) => setFx({ exit: v })} />
           <Step label="Entrance and exit speed" value={fx.speed} display={`${fx.speed}x`} step={0.25} min={F.limits.speed[0]} max={F.limits.speed[1]} disabled={disabled}
@@ -645,7 +647,7 @@ function CinematicEditor({ sel, info, images, catalog, disabled, busy, update, o
         </>
       )}
 
-      <TypedWords sel={sel} cat={cat} info={info} disabled={disabled} busy={busy} time={time} update={update}
+      <TypedWords sel={sel} cat={cat} info={info} disabled={disabled} busy={busy} time={time} update={update} freeEdit={freeEdit}
         onAnother={(a) => onAnother(sel, a)} onNarration={sel.typed && sel.score > 0 && sel.window?.[1] > sel.window?.[0] ? () => onRemake(sel, sel.category, true) : null} />
 
       <div className="section-label sub"><span>PHOTOS</span></div>
@@ -812,7 +814,7 @@ function AutoPresent({ m, save, onPresent, onSeek, onSelect, disabled }) {
   );
 }
 
-export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onCinematic, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false }) {
+export default function MotionPanel({ project, time, playing, selectedId, onSelect, onChange, onSuggest, onDraft, onCinematic, onPresent, onSeek, onPlayFrom, disabled, previewStatus, focus = false, listOnly = false, onTry, onPreview, tryShown = false, freeEdit = false }) {
   const m = normaliseMotion(project.motion);
   const sel = m.items.find((x) => x.id === selectedId);
   const catalog = useCatalog();
@@ -826,10 +828,12 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
   const sports = SPORTS_NICHES.includes(project.niche); // v0.4.79 football, boxing & MMA, wrestling
   const [busy, setBusy] = React.useState("");
   const [narration, setNarration] = React.useState(null);
-  const [pick, setPick] = React.useState(null); // {template, from, to} while choosing a passage
+  const [pick, setPick] = React.useState(null); // {template, from, to} while choosing caption cues
+  const [scratchTemplate, setScratchTemplate] = React.useState("findings");
   const [error, setError] = React.useState("");
+  const hasFreeCues = (project.free_captions || []).length > 0;
   const save = (patch) => onChange({ ...m, ...patch });
-  const guideCues = (project.episode?.guide?.cues || []).length; // v0.4.97 the editing guide the suggestions may read
+  const guideCues = freeEdit ? 0 : (project.episode?.guide?.cues || []).length; // Free Edit suggestions are caption-only
   const setItems = (items) => save({ items });
   const update = (id, patch) => setItems(m.items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const scenesKey = (project.scenes || []).map((s) => `${s.id}:${s.duration}:${(s.narration || "").length}`).join("|");
@@ -864,7 +868,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
     return () => {
       live = false;
     };
-  }, [!!pick, scenesKey]);
+  }, [!!pick, scenesKey, freeEdit ? project.free_captions : null]);
 
   const run = async (what, fn) => {
     setBusy(what);
@@ -917,8 +921,8 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         .catch((e) => { const error = e.message || String(e); tryCache.current.set(tryKey, { error }); done(null, error); });
     }, 200);
     return () => { live = false; clearTimeout(timer); };
-  }, [tryKey, scenesKey]);
-  React.useEffect(() => { tryCache.current.clear(); }, [scenesKey, project.motion?.look ? JSON.stringify(project.motion.look) : ""]);
+  }, [tryKey, scenesKey, freeEdit ? project.free_captions : null]);
+  React.useEffect(() => { tryCache.current.clear(); }, [scenesKey, freeEdit ? project.free_captions : null, project.motion?.look ? JSON.stringify(project.motion.look) : ""]);
   React.useEffect(() => () => { if (showing.current) onPreview?.(null); }, []); // the panel closes: your edit is back
   const tryRes = tried && tried.key === tryKey && !tried.loading ? tried.res : null;
   const addBody = addFromTry(tryRes, coll?.key);
@@ -994,6 +998,20 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       update(it.id, { ...fresh, ...keep, layout, id: it.id, status: "draft", source: it.source, reason: it.reason, template });
     });
 
+  function addScratchMotion() {
+    const template = TEMPLATES[scratchTemplate] || TEMPLATES.findings;
+    const start = round3(time);
+    const item = normaliseMotion({ items: [{
+      id: `mg${T.newId()}`, template: template.id, status: "draft", start, end: round3(start + 5),
+      heading: template.heading, title: "", layout: "auto", background: "charcoal", hide_captions: true,
+      lines: [{ text: "Your text", label: template.line_label, kind: template.id === "contrast" ? "statement" : "", at: start }],
+    }] }).items[0];
+    if (!item) return;
+    setItems([...m.items, item]);
+    onSelect(item.id);
+    onSeek(item.start);
+  }
+
   return (
     <div className="inspector-content cs mg">
       {/* v0.4.70 focus: the right panel shows only the selected graphic's editor */}
@@ -1007,32 +1025,61 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         Add approved graphics to the export
       </label>
       <p className="micro-note block">
-        Animated findings, timelines, conflicting accounts and legal outcomes, made from your narration's own words. Each line appears when the narrator says it.
-        Nothing changes your scenes, narration or soundbites; remove a graphic and the picture is back.
+        {freeEdit
+          ? "Motion graphics are animated, editable layouts—separate from the story-aware cinematic graphics below. Free Edit suggestions use timed SRT/Whisper cues only, cue by cue; they do not fall back to narration or script text."
+          : <>Animated findings, timelines, conflicting accounts and legal outcomes, made from your narration's own words. Each line appears when the narrator says it.
+            Nothing changes your scenes, narration or soundbites; remove a graphic and the picture is back.</>}
       </p>
-      <div className="st-actions">
+      {freeEdit && (
+        <>
+          {!hasFreeCues && <p className="micro-note block mg-warn">Import an SRT or transcribe from the Captions panel with local Whisper first. Each timed cue becomes a separate choice for graphics.</p>}
+          <div className="st-actions">
+            <button className="btn" disabled={disabled || !!busy || !hasFreeCues} onClick={() => run("suggest", () => onSuggest({ engine: "classic" }))}>
+              <Sparkles size={12} /> {busy === "suggest" ? "Reading caption cues…" : "Suggest motion graphics"}
+            </button>
+            <button className="btn" disabled={disabled || !!busy || !hasFreeCues} onClick={() => setPick(pick ? null : { template: "findings", from: null, to: null, near: time })}>
+              <Plus size={12} /> Motion graphic from caption cues
+            </button>
+          </div>
+          <Choice label="Blank motion-graphic template" value={scratchTemplate} options={MG.templates.map((t) => [t.id, t.label])} disabled={disabled} onChange={setScratchTemplate} />
+          <button className="btn" disabled={disabled} onClick={addScratchMotion}><Plus size={12} /> New motion graphic at the playhead</button>
+        </>
+      )}
+      {!freeEdit && <div className="st-actions">
         <button className="btn" disabled={disabled || !!busy} onClick={() => run("suggest", onSuggest)}>
           <Sparkles size={12} /> {busy === "suggest" ? "Reading the narration…" : "Suggest from the narration"}
         </button>
         <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "findings", from: null, to: null, near: time })}>
           <Plus size={12} /> New from a passage
         </button>
-      </div>
-      <div className="section-label sub"><span>CINEMATIC (STORY-AWARE)</span></div>
-      <p className="micro-note block">
+      </div>}
+      {!freeEdit && <div className="section-label sub"><span>CINEMATIC (STORY-AWARE)</span></div>}
+      {freeEdit && <div className="section-label sub"><span>CINEMATIC GRAPHICS · STORY-AWARE</span></div>}
+      {!freeEdit && <p className="micro-note block">
         Premium graphics that read the whole story: {coll ? coll.categories.map((k) => k.label.toLowerCase()).join(", ") : "…"}. Placed only where the script supports one,
         each drawn in its own design from your script's own words, in sync with the narration.
-      </p>
+      </p>}
+      {freeEdit && <p className="micro-note block">Cinematic graphics also read the timed SRT/Whisper cues, preserving each cue's words and timing. This is a distinct story-aware design engine, not a narration-text fallback.</p>}
       {catalog && catalog.collections.length > 1 && (
-        <Choice label="Kind of story" value={coll?.key || ""} options={catalog.collections.map((c) => [c.key, c.label])} disabled={disabled} onChange={setCollection} />
+          <Choice label={freeEdit ? "Cinematic collection" : "Kind of story"} value={coll?.key || ""} options={catalog.collections.map((c) => [c.key, c.label])} disabled={disabled} onChange={setCollection} />
       )}
       <div className="st-actions">
-        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key, use_guide: m.use_guide === true }))}>
-          <Film size={12} /> {busy === "cine" ? "Reading the story…" : "Suggest cinematic graphics"}
-        </button>
-        <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
-          <Plus size={12} /> Cinematic from a passage
-        </button>
+        {!freeEdit && <>
+          <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key, use_guide: m.use_guide === true }))}>
+            <Film size={12} /> {busy === "cine" ? "Reading the story…" : "Suggest cinematic graphics"}
+          </button>
+          <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
+            <Plus size={12} /> Cinematic from a passage
+          </button>
+        </>}
+        {freeEdit && <>
+          <button className="btn" disabled={disabled || !!busy || !coll || !hasFreeCues} onClick={() => run("cine", () => onSuggest({ engine: "cinematic", collection: coll.key }))}>
+            <Film size={12} /> {busy === "cine" ? "Reading caption cues…" : "Suggest cinematic graphics"}
+          </button>
+          <button className="btn" disabled={disabled || !!busy || !coll || !hasFreeCues} onClick={() => setPick(pick ? null : { template: "cinematic", category: "auto", from: null, to: null, near: time })}>
+            <Plus size={12} /> Cinematic graphic from caption cues
+          </button>
+        </>}
         {onCinematic && (
           <button className="btn" disabled={disabled || !!busy || !coll} onClick={() => setFresh(fresh ? null : coll.categories[0].key)}>
             <Plus size={12} /> New cinematic graphic at the playhead
@@ -1042,19 +1089,19 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       {fresh && coll && (
         <div className="mg-pick">
           <Choice label="Type" value={fresh} options={coll.categories.map((k) => [k.key, k.label])} disabled={disabled} onChange={setFresh} />
-          <p className="micro-note block">It comes up at {clock(time)} with empty boxes for your own words (nothing from the narration). An empty field is not drawn.</p>
+          <p className="micro-note block">It comes up at {clock(time)} with empty boxes for your own words ({freeEdit ? "caption cue text is not inserted" : "nothing from the narration"}). An empty field is not drawn.</p>
           <div className="st-actions">
             <button className="btn primary" disabled={disabled || !!busy} onClick={createNew}>{busy === "new" ? "Making…" : "Add it"}</button>
             <button className="text-link" onClick={() => setFresh(null)}>Cancel</button>
           </div>
         </div>
       )}
-      <label className="cs-check">
+      {!freeEdit && <label className="cs-check">
         <input type="checkbox" aria-label="Use my editing guide for suggestions" checked={m.use_guide === true} disabled={disabled}
           onChange={(e) => save({ use_guide: e.target.checked || undefined })} />
         Use my editing guide for suggestions
-      </label>
-      {m.use_guide === true && (
+      </label>}
+      {!freeEdit && m.use_guide === true && (
         <p className="micro-note block">
           {guideCues ? `Suggestions also read your editing guide (${guideCues} placement${guideCues > 1 ? "s" : ""}) for where a graphic goes and which type. ` : "No editing guide is imported for this project yet, so suggestions read the narration only. "}
           The words on screen still come only from your narration.
@@ -1064,19 +1111,21 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
         <ProjectLook project={project} look={look} coll={coll} catalog={catalog} images={images} disabled={disabled}
           onChange={(l) => save({ look: Object.keys(l).length ? l : undefined })} />
       )}
-      {coll && onPresent && <AutoPresent m={m} save={save} onPresent={onPresent} onSeek={onSeek} onSelect={onSelect} disabled={disabled} />}
-      {sports && (<>
+      {!freeEdit && coll && onPresent && <AutoPresent m={m} save={save} onPresent={onPresent} onSeek={onSeek} onSelect={onSelect} disabled={disabled} />}
+      {!freeEdit && sports && (<>
         <div className="section-label sub"><span>SPORTS (EDITORIAL)</span></div>
         <p className="micro-note block">
-          The sports graphics, timed to the narration's words: the name behind the player, numbered goals, the big number, stacked stats, dates and places,
-          headlines. They go over the clips the editing guide placed; the storytelling style (Sports tab) decides how many.
+          {freeEdit
+            ? "Sports graphics use timed caption cues: names, goals, scores, dates, venues and headlines. Cue words stay on their own timings."
+            : "The sports graphics, timed to the narration's words: the name behind the player, numbered goals, the big number, stacked stats, dates and places, headlines. They go over the clips the editing guide placed; the storytelling style (Sports tab) decides how many."}
+          {freeEdit && !hasFreeCues ? " Import an SRT or transcribe locally in Captions first." : ""}
         </p>
         <div className="st-actions">
-          <button className="btn" disabled={disabled || !!busy} onClick={() => run("sports", () => onSuggest({ engine: "sports" }))}>
-            <Trophy size={12} /> {busy === "sports" ? "Reading the narration…" : "Suggest sports graphics"}
+          <button className="btn" disabled={disabled || !!busy || (freeEdit && !hasFreeCues)} onClick={() => run("sports", () => onSuggest({ engine: "sports" }))}>
+            <Trophy size={12} /> {busy === "sports" ? (freeEdit ? "Reading caption cues…" : "Reading the narration…") : "Suggest sports graphics"}
           </button>
-          <button className="btn" disabled={disabled || !!busy} onClick={() => setPick(pick ? null : { template: "sports", family: "auto", from: null, to: null, near: time })}>
-            <Plus size={12} /> Sports graphic from a passage
+          <button className="btn" disabled={disabled || !!busy || (freeEdit && !hasFreeCues)} onClick={() => setPick(pick ? null : { template: "sports", family: "auto", from: null, to: null, near: time })}>
+            <Plus size={12} /> {freeEdit ? "Sports graphic from caption cues" : "Sports graphic from a passage"}
           </button>
         </div>
       </>)}
@@ -1112,20 +1161,20 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
                 <p className="micro-note">
                   <b>{tryShown ? "On the screen: " : "Ready: "}</b>
                   {tryRes.origin === "example"
-                    ? <>an example of {tryRes.label.toLowerCase()} with made-up words. Your narration has no passage it reads on its own{pick.from !== null ? " here" : " yet"}{tryRes.about ? ` (it looks for: ${tryRes.about})` : ""}.
-                      {pick.template === "cinematic" ? " Click sentences below and make it anyway: their words go in it for you to edit." : ""}</>
+                    ? <>an example of {tryRes.label.toLowerCase()} with made-up words. {freeEdit ? "No timed caption cue fits this example" : "Your narration has no passage it reads on its own"}{pick.from !== null ? " here" : " yet"}{tryRes.about ? ` (it looks for: ${tryRes.about})` : ""}.
+                      {pick.template === "cinematic" ? ` Click ${freeEdit ? "caption cues" : "sentences"} below and make it anyway: their words go in it for you to edit.` : ""}</>
                     : tryRes.origin === "chosen"
-                      ? <>the passage you chose ({clock(tryRes.passage.start)}).</>
-                      : <>from your narration at {clock(tryRes.passage.start)}, the nearest passage it fits. Click sentences below to use another.</>}
+                      ? <>{freeEdit ? "the cue passage" : "the passage"} you chose ({clock(tryRes.passage.start)}).</>
+                      : <>from {freeEdit ? "a caption cue" : "your narration"} at {clock(tryRes.passage.start)}, the nearest passage it fits. Click {freeEdit ? "cues" : "sentences"} below to use another.</>}
                   {!tryShown && !playing && <> <button className="text-link" onClick={() => show({ item: tryRes.item, origin: tryRes.origin })}>Show it again</button></>}
                 </p>
               )}
             </div>
           )}
-          <p className="micro-note">{onTry ? "To use a passage of your own, click its first and last sentence" : "Click the first and the last sentence of the passage"}{narration && !narration.exact ? " (times from the captions)" : ""}.</p>
+          <p className="micro-note">{onTry ? `To use a passage of your own, click its first and last ${freeEdit ? "caption cue" : "sentence"}` : `Click the first and last ${freeEdit ? "caption cue" : "sentence"} of the passage`}{freeEdit || narration && !narration.exact ? " (timed from captions)" : ""}.</p>
           <div className="mg-sentences">
-            {!narration && <p className="micro-note">Reading the narration…</p>}
-            {narration && !sentences.length && <p className="micro-note">This project has no narration yet.</p>}
+            {!narration && <p className="micro-note">{freeEdit ? "Loading timed caption cues…" : "Reading the narration…"}</p>}
+            {narration && !sentences.length && <p className="micro-note">{freeEdit ? "No timed caption cues yet. Import an SRT or transcribe locally in Captions." : "This project has no narration yet."}</p>}
             {shown.map((s) => {
               const i = sentences.indexOf(s);
               const lo = Math.min(pick.from ?? -1, pick.to ?? pick.from ?? -1), hi = Math.max(pick.from ?? -1, pick.to ?? pick.from ?? -1);
@@ -1149,7 +1198,9 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
       )}
 
       {!m.items.length && !pick && (
-        <p className="micro-note block">No graphics yet. “Suggest from the narration” reads the whole script and proposes a few where they help (none if nothing calls for one); or make one from a passage you choose.</p>
+        <p className="micro-note block">{freeEdit
+          ? "No graphics yet. Import or transcribe timed caption cues to suggest graphics cue by cue, or choose a blank layout and create one from scratch."
+          : "No graphics yet. “Suggest from the narration” reads the whole script and proposes a few where they help (none if nothing calls for one); or make one from a passage you choose."}</p>
       )}
       <div className="st-list">
         {m.items.map((x) => (
@@ -1171,11 +1222,11 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
 
       {sel && listOnly && <p className="micro-note block cc-right-hint">Its settings are in the right panel.</p>}
       {sel && !listOnly && sel.template === "cinematic" && (
-        <CinematicEditor sel={sel} info={info} images={images} catalog={catalog} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom}
+        <CinematicEditor sel={sel} info={info} images={images} catalog={catalog} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} freeEdit={freeEdit}
           onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remake} onAnother={another} previewStatus={previewStatus} time={time} />
       )}
       {sel && !listOnly && sel.template === "sports" && (
-        <SportsEditor sel={sel} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} time={time} previewStatus={previewStatus}
+        <SportsEditor sel={sel} disabled={disabled} busy={busy} update={update} onPlayFrom={onPlayFrom} time={time} previewStatus={previewStatus} freeEdit={freeEdit}
           onRemove={() => { setItems(m.items.filter((x) => x.id !== sel.id)); onSelect(null); }} onRemake={remakeSports} />
       )}
       {sel && !listOnly && sel.template !== "cinematic" && sel.template !== "sports" && (
@@ -1198,7 +1249,7 @@ export default function MotionPanel({ project, time, playing, selectedId, onSele
                 Unapprove
               </button>
             )}
-            <button className="btn" disabled={disabled || !!busy} title="Make it again from the narration (keeps the style; if the words are the same, it takes another layout)" onClick={() => regenerate(sel)}>
+            <button className="btn" disabled={disabled || !!busy} title={freeEdit ? "Make it again from the timed caption cues (keeps the style; if the words are the same, it takes another layout)" : "Make it again from the narration (keeps the style; if the words are the same, it takes another layout)"} onClick={() => regenerate(sel)}>
               <RotateCcw size={12} /> {busy === "regen" ? "…" : "Regenerate"}
             </button>
             <button className="btn" disabled={disabled || layouts.length < 2} title={layouts.length ? `Layouts for this graphic: ${layouts.map((l) => optionLabel(MG.layouts[sel.template], l)).join(", ")}` : "Preparing…"}
