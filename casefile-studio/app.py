@@ -14,6 +14,7 @@ import ai, renderer, editorial, production, episode, fetcher, casedesk, cleanup,
 import cinelines
 import freeedit
 import autocut  # v0.6.3 NyRA AutoCut sub-app
+import library  # v0.6.4 Finished videos library
 import grading
 import motion as motiongfx
 import sfxlib
@@ -46,7 +47,7 @@ from storage import (
 )
 
 seed()
-app = FastAPI(title="Casefile Studio", version="0.6.3", docs_url="/api/docs")
+app = FastAPI(title="Casefile Studio", version="0.6.4", docs_url="/api/docs")
 
 # v0.5.2 The largest file you can upload, in MB (per file). This one line is the limit: the browser reads it from
 # /api/bootstrap, so its checks and labels follow. Change the number here, or set CASEFILE_MAX_UPLOAD_MB in the
@@ -1872,6 +1873,18 @@ def sound_generate(id: str):
     return {"project": p, "added": len(fresh), "silenced": len(info["silenced"])}
 
 
+def drop_asset_uses(p, asset_id):
+    """Take an asset out of a project: its record, the scenes using it, narration/music, free-edit clips."""
+    p["assets"] = [a for a in p["assets"] if a["id"] != asset_id]
+    for s in p["scenes"]:
+        if s.get("asset_id") == asset_id:
+            s["asset_id"] = None
+    for key in ["narration_id", "music_id"]:
+        if p.get(key) == asset_id:
+            p[key] = None
+    freeedit.drop_asset(p.get("timeline"), asset_id)  # v0.6.0 a free edit's clips of this file go too
+
+
 @app.delete("/api/projects/{id}/assets/{asset_id}")
 def delete_asset(id: str, asset_id: str):
     with LOCK:
@@ -1887,14 +1900,7 @@ def delete_asset(id: str, asset_id: str):
         asset = next((a for a in p["assets"] if a["id"] == asset_id), None)
         if not asset:
             raise HTTPException(404, "Media not found.")
-        p["assets"] = [a for a in p["assets"] if a["id"] != asset_id]
-        for s in p["scenes"]:
-            if s.get("asset_id") == asset_id:
-                s["asset_id"] = None
-        for key in ["narration_id", "music_id"]:
-            if p.get(key) == asset_id:
-                p[key] = None
-        freeedit.drop_asset(p.get("timeline"), asset_id)  # v0.6.0 a free edit's clips of this file go too
+        drop_asset_uses(p, asset_id)
         # Keep bytes for undo references and existing exported project manifests.
         p["review"]["picture"] = False
         return save_project(p)
@@ -4314,7 +4320,7 @@ def recut_view(id):
               for x in p.get("exports", []) if (DATA / "exports" / x["id"] / "documentary.mp4").exists()]
     videos += [{"kind": "recut", "id": r["id"], "label": f"Re-cut {r['at'][:16].replace('T', ' ')}", "duration": r.get("duration")} for r in desk["recuts"]
                if (DATA / "media" / id / "recut" / f"{r['id']}.mp4").exists()]
-    videos += [{"kind": "asset", "id": a["id"], "label": "Uploaded: " + a["name"], "duration": a.get("duration")}
+    videos += [{"kind": "asset", "id": a["id"], "label": ("Finished video: " if a.get("library") else "Uploaded: ") + a["name"], "duration": a.get("duration")}
                for a in p.get("assets", []) if a.get("kind") == "video" and a.get("has_audio") and a["id"] not in bound and not a["name"].upper().startswith("BASE-")
                and not re.match(r"^[A-Z]{1,3}\d{1,3}(?![A-Za-z0-9])", a["name"])]
     return {
@@ -5209,12 +5215,239 @@ async def delete_project(id: str, request: Request):
                     f.unlink()
             except (OSError, ValueError):
                 pass
+        library.prune(DATA)  # v0.6.4 its finished videos left the library with its exports and re-cuts
     return {"deleted": id, "freed": freed, "kept_shared_files": len(keep) // 2, "projects": projects()}
 
 
 # ---------------------------------------------------------------------------
 # Free up space (v0.4.94): cache, leftovers, old records, unused files, and the finished videos you tick.
 # ---------------------------------------------------------------------------
+
+
+# ====================================================================== v0.6.4 Finished videos library
+
+
+def library_key(value) -> str:
+    key = str(value or "")
+    if not re.fullmatch(r"(export|recut|autocut|upload):[A-Za-z0-9 ._:-]{1,140}", key) or ".." in key:
+        raise HTTPException(422, "Choose a video from the library.")
+    return key
+
+
+def library_video(key):
+    found = library.find(DATA, library_key(key))
+    if not found:
+        raise HTTPException(404, "That video is no longer in the library.")
+    return found
+
+
+@app.get("/api/library")
+def library_list(removed: bool = False):
+    return library.listing(DATA, include_hidden=removed)
+
+
+@app.get("/api/library/thumb")
+async def library_thumb(key: str):
+    path, _ = library_video(key)
+    try:
+        thumb = await asyncio.to_thread(library.thumbnail, DATA, key, path)
+    except (subprocess.SubprocessError, OSError):
+        raise HTTPException(404, "No picture for this video.")
+    return FileResponse(thumb, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/library/file")
+def library_file(key: str, download: bool = False):
+    path, rec = library_video(key)
+    name = re.sub(r"[^A-Za-z0-9 ._()-]+", "", str(rec.get("title") or "video")).strip()[:120] or "video"
+    return FileResponse(path, media_type="video/mp4", filename=f"{name}{path.suffix}" if download else None)
+
+
+@app.post("/api/library/upload")
+async def library_upload(files: list[UploadFile] = File(...)):
+    """Your own finished videos (made anywhere) into the library."""
+    if len(files) > 10:
+        raise HTTPException(422, "Upload up to 10 videos at a time.")
+    added = []
+    for file in files:
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in library.VIDEO_SUFFIXES:
+            raise HTTPException(422, f"{file.filename}: only videos (MP4, MOV, WEBM, MKV, M4V) go in the finished videos library.")
+        vid, path = library.add_upload(DATA, file.filename, suffix)
+        size = 0
+        try:
+            with path.open("wb") as out:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_MB * 1024 * 1024:
+                        raise ValueError(f"Each file must be smaller than {upload_limit_text()}.")
+                    out.write(chunk)
+            info = await asyncio.to_thread(renderer.probe, path)
+            if not info.get("has_video"):
+                raise ValueError(f"{file.filename} has no picture. The library is for finished videos.")
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            path.unlink(missing_ok=True)
+            raise HTTPException(422, str(e)[:400])
+        finally:
+            await file.close()
+        title = Path(file.filename or "Uploaded video").stem[:180] or "Uploaded video"
+        library.record_upload(DATA, vid, path, title)
+        added.append(f"upload:{vid}")
+    return {**library.listing(DATA), "added": added}
+
+
+@app.post("/api/library/remove")
+async def library_remove(request: Request):
+    """Remove from the library only: projects that use the video keep their copy."""
+    body = await episode_json(request)
+    key = library_key(body.get("key"))
+    library_video(key)
+    library.set_hidden(DATA, key, True)
+    return library.listing(DATA)
+
+
+@app.post("/api/library/restore")
+async def library_restore(request: Request):
+    body = await episode_json(request)
+    key = library_key(body.get("key"))
+    library.set_hidden(DATA, key, False)
+    return library.listing(DATA, include_hidden=True)
+
+
+@app.post("/api/library/delete")
+async def library_delete(request: Request):
+    """Delete permanently: the video itself and every project's copy of it. The space is freed."""
+    body = await episode_json(request)
+    key = library_key(body.get("key"))
+    if body.get("confirm") is not True:
+        raise HTTPException(422, "Confirm the permanent delete first.")
+    path, rec = library_video(key)
+    uses = library.uses_by_key(DATA).get(key, [])
+    touched = {u["project_id"] for u in uses} | ({rec["project_id"]} if rec.get("project_id") else set())
+    if any(j.get("project_id") in touched and j.get("status") in ("running", "queued") for j in JOBS.values()):
+        raise HTTPException(409, "Wait for the running job in that project to finish, then delete the video.")
+    if key.startswith("autocut:") and any(j.get("kind") == "autocut-build" and j.get("status") in ("running", "queued") for j in JOBS.values()):
+        raise HTTPException(409, "Wait for the AutoCut build to finish, then delete the video.")
+    kind = key.split(":", 1)[0]
+    freed = 0
+    with LOCK:
+        if kind == "export":
+            eid = key.split(":", 1)[1]
+            freed += cleanup.remove(DATA, [DATA / "exports" / eid])
+            p = get_project(rec["project_id"])
+            if p:
+                p["exports"] = [x for x in p.get("exports", []) if str(x.get("id")) != eid]
+                save_project(p)
+        elif kind == "recut":
+            _, pid, rid = key.split(":", 2)
+            freed += cleanup.remove(DATA, cleanup.video_paths(DATA, "recut", pid, rid))
+            with DESK_LOCK:
+                state = casedesk.load(DATA, pid)
+                state["recuts"] = [r for r in state.get("recuts", []) if str(r.get("id")) != rid]
+                casedesk.save(DATA, pid, state)
+        elif kind == "autocut":
+            freed += cleanup.remove(DATA, [path.parent])
+        else:
+            freed += folder_size(path)
+            path.unlink(missing_ok=True)
+            library.forget_upload(DATA, key.split(":", 1)[1])
+        # every project's copy goes too (the file, its picture and every place it was used)
+        for pid in sorted({u["project_id"] for u in uses}):
+            p = get_project(pid)
+            if not p:
+                continue
+            for a in [a for a in p.get("assets", []) if a.get("library") == key]:
+                drop_asset_uses(p, a["id"])
+                try:
+                    file = renderer.asset_path(a)
+                except ValueError:
+                    file = None
+                still_used = any(o.get("path") == a.get("path") for o in p.get("assets", []))
+                if file and not still_used and Path(file).is_file() and (DATA / "media" / pid) in Path(file).parents:
+                    freed += Path(file).stat().st_size
+                    Path(file).unlink(missing_ok=True)
+                    Path(file).with_name(Path(file).stem + "-thumb.jpg").unlink(missing_ok=True)
+            save_project(p)
+        library.set_hidden(DATA, key, False)
+    return {**library.listing(DATA), "deleted": key, "freed": freed, "projects_changed": sorted(touched)}
+
+
+@app.post("/api/projects/{id}/library-import")
+async def library_import(id: str, request: Request):
+    """Give a project its own copy of a library video (a hard link when possible: no extra space)."""
+    body = await episode_json(request)
+    key = library_key(body.get("key"))
+    role = body.get("role")
+    if role not in (None, "sources"):
+        raise HTTPException(422, "Unknown use for this video.")
+    p = project_or_404(id)
+    if p.get("is_demo"):
+        raise HTTPException(409, "The sample project cannot take new media. Open or create your own project.")
+    if role == "sources" and freeedit.is_free(p):
+        role = None
+    path, rec = library_video(key)
+    existing = next((a for a in p.get("assets", []) if a.get("library") == key), None)
+    if existing:
+        return {"project": p, "asset_id": existing["id"], "already": True}
+    folder = DATA / "media" / id
+    name = uid() + path.suffix.lower()
+    target = folder / name
+    how = await asyncio.to_thread(library.link_or_copy, path, target)
+    try:
+        info = await asyncio.to_thread(renderer.probe, target)
+        asset = {
+            "id": uid(), "name": f"{rec.get('title') or 'Finished video'}{path.suffix.lower()}"[:180],
+            "path": asset_reference(target), "url": f"/media/{id}/{name}", "size": target.stat().st_size,
+            "generated": False, "license": "", "thumbnail": None,
+            "library": key, "library_link": how,
+        }
+        asset.update(info, kind="video" if info["has_video"] else "audio")
+        if asset["kind"] == "video":
+            thumb = folder / (target.stem + "-thumb.jpg")
+            await asyncio.to_thread(renderer.thumbnail, target, thumb)
+            asset["thumbnail"] = f"/media/{id}/{thumb.name}"
+        if info.get("has_audio"):
+            asset["waveform"] = await asyncio.to_thread(renderer.waveform, target)
+    except Exception as e:
+        target.unlink(missing_ok=True)
+        raise HTTPException(422, f"That video could not be added: {str(e)[:300]}")
+    with LOCK:
+        latest = project_or_404(id)
+        latest["assets"].append(asset)
+        if role == "sources":
+            # the same as uploading it into Source files: the episode's draft picks it up
+            if not latest.get("episode"):
+                latest["episode"] = copy.deepcopy(episode.state(latest))
+            if latest["episode"].get("guide"):
+                try:
+                    episode.build(latest, allow_placeholders=True, inspection=True)
+                except (ValueError, TypeError, KeyError):
+                    pass
+        saved = save_project(latest)
+    return {"project": saved, "asset_id": asset["id"], "already": False}
+
+
+@app.post("/api/library/autocut-audio")
+async def library_autocut_audio(request: Request):
+    """A finished video's sound as an MP3 for NyRA AutoCut (its audio card takes MP3)."""
+    body = await episode_json(request)
+    key = library_key(body.get("key"))
+    path, rec = library_video(key)
+    if not library.details(DATA, key, path).get("has_audio"):
+        raise HTTPException(422, "This video has no sound.")
+    name = autocut.safe_name(re.sub(r"[^A-Za-z0-9 ._()-]+", "", str(rec.get("title") or "")).strip()[:80] + ".mp3", "finished-video.mp3")
+    folder = autocut.data_root() / "uploads" / autocut._stamp()
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / name
+    proc = await asyncio.to_thread(
+        subprocess.run,
+        ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-vn", "-ac", "2", "-ar", "44100", "-b:a", "192k", str(target)],
+        capture_output=True, text=True, timeout=900,
+    )
+    if proc.returncode or not target.is_file():
+        shutil.rmtree(folder, ignore_errors=True)
+        raise HTTPException(422, "The sound could not be taken from this video.")
+    return {"path": str(target), "name": target.name}
 
 
 def _busy_jobs():
@@ -5275,6 +5508,7 @@ async def cleanup_run(request: Request):
             unused = cleanup.category_paths(DATA, skip=dropped)["unused"]
             freed["unused"] = cleanup.remove(DATA, unused)
             removed["unused"] = len(unused)
+        library.prune(DATA)  # v0.6.4 deleted videos leave the finished videos library
     total = sum(freed.values())
     return {
         "freed": total,

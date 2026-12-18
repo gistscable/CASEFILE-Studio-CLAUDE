@@ -14,6 +14,8 @@ import Effects from "./Effects.jsx";
 import ReplacePicker from "./ReplacePicker.jsx";
 import Home, { HomeIcon } from "./Home.jsx";
 import FreeEdit from "./FreeEdit.jsx"; // v0.6.0 Free edit: its own page for a project of mode "free"
+import LibraryPage, { FromLibraryButton, useLibraryImport } from "./Library.jsx"; // v0.6.4 Finished videos
+import { offerLibraryAudio } from "./autocut/electronApi.js";
 import AutoCut from "./autocut/AutoCut.jsx"; // v0.6.3 NyRA AutoCut: a sub-app with its own look (shadow root)
 import CtaOverlay from "./CtaOverlay.jsx";
 import PictureLayer from "./PictureLayer.jsx";
@@ -74,6 +76,7 @@ import {
   Zap,
   AudioWaveform,
   Film,
+  LibraryBig,
   Image as ImageIcon,
   X,
   ArrowUp,
@@ -492,8 +495,21 @@ function App() {
     setAutocut(true);
     setHome(false);
   };
+  // v0.6.4 the Finished videos page: beside the rail, like AutoCut
+  const [libraryView, setLibraryView] = useState(false);
+  const libraryShown = libraryView && !home;
+  const [recutPrefer, setRecutPrefer] = useState(null);
+  const openLibrary = () => {
+    setPlaying(false);
+    setAutocut(false);
+    setLibraryView(true);
+    setHome(false);
+  };
   useEffect(() => {
-    if (home) setAutocut(false);
+    if (home) {
+      setAutocut(false);
+      setLibraryView(false);
+    }
   }, [home]);
   const [zoom, setZoom] = useState(1),
     [jobs, setJobs] = useState([]),
@@ -775,6 +791,12 @@ function App() {
   const report = (e) => {
     if (e.status === 412) setModal("settings");
     notify(e.message || String(e), "error");
+  };
+  // v0.6.4 "Finished videos" beside Import: a finished video (any page's) into this project's media
+  const fromLibrary = useLibraryImport(api, project?.id, { onProject: (p) => acceptProject(p), report, notify });
+  const pickFromLibrary = async () => {
+    await flushSave();
+    fromLibrary.pick();
   };
   // v0.4.92 Drag an edge of a soundbite on the timeline: the clip's start or end (picture track),
   // or where the narration stops / continues (the gap on the narration track). Saved on release;
@@ -1347,6 +1369,35 @@ function App() {
     try {
       const b = await api("/api/bootstrap");
       setProjectList(b.projects);
+    } catch (e) {
+      report(e);
+    }
+  }
+  // v0.6.4 a finished video sent on from the library: the project gets its own copy, then its page opens
+  async function sendFromLibrary({ target, key, video, projectId }) {
+    try {
+      if (target === "autocut") {
+        const r = await api("/api/library/autocut-audio", "POST", { key });
+        offerLibraryAudio(r.path);
+        openAutoCut();
+        setLibraryView(false);
+        notify(`The sound of "${video.title}" is AutoCut's audio now (${r.name}).`);
+        return;
+      }
+      await flushSave();
+      let pid = projectId;
+      if (target === "free" && !pid) pid = (await api("/api/projects", "POST", { mode: "free", title: video.title || "" })).id;
+      const r = await api(`/api/projects/${pid}/library-import`, "POST", target === "footage" ? { key, role: "sources" } : { key });
+      if (target === "recut") setRecutPrefer("asset:" + r.asset_id);
+      setLibraryView(false);
+      await openProject(pid);
+      if (target === "edit") {
+        setTab("edit");
+        openLeft("media", "video");
+      } else if (target === "recut") setTab("recut");
+      else if (target === "footage") setTab(r.project.episode ? "setup" : "edit");
+      refreshProjects();
+      notify(r.already ? `"${video.title}" was already in "${r.project.title || "this project"}".` : `"${video.title}" added to "${r.project.title || "this project"}".`);
     } catch (e) {
       report(e);
     }
@@ -3153,6 +3204,7 @@ function App() {
             <button className="cc-import" onClick={() => fileRef.current.click()} disabled={locked}>
               <Upload size={13} /> {uploading ? "Uploading…" : "Import"}
             </button>
+            {sub !== "scenes" && <FromLibraryButton className="btn" label="Finished" disabled={locked || project.is_demo} onClick={pickFromLibrary} />}
             {sub === "scenes" && (
               <button className="btn" onClick={addScene} disabled={locked} aria-label="Add scene">
                 <Plus size={13} /> Scene
@@ -3896,9 +3948,9 @@ function App() {
   }
 
   return (
-    <div className={`app-shell ${home || autocutShown ? "" : "cc-shell"}`}>
+    <div className={`app-shell ${home || autocutShown || libraryShown ? "" : "cc-shell"}`}>
       {/* v0.6.3 any other rail button leaves AutoCut (its own button opens it again after this) */}
-      <aside className="rail" onClickCapture={() => setAutocut(false)}>
+      <aside className="rail" onClickCapture={() => { setAutocut(false); setLibraryView(false); }}>
         <button
           className="brand-mark"
           title="Home"
@@ -3926,6 +3978,12 @@ function App() {
             onClick={openAutoCut}
           />
           <IconButton
+            className={libraryShown ? "active" : ""}
+            icon={LibraryBig}
+            label="Finished videos"
+            onClick={openLibrary}
+          />
+          <IconButton
             icon={Sparkles}
             label={
               project.episode?.guide
@@ -3939,7 +3997,7 @@ function App() {
             }
           />
           <IconButton
-            className={tab === "edit" ? "active" : ""}
+            className={tab === "edit" && !home && !autocutShown && !libraryShown ? "active" : ""}
             icon={Clapperboard}
             label="Editing workspace"
             onClick={() =>
@@ -4026,10 +4084,26 @@ function App() {
             setHome(false);
           }}
           onAutoCut={openAutoCut}
+          onLibrary={openLibrary}
         />
       )}
       {autocutMounted && <AutoCut visible={autocutShown} />}
-      {!home && !autocutShown && project?.mode === "free" && (
+      {fromLibrary.picker}
+      {libraryShown && (
+        <LibraryPage
+          api={api}
+          projects={projectList}
+          currentId={project?.id}
+          notify={notify}
+          report={report}
+          onSend={sendFromLibrary}
+          onChanged={(r) => {
+            refreshProjects();
+            if (r?.projects_changed?.includes(project.id)) openProject(project.id, { stay: true });
+          }}
+        />
+      )}
+      {!home && !autocutShown && !libraryShown && project?.mode === "free" && (
         <FreeEdit
           key={project.id}
           initial={project}
@@ -4043,7 +4117,7 @@ function App() {
           }}
         />
       )}
-      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home || autocutShown || project?.mode === "free"}>
+      <div className={`workspace cc ${tab === "edit" ? "cc-edit" : ""} ${playing ? "is-playing" : ""}`} hidden={home || autocutShown || libraryShown || project?.mode === "free"}>
         {/* v0.4.67 one slim bar, as in CapCut: menu, project and save state · the pages · export */}
         <header className="topbar cc-topbar">
           <div className="cc-top-left">
@@ -4067,6 +4141,9 @@ function App() {
                     </button>
                     <button role="menuitem" onClick={() => { setMediaId(null); setModal("media"); }}>
                       <Layers size={14} /> Media library
+                    </button>
+                    <button role="menuitem" onClick={openLibrary}>
+                      <LibraryBig size={14} /> Finished videos
                     </button>
                     <button role="menuitem" aria-label="Save project backup" title="Save project settings now; no server connection needed. Media is not included." onClick={() => downloadProjectSnapshot(project, setDownloadGate)}>
                       <FileJson size={14} /> Save backup
@@ -4362,7 +4439,8 @@ function App() {
         )}
         {tab === "recut" && (
           <Recut
-            key={"recut" + project.id}
+            key={"recut" + project.id + (recutPrefer || "")}
+            preferVideo={recutPrefer}
             project={project}
             api={api}
             locked={locked}
@@ -6663,6 +6741,7 @@ function App() {
             >
               {uploading ? "Importing…" : "Import media"}
             </Button>
+            <FromLibraryButton label="From finished videos" disabled={uploading || project.is_demo} onClick={pickFromLibrary} />
           </div>
           <div className="media-privacy">
             <LockKeyhole size={12} />

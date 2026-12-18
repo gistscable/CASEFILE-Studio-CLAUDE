@@ -4,7 +4,9 @@ import {
   Volume2, VolumeX, Lock, Unlock, Type, Film, Music, Image as ImageIcon, Download, X, SkipBack, SkipForward,
   FlipHorizontal, FlipVertical, RotateCcw, Maximize2, Layers, Gauge, Palette, SlidersHorizontal,
   Images, Music2, Sticker, WandSparkles, ArrowLeftRight, Captions, Shapes, Maximize, Minimize, PanelLeft, PanelRight, Volume1, Info,
+  LibraryBig,
 } from "lucide-react";
+import { useLibraryImport } from "./Library.jsx";
 import GradePanel, { gradeFilterFor } from "./GradePanel.jsx";
 import FreeAudioPanel from "./FreeAudioPanel.jsx";
 import Effects from "./Effects.jsx";
@@ -102,6 +104,12 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
   const [inspector, setInspector] = useState("video");
   const [saveState, setSaveState] = useState("saved");
   const [uploading, setUploading] = useState(null);
+  // v0.6.4 "From finished videos": the free edit gets its own copy in its media bin
+  const fromLibrary = useLibraryImport(api, initial.id, {
+    onProject: (p) => { setProject((cur) => ({ ...cur, assets: p.assets })); onReplace?.(p); },
+    report: (e) => notify(e.message || String(e), "error"),
+    notify: (m) => notify(m),
+  });
   const [exporting, setExporting] = useState(false);
   const [bypass, setBypass] = useState(false);
   const [dims, setDims] = useState({}); // asset id -> [width, height] as the browser decodes it
@@ -901,7 +909,8 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
     let content;
     if (key === "media") {
       content = <MediaBin kind="media" filter={sub} assets={project.assets || []} used={tl.clips} uploading={uploading}
-        onUpload={(f) => upload(f)} onAdd={(a) => addAsset(a)} onDelete={deleteAsset} />;
+        onUpload={(f) => upload(f)} onAdd={(a) => addAsset(a)} onDelete={deleteAsset}
+        onLibrary={async () => { await save(); fromLibrary.pick(); }} />;
     } else if (key === "audio") {
       content = <FreeAudioPanel tab={sub} project={project} api={api} time={time} uploading={uploading} disabled={exporting} save={save}
         onUpload={(files) => upload(files)} onAddAsset={addAsset} onDelete={deleteAsset} onUseMusic={useLibraryMusic}
@@ -1112,6 +1121,7 @@ export default function FreeEdit({ initial, api, onHome, onReplace, notify, vers
 
   return (
     <div className="fe cc" role="main" aria-label="Free edit">
+      {fromLibrary.picker}
       <header className="fe-top">
         <button className="fe-iconbtn" onClick={async () => { stopStickerFollow(); await save(); setPlaying(false); onHome(); }} title="Home" aria-label="Home">
           <ArrowLeft size={16} />
@@ -1316,7 +1326,7 @@ function grabPicture(box, w = 320) {
   }
 }
 
-function MediaBin({ kind, filter = "all", assets, used, uploading, onUpload, onAdd, onDelete }) {
+function MediaBin({ kind, filter = "all", assets, used, uploading, onUpload, onAdd, onDelete, onLibrary }) {
   const input = useRef(null);
   const [over, setOver] = useState(false);
   const [q, setQ] = useState("");
@@ -1349,6 +1359,12 @@ function MediaBin({ kind, filter = "all", assets, used, uploading, onUpload, onA
       <input ref={input} type="file" multiple hidden
         accept={kind === "audio" ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" : "video/*,image/*,audio/*,.mov,.mkv,.webm"}
         onChange={(e) => { onUpload(e.target.files); e.target.value = ""; }} />
+      {onLibrary && (
+        <button className="fe-import fe-from-library" onClick={onLibrary} disabled={uploading !== null} title="Use a video from the finished videos library">
+          <LibraryBig size={15} />
+          <span>From finished videos</span>
+        </button>
+      )}
       <div className="fe-bin-tools">
         <label className="cc-search"><input aria-label="Search media" placeholder="Search media" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <button className={`cc-chip ${unused ? "on" : ""}`} aria-pressed={unused} title="Only files that are not on the timeline yet" onClick={() => setUnused((v) => !v)}>Not used yet</button>
