@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard, HardDrive, Layers } from "lucide-react";
+import { Plus, Search, Trash2, Scissors, Mic, BookOpen, Film, ArrowUpRight, Clapperboard, HardDrive, Layers, LibraryBig } from "lucide-react";
 import CleanUp from "./CleanUp.jsx";
 
 // v0.4.33 The start page: create a project, carry on where you left off,
@@ -34,7 +34,7 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 };
 
-export default function Home({ api, current, onCreate, onCreateFree, onOpen, onDelete, onTool, onAutoCut, onCleaned, version }) {
+export default function Home({ api, current, onCreate, onCreateFree, onOpen, onDelete, onTool, onAutoCut, onLibrary, onCleaned, version }) {
   const [list, setList] = useState(null);
   const [cleaning, setCleaning] = useState(false); // v0.4.94 Free up space
   const [q, setQ] = useState("");
@@ -111,6 +111,14 @@ export default function Home({ api, current, onCreate, onCreateFree, onOpen, onD
               <Film size={20} />
               <b>NyRA AutoCut</b>
               <small>Captions, scenes and a Remotion video from images</small>
+            </button>
+          )}
+          {/* v0.6.4 every finished video in one place; any page can use them */}
+          {onLibrary && (
+            <button className="home-tool" onClick={onLibrary}>
+              <LibraryBig size={20} />
+              <b>Finished videos</b>
+              <small>Every export, re-cut and AutoCut video. Use them on any page</small>
             </button>
           )}
         </div>

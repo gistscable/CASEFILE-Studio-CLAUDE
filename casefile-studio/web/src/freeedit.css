@@ -258,6 +258,14 @@
 .fe-import:hover {
   background: #33363c;
 }
+.fe-from-library {
+  margin-top: 6px;
+  padding: 7px;
+  background: transparent;
+  border: 1px solid #2f3237;
+  font-weight: 500;
+  font-size: 12px;
+}
 .fe-hint,
 .fe-note {
   color: var(--fe-mute);

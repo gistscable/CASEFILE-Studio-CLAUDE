@@ -261,6 +261,19 @@ export default function App() {
   const [audioFile, setAudioFile] =
     useState("");
 
+  // Casefile v0.6.4: a finished video's sound sent from the library
+  useEffect(
+    () =>
+      window.electronAPI.watchLibraryAudio?.(
+        "build",
+        (path) => {
+          setAudioFile(path);
+          setMessage("");
+        }
+      ),
+    []
+  );
+
   const [
     captionAudioRequired,
     setCaptionAudioRequired,

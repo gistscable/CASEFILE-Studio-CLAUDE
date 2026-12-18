@@ -95,6 +95,19 @@ export default function CaptionGenerator({
     });
   const [result, setResult] =
     useState(null);
+
+  // Casefile v0.6.4: a finished video's sound sent from the library
+  useEffect(
+    () =>
+      window.electronAPI.watchLibraryAudio?.(
+        "captions",
+        (path) => {
+          setAudioFile(path);
+          setResult(null);
+        }
+      ),
+    []
+  );
   const generationStartedAt =
     useRef(null);
   const [liveElapsed, setLiveElapsed] =

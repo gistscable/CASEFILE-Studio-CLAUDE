@@ -1,4 +1,4 @@
-# Casefile Studio v0.6.3
+# Casefile Studio v0.6.4
 
 > **Base-image fill:** a pool of `BASE-V/S/C--tag--n` images fills gaps and clip tails with relevant, varied, labelled visuals instead of gap cards or loops. See [BASE-FILL.md](BASE-FILL.md) and `examples/base-fill/`.
 
@@ -12,6 +12,16 @@
 A working **single-workspace prototype** for a browser-based, AI-assisted true-crime YouTube workflow, with **20–40 minute episode targets**. This is not yet a fully autonomous professional production service.
 
 The app now has a dedicated **Episode setup** path for a finished voice + narration script + footage guide + music + actual source files. The original **Research → Script → Edit → Review & export** workspace remains available for the other starting modes.
+
+## New in v0.6.4 — Finished videos: one library for every page
+
+- **Finished videos** (rail button with the books, the **Finished videos** tile on Home, or ☰ → Finished videos on the Edit pages) lists every finished video in Casefile, newest first. Nothing has to be saved by hand: guided **Edit** exports, **Free edit** exports, **Re-cut** results and **NyRA AutoCut** builds appear by themselves. **Upload a finished video** adds one made anywhere else (MP4, MOV, WEBM, MKV, M4V).
+- Each video shows its picture, length, title, the page it came from, its project, its format (16:9, 9:16…), date and size. Search, filter by page or by format, and click the picture to play it.
+- **Send to:** Open in Edit, Open in Free edit (an existing one or a new one), Use in Re-cut (it becomes the video to re-cut; Re-cut needs a video with sound), Use as raw footage (the project's source files, as if uploaded there), Use sound in NyRA AutoCut (its sound becomes AutoCut's audio, as an MP3).
+- **From finished videos** sits next to Import / Upload on the pages that take a video: the Edit page's Media panel, the Media library, Free edit's media bin, Episode setup's source files and Re-cut's "The video to re-cut".
+- **Own copies:** a project that uses a library video gets its own copy, a hard link to the same bytes when the disk allows it (no extra space), otherwise a real copy. Deleting one never breaks another project.
+- **Remove from library** only hides a video (the projects keep their copies; **Show removed** → **Put back**). The red **Delete permanently** deletes the video and every project's copy, after a warning that lists them, and frees the space.
+- Deleting a project, or deleting its videos in **Free up space**, takes them out of the library.
 
 ## New in v0.6.3 — NyRA AutoCut inside Casefile
 

@@ -672,7 +672,8 @@ def install(app, JOBS, job_update, LOCK, max_upload_mb):
         encoded = base64.b64encode(json.dumps(options).encode("utf-8")).decode("ascii")
         command = [node, str(script), str(images), str(srt), str(audio) if audio else "", str(output), encoded]
         env = child_environment()
-        return start_job("autocut-build", lambda emit: run_build(command, project, env, output, emit))
+        title = Path(audio or srt).stem.strip() or None  # v0.6.4 the finished videos library shows this name
+        return start_job("autocut-build", lambda emit: run_build(command, project, env, output, emit, title=title))
 
 
 def child_environment() -> dict:
@@ -717,7 +718,7 @@ def _parse_marker(line: str, marker: str):
         return None
 
 
-def run_build(command, cwd, env, output_folder: Path, emit) -> dict:
+def run_build(command, cwd, env, output_folder: Path, emit, title=None) -> dict:
     """main.js 'build-video': spawn buildFromElectron.js, relay REMOTION_PROGRESS."""
     try:
         child = subprocess.Popen(
@@ -746,6 +747,13 @@ def run_build(command, cwd, env, output_folder: Path, emit) -> dict:
     exit_code = child.wait()
     reader.join(timeout=5)
     if exit_code == 0:
+        try:  # v0.6.4 a name and date for the finished videos library
+            (output_folder / "build.json").write_text(json.dumps({
+                "title": title or f"AutoCut video {output_folder.name}",
+                "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+            }), encoding="utf-8")
+        except OSError:
+            pass
         return {"success": True, "outputPath": str(output_folder / "final-video.mp4")}
     message = "".join(error_output).strip()[-6000:] or f"Video build failed with exit code {exit_code}."
     emit({"type": "error", "stage": "Video build failed", "message": message})

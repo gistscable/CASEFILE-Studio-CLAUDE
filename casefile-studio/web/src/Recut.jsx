@@ -3,6 +3,7 @@ import DownloadRows, { useFetchJob } from "./DownloadRows.jsx";
 import { SpeedVideo } from "./SpeedVideo.jsx";
 import { splitWho } from "./effects.js";
 import { Scissors, Upload, Download, CheckCircle2, AlertTriangle, Info, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { FromLibraryButton, useLibraryImport } from "./Library.jsx";
 
 // v0.4.22 Re-cut: put the real voices into a finished video. At each insert the
 // video stops ("at"), the original clip plays with its own picture and sound,
@@ -143,9 +144,12 @@ function ClipPreview({ src, n, start, end }) {
   );
 }
 
-export default function Recut({ project, api, locked, onProject, onError, onNotify }) {
+export default function Recut({ project, api, locked, onProject, onError, onNotify, preferVideo }) {
   const [view, setView] = useState(null);
   const [video, setVideo] = useState("");
+  // v0.6.4 a video sent here from the finished videos library is chosen as soon as it is listed
+  const prefer = useRef(preferVideo || null);
+  const fromLibrary = useLibraryImport(api, project.id, { onProject, report: onError, notify: onNotify, needSound: true });
   const [text, setText] = useState("");
   const [rows, setRows] = useState([]);
   const [jobId, setJobId] = useState(null);
@@ -164,7 +168,9 @@ export default function Recut({ project, api, locked, onProject, onError, onNoti
     inserts.map((i, n) => ({ ...i, key: `${n}-${i.source_id}-${i.at}`, include: !i.optional && !!i.file, audio_ok: false, card: splitWho(i.who) }));
   const accept = (v, replaceRows) => {
     setView(v);
-    setVideo((cur) => (cur && v.videos.some((x) => x.kind + ":" + x.id === cur) ? cur : v.videos[0] ? v.videos[0].kind + ":" + v.videos[0].id : ""));
+    const wanted = prefer.current && v.videos.some((x) => x.kind + ":" + x.id === prefer.current) ? prefer.current : null;
+    if (wanted) prefer.current = null;
+    setVideo((cur) => wanted || (cur && v.videos.some((x) => x.kind + ":" + x.id === cur) ? cur : v.videos[0] ? v.videos[0].kind + ":" + v.videos[0].id : ""));
     if (replaceRows) setRows(toRows(v.inserts));
   };
   const load = (replaceRows) => api(base).then((v) => accept(v, replaceRows)).catch(onError);
@@ -337,10 +343,21 @@ export default function Recut({ project, api, locked, onProject, onError, onNoti
           <button className="btn" disabled={off} onClick={() => videoRef.current?.click()}>
             <Upload size={13} /> Upload a video instead
           </button>
+          <FromLibraryButton
+            disabled={off}
+            label="From finished videos"
+            onClick={async () => {
+              const r = await fromLibrary.pick();
+              if (!r) return;
+              prefer.current = "asset:" + r.asset_id;
+              if (r.already) load(false);
+            }}
+          />
+          {fromLibrary.picker}
           <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.mkv,.webm" hidden
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadVideo(f); }} />
         </div>
-        <p className="rc-note">Videos you rendered here are listed automatically, newest first.</p>
+        <p className="rc-note">Videos you rendered here are listed automatically, newest first. Any other finished video (another project's export, an AutoCut video) comes in with “From finished videos”.</p>
       </section>
 
       <section className="rc-card">

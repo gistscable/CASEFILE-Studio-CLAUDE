@@ -33,6 +33,7 @@ import FetchPanel from "./FetchPanel.jsx";
 import VoiceTiming from "./VoiceTiming.jsx";
 import { keepWorkingFiles } from "./MediaSession.js";
 import { UploadProgress, validateUpload, uploadLimits, uploadLimitText } from "./Uploads.jsx";
+import { FromLibraryButton, useLibraryImport } from "./Library.jsx";
 const tc = (n) => {
   n = Math.max(0, Number(n) || 0);
   return `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, "0")}`;
@@ -758,6 +759,8 @@ export default function EpisodeSetup({
 }) {
   const e = project.episode || {};
   const guide = e.guide;
+  // v0.6.4 a finished video (any page's) as source footage: the same as uploading it here
+  const fromLibrary = useLibraryImport(api, project.id, { onProject, report: onError, notify: onNotify, role: "sources" });
   const script = e.script;
   const [report, setReport] = useState(null),
     [working, setWorking] = useState(false),
@@ -1591,6 +1594,8 @@ export default function EpisodeSetup({
               >
                 <Upload size={13} /> Upload footage / photos
               </FilePick>
+              <FromLibraryButton disabled={disabled || project.is_demo} onClick={async () => { await onFlush?.(); fromLibrary.pick(); }} />
+              {fromLibrary.picker}
               <button
                 className="btn"
                 disabled={disabled || !guide}

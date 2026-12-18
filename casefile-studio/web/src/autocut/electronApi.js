@@ -218,7 +218,33 @@ export const setInterfaceSizer = (fn) => {
   applySize = fn;
 };
 
+// v0.6.4 (an addition, not a desktop function) a finished video's sound sent from Casefile's library.
+// The Captions tab and the Build tab each take it once, into their narration audio card.
+let libraryAudio = { path: "", seq: 0 };
+const libraryAudioTaken = {};
+const libraryAudioWatchers = new Set();
+export const offerLibraryAudio = (path) => {
+  libraryAudio = { path, seq: libraryAudio.seq + 1 };
+  libraryAudioWatchers.forEach((fn) => fn());
+};
+const takeLibraryAudio = (who) => {
+  if (!libraryAudio.seq || libraryAudioTaken[who] === libraryAudio.seq) return "";
+  libraryAudioTaken[who] = libraryAudio.seq;
+  return libraryAudio.path;
+};
+// calls `apply(path)` now (if a sound is waiting) and whenever one is sent; returns the unsubscribe
+const watchLibraryAudio = (who, apply) => {
+  const check = () => {
+    const path = takeLibraryAudio(who);
+    if (path) apply(path);
+  };
+  libraryAudioWatchers.add(check);
+  check();
+  return () => libraryAudioWatchers.delete(check);
+};
+
 export const electronAPI = {
+  watchLibraryAudio,
   getAppInfo: () => getJson("/api/autocut/info"),
   getSettings: () => getJson("/api/autocut/settings"),
   chooseDefaultExportFolder: () => makeFolder("exports"),
