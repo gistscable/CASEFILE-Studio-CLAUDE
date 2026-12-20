@@ -2522,6 +2522,7 @@ class ExportOptions(BaseModel):
     captions: bool = True
     allow_guided_gaps: bool = False
     allow_inspection: bool = False
+    allow_preflight_override: bool = False
     fps: Literal[24, 25, 30, 50, 60] = 24  # v0.5.5 the picture's frame rate (the timeline stays on 24)
     quality: Literal["standard", "high"] = "standard"  # v0.5.5 high: lower CRF, slower preset
 
@@ -2544,7 +2545,8 @@ def export(id: str, options: ExportOptions):
     issues = [
         i
         for i in report["issues"]
-        if i["blocks_draft"] or (not options.draft and i["blocks_final"])
+        if (i["blocks_draft"] or (not options.draft and i["blocks_final"]))
+        and not options.allow_preflight_override
     ]
     if issues:
         raise HTTPException(
@@ -2598,11 +2600,28 @@ def write_export(project, options, progress, cancelled):
                 info["render_seconds"] = timing["total"]
                 info["render_report_url"] = f"/exports/{export_id}/render-report.txt"
             report = editorial.inspect(project)
+            if options.get("allow_preflight_override"):
+                active_blockers = [
+                    {"code": i["code"], "title": i["title"], "detail": i["detail"]}
+                    for i in report.get("issues", [])
+                    if i.get("blocks_draft") or (not options.get("draft", True) and i.get("blocks_final"))
+                ]
+                report["render_overrides"] = {
+                    "accepted": True,
+                    "blockers": active_blockers,
+                    "note": "Producer explicitly attempted this render despite the listed preflight blockers. Findings remain unresolved; the export may be incomplete or fail if required media or timeline data is unavailable.",
+                }
             (folder / "captions.srt").write_text(renderer.project_srt(project))
             (folder / "sources.md").write_text(source_notes(project))
-            (folder / "preflight.md").write_text(
-                editorial.report_markdown(project, report)
-            )
+            preflight_text = editorial.report_markdown(project, report)
+            if options.get("allow_preflight_override"):
+                preflight_text += (
+                    "\n\n## Render override\n\n"
+                    "Producer explicitly attempted this render despite the preflight blockers. The findings "
+                    "remain unresolved; the export may be incomplete or fail if required media or timeline "
+                    "data is unavailable.\n"
+                )
+            (folder / "preflight.md").write_text(preflight_text)
             (folder / "chapters.txt").write_text(editorial.chapter_text(project))
             (folder / "publication-notes.md").write_text(
                 editorial.publication_notes(project)
@@ -2619,6 +2638,7 @@ def write_export(project, options, progress, cancelled):
                 "title": project["title"],
                 "created_at": now(),
                 "draft": options["draft"],
+                "preflight_override": options.get("allow_preflight_override", False),
                 "url": f"/exports/{export_id}/documentary.mp4",
                 "captions_url": f"/exports/{export_id}/captions.srt",
                 "sources_url": f"/exports/{export_id}/sources.md",

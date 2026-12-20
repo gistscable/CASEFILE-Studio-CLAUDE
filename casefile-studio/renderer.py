@@ -1252,7 +1252,10 @@ def render(
             raise ValueError(
                 "Inspection rendering requires explicit inspection-draft consent; it cannot produce a publication-cleared export."
             )
-        blocked = [i for i in episode.issues(project) if i["blocks_draft"]]
+        blocked = [
+            i for i in episode.issues(project)
+            if i["blocks_draft"] and not options.get("allow_preflight_override")
+        ]
         if blocked:
             raise ValueError(
                 " ".join(i["title"] + ": " + i["detail"] for i in blocked[:2])

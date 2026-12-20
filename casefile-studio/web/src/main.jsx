@@ -7076,6 +7076,7 @@ function App() {
           onClose={() => setModal(null)}
           onNavigate={navigateTool}
           onError={report}
+          onExport={() => setModal("export")}
         />
       )}
       {signoffOpen && (
@@ -7720,10 +7721,14 @@ function ExportModal({
   const allReviewed = Object.values(project.review).every(Boolean);
   const inspectionPlan = project.episode?.plan?.mode === "inspection";
   const [allowGuideGaps, setAllowGuideGaps] = useState(false);
+  const [allowPreflightOverride, setAllowPreflightOverride] = useState(false);
   const hasGuideGaps =
     !!project.episode?.guide && project.scenes.some((s) => !s.asset_id);
   const [preflight, setPreflight] = useState(null);
   const [preflightError, setPreflightError] = useState(false);
+  const hasPreflightBlockers = !!preflight?.issues?.some(
+    (issue) => issue.blocks_draft || issue.blocks_final,
+  );
   useEffect(() => {
     let stopped = false;
     api(`/api/projects/${project.id}/preflight`)
@@ -7854,7 +7859,7 @@ function ExportModal({
             </span>
           </div>
         )}
-        {draft && hasGuideGaps && (
+        {draft && hasGuideGaps && !allowPreflightOverride && (
           <label className="ep-checkbox" style={{ padding: "12px 0" }}>
             <input
               type="checkbox"
@@ -7887,6 +7892,22 @@ function ExportModal({
               export.
             </span>
           </div>
+        )}
+        {!draft && hasPreflightBlockers && (
+          <label className="ep-checkbox" style={{ padding: "12px 0" }}>
+            <input
+              type="checkbox"
+              aria-label="Attempt render despite all preflight blockers"
+              checked={allowPreflightOverride}
+              onChange={(event) => setAllowPreflightOverride(event.target.checked)}
+            />
+            <span>
+              I have reviewed the listed blockers and accept the risks. Attempt
+              this render anyway, even if future preflight checks add blockers.
+              Findings stay in the export report, and missing or unusable media
+              can still make the render fail.
+            </span>
+          </label>
         )}
         {project.is_demo && (
           <p className="micro-note block">
@@ -7937,9 +7958,9 @@ function ExportModal({
             !project.scenes.length ||
             !preflight ||
             (draft && hasGuideGaps && !allowGuideGaps) ||
-            (preflight && !preflight.ready_for_draft) ||
+            (preflight && !preflight.ready_for_draft && !(allowPreflightOverride && hasPreflightBlockers)) ||
             (!draft &&
-              (inspectionPlan || (!rawFootage && !allReviewed) || !preflight?.ready_for_final))
+              (inspectionPlan || (!rawFootage && !allReviewed && !allowPreflightOverride) || (!preflight?.ready_for_final && !(allowPreflightOverride && hasPreflightBlockers))))
           }
           onClick={() =>
             onExport({
@@ -7950,6 +7971,7 @@ function ExportModal({
               quality: highQuality ? "high" : "standard",
               allow_guided_gaps: allowGuideGaps,
               allow_inspection: inspectionPlan && draft,
+              allow_preflight_override: allowPreflightOverride,
             })
           }
         >
