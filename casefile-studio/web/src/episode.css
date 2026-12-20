@@ -3640,7 +3640,7 @@
 }
 .sb-body {
   display: grid;
-  grid-template-columns: 270px 1fr;
+  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
   gap: 16px;
   padding: 12px 26px 20px;
   min-height: 380px;
@@ -3696,6 +3696,21 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.sb-edit > .speed-video.sb-preview {
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  overflow: hidden;
+}
+.sb-edit > .speed-video.sb-preview > video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: min(220px, 28vh);
+  object-fit: contain;
+  background: #000;
+  border-radius: 5px;
 }
 .sb-field {
   display: flex;
