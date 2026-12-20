@@ -505,7 +505,7 @@ export function ProductionModal({
   );
 }
 
-export function PreflightModal({ project, api, onClose, onNavigate, onError }) {
+export function PreflightModal({ project, api, onClose, onNavigate, onError, onExport }) {
   const [report, setReport] = useState(null),
     [filter, setFilter] = useState("all"),
     [refresh, setRefresh] = useState(0),
@@ -677,6 +677,11 @@ export function PreflightModal({ project, api, onClose, onNavigate, onError }) {
         >
           <Download size={14} /> Download report
         </a>
+        {report?.issues?.some((issue) => issue.blocks_draft || issue.blocks_final) && (
+          <button className="btn" onClick={onExport}>
+            Continue despite blockers <ArrowUpRight size={13} />
+          </button>
+        )}
         <button className="btn primary" onClick={onClose}>
           Back to the edit <ArrowUpRight size={13} />
         </button>
