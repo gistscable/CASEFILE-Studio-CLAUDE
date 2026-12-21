@@ -2549,8 +2549,14 @@ def issues(project):
     for scene in project.get("scenes", []):
         if scene.get("insert_audio"):
             continue  # an audio break pauses the narration; it never consumes it
-        resume = skips.get(round(cursor * FPS))
-        if resume is not None:
+        # Several soundbites can be back-to-back in narration time, with no
+        # narrated scene between their skips. Consume the entire chain before
+        # comparing the next speech scene; applying only one skip leaves the
+        # cursor behind and falsely reports that the narration is discontinuous.
+        while True:
+            resume = skips.get(round(cursor * FPS))
+            if resume is None:
+                break
             cursor = resume / FPS
         duration = round(float(scene["duration"]) * FPS) / FPS
         continuous = (

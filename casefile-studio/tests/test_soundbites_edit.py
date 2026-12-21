@@ -75,6 +75,33 @@ def test_a_soundbite_replaces_the_narrated_quote_and_everything_after_moves():
     assert not [i for i in episode.issues(p) if i["code"] in ("episode_narration_continuity", "episode_soundbite_invalid")]
 
 
+def test_back_to_back_soundbites_consume_every_chained_narration_skip():
+    p, _ = project_with(
+        {"narr_at": 8.0, "narr_resume": 9.0, "rc": "RC-01"},
+        {"narr_at": 9.0, "narr_resume": 10.0, "rc": "RC-02"},
+    )
+    plan = episode.build(p, True)
+    assert [s.get("soundbite_id") for s in p["scenes"] if s.get("insert_audio")] == [
+        b["id"] for b in p["episode"]["soundbites"]
+    ]
+    assert not [i for i in episode.issues(p) if i["code"] == "episode_narration_continuity"]
+
+    inserts = {i: i + 1 for i, scene in enumerate(p["scenes"]) if scene.get("insert_audio")}
+    graph = renderer.voice_graph(p, p["scenes"], plan["total_duration"], 0, inserts)
+    narration_trims = [line for line in graph if "]atrim=start=" in line and "[nv" in line]
+    expected_starts = []
+    in_narration_run = False
+    for scene in p["scenes"]:
+        if scene.get("insert_audio"):
+            in_narration_run = False
+        elif not in_narration_run:
+            expected_starts.append(round(scene["audio_start"] * 24) / 24)
+            in_narration_run = True
+    actual_starts = [float(line.split("]atrim=start=", 1)[1].split(":end=", 1)[0]) for line in narration_trims]
+    assert actual_starts == pytest.approx(expected_starts)
+    assert "atrim=start=10.0:end=" in ";".join(graph)
+
+
 def test_the_clip_shows_its_own_words_as_captions_or_none_and_gets_its_name_card():
     p, _ = project_with({})
     episode.build(p, True)
