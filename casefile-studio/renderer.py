@@ -1150,12 +1150,28 @@ def voice_graph(project, scenes, total, voice_index, insert_inputs, stems=False,
                     span = None
                 segments.append(("i", i, length))
             else:
-                resume = skips.get(round(ncur * FPS))
-                if resume is not None:
-                    if span:
-                        segments.append(("n", span[0], span[1]))
-                        span = None
-                    ncur = resume / FPS
+                # The edit plan is the source of truth for narration positions,
+                # just as it is in preview. Reconstructing these positions from
+                # scene durations can drift at soundbite boundaries (including
+                # chained skips); use skip arithmetic only for legacy scenes
+                # without an explicit audio_start.
+                stored_start = scene.get("audio_start")
+                if stored_start is not None:
+                    want = round(float(stored_start) * FPS) / FPS
+                    if abs(want - ncur) > 0.5 / FPS:
+                        if span:
+                            segments.append(("n", span[0], span[1]))
+                            span = None
+                        ncur = want
+                else:
+                    while True:
+                        resume = skips.get(round(ncur * FPS))
+                        if resume is None:
+                            break
+                        if span:
+                            segments.append(("n", span[0], span[1]))
+                            span = None
+                        ncur = resume / FPS
                 if span is None:
                     span = [ncur, 0.0]
                 span[1] += length
